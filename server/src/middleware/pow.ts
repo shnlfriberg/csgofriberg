@@ -44,6 +44,10 @@ function requireFreshRegistrationPow(req: Request, res: Response, next: NextFunc
 
 export function requirePow(req: Request, res: Response, next: NextFunction) {
   if (req.method === 'OPTIONS') return next();
+  // <img> cannot refresh PoW through Axios. These bounded, rate-limited reads
+  // still require the current owner/admin cookie in the submission router.
+  if (['GET', 'HEAD'].includes(req.method) &&
+      /^\/location\/submissions\/[a-f0-9-]{36}\/assets\/(image|thumbnail)$/.test(req.path)) return next();
   // Verification links are bearer tokens delivered through email and must work
   // when opened directly without a JavaScript PoW client.
   if (req.method === 'GET' && req.path === '/auth/email/verify') return next();

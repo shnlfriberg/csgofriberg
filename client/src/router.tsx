@@ -1,4 +1,5 @@
 import { lazy, Suspense } from 'react';
+const TimelineSort = lazy(() => import('./pages/TimelineSort'));
 const CardLink = lazy(() => import('./pages/CardLink'));
 const TurtleSoupLobby = lazy(() => import('./pages/TurtleSoupLobby'));
 // Entertainment pages load on demand, so the 图寻 styles stay out of the main bundle.
@@ -10,7 +11,6 @@ const LocationHistory = lazy(() => import('./pages/LocationHistory'));
 const LocationSubmission = lazy(() => import('./pages/LocationSubmission'));
 const TurtleSoupGame = lazy(() => import('./pages/TurtleSoupGame'));
 import { createBrowserRouter, Navigate, Outlet } from 'react-router-dom';
-import { LOCATION_SUBMISSIONS_ENABLED } from './config/features';
 import { useAuth } from './store/auth';
 import Home from './pages/Home';
 import Login from './pages/Login';
@@ -62,9 +62,10 @@ export const router = createBrowserRouter([
       { path: '/single', element: <SingleLobby /> },
       { path: '/entertainment', element: <Entertainment /> },
       { path: '/entertainment/location', element: <LocationMenu /> },
+      { path: '/entertainment/timeline-sort', element: <TimelineSort /> },
       { path: '/entertainment/card-link', element: <CardLink /> },
-      // 图寻 submissions are disabled; the page is kept and the route returns to the 图寻 menu.
-      { path: '/entertainment/location/submit', element: LOCATION_SUBMISSIONS_ENABLED ? <LocationSubmission /> : <Navigate to="/entertainment/location" replace /> },
+      // The page pauses uploads when unavailable, without discarding its local queue.
+      { path: '/entertainment/location/submit', element: <LocationSubmission /> },
       { path: '/entertainment/location/random', element: <LocationGame mode="random" /> },
       { path: '/entertainment/location/daily', element: <LocationGame mode="daily" /> },
       { path: '/entertainment/location/multi', element: <LocationMulti /> },

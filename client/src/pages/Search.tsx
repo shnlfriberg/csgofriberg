@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Search as SearchIcon, CircleDot } from 'lucide-react';
 import Page from '../components/Page';
+import PlayerEvents from '../timeline-sort/PlayerEvents';
 import GuessInputBar from '../components/GuessInputBar';
 import { PlayerInfoTable } from '../components/AnswerOverlay';
 import { api, errMsg } from '../api/client';
@@ -62,6 +63,7 @@ export default function Search() {
                 difficulties: player.difficulties,
               }}
             />
+            <PlayerEvents key={player.id} id={player.id}/>
           </div>
         ) : (
           <div style={{ textAlign: 'center', padding: '48px 16px', color: 'var(--text-light)' }}>

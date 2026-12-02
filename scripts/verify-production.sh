@@ -7,6 +7,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 project="soup-release-qa-${GITHUB_RUN_ID:-$$}-${GITHUB_RUN_ATTEMPT:-0}"
 network="$project-net"
 assets="$project-assets"
+submission_assets="$project-submission-assets"
 envfile=$(mktemp)
 chmod 600 "$envfile"
 if command -v cygpath >/dev/null 2>&1; then
@@ -27,7 +28,7 @@ cleanup() {
   fi
   # Remove anonymous image-declared volumes as well as these disposable containers.
   docker rm -fv "$project-app" "$project-app2" "$project-pg" "$project-redis" >/dev/null 2>&1 || true
-  docker volume rm "$assets" >/dev/null 2>&1 || true
+  docker volume rm "$assets" "$submission_assets" >/dev/null 2>&1 || true
   docker network rm "$network" >/dev/null 2>&1 || true
   rm -f "$envfile"
 }
@@ -65,6 +66,7 @@ for(const [name,mb] of [["migrate",192],["postgres",384],["redis",128]]) assert.
 console.log("PASS production acceptance budgets match Compose defaults");'
 docker network create "$network" >/dev/null
 docker volume create "$assets" >/dev/null
+docker volume create "$submission_assets" >/dev/null
 docker run -d --name "$project-pg" --network "$network" --network-alias postgres \
   --memory 384m --memory-swap 384m \
   -e POSTGRES_USER=qa -e POSTGRES_PASSWORD="$secret" -e POSTGRES_DB=soup_release_qa \
@@ -80,7 +82,7 @@ done
 run() {
   local budget=512m
   if [ "${1:-}" = server/dist/db/migrate.js ]; then budget=192m; fi
-  docker run --rm --memory "$budget" --memory-swap "$budget" --network "$network" --env-file "$envfile" --mount "type=volume,src=$assets,dst=/app/location-assets" --read-only --tmpfs /tmp:size=16m,mode=1777 \
+  docker run --rm --memory "$budget" --memory-swap "$budget" --network "$network" --env-file "$envfile" --mount "type=volume,src=$assets,dst=/app/location-assets" --mount "type=volume,src=$submission_assets,dst=/app/location-assets.submissions" --read-only --tmpfs /tmp:size=16m,mode=1777 \
     --security-opt no-new-privileges --mount "type=bind,src=$root/scripts/verify-production.cjs,dst=/qa/verify-production.cjs,readonly" --mount "type=bind,src=$root/scripts/verify-card-link.cjs,dst=/qa/verify-card-link.cjs,readonly" \
     --mount "type=bind,src=$root/scripts/verify-card-load.cjs,dst=/qa/verify-card-load.cjs,readonly" \
     --mount "type=bind,src=$root/scripts/production-poll.cjs,dst=/qa/production-poll.cjs,readonly" "$image" "$@"
@@ -92,9 +94,9 @@ run server/dist/db/migrate.js
 run /qa/verify-production.cjs migration
 run /qa/verify-production.cjs password-reset
 docker run -d --name "$project-app" --network "$network" --network-alias app \
-  --memory 512m --memory-swap 512m --env-file "$envfile" --mount "type=volume,src=$assets,dst=/app/location-assets" --read-only --tmpfs /tmp:size=16m,mode=1777 --security-opt no-new-privileges "$image" >/dev/null
+  --memory 512m --memory-swap 512m --env-file "$envfile" --mount "type=volume,src=$assets,dst=/app/location-assets" --mount "type=volume,src=$submission_assets,dst=/app/location-assets.submissions" --read-only --tmpfs /tmp:size=16m,mode=1777 --security-opt no-new-privileges "$image" >/dev/null
 docker run -d --name "$project-app2" --network "$network" --network-alias app2 \
-  --memory 512m --memory-swap 512m --env-file "$envfile" --mount "type=volume,src=$assets,dst=/app/location-assets" --read-only --tmpfs /tmp:size=16m,mode=1777 --security-opt no-new-privileges "$image" >/dev/null
+  --memory 512m --memory-swap 512m --env-file "$envfile" --mount "type=volume,src=$assets,dst=/app/location-assets" --mount "type=volume,src=$submission_assets,dst=/app/location-assets.submissions" --read-only --tmpfs /tmp:size=16m,mode=1777 --security-opt no-new-privileges "$image" >/dev/null
 for host in "$project-app" "$project-app2"; do
   for i in $(seq 1 60); do
     if docker exec "$host" /nodejs/bin/node -e "fetch('http://localhost:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" >/dev/null 2>&1; then break; fi

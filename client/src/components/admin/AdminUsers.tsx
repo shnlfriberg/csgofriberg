@@ -11,6 +11,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { api, errMsg } from '../../api/client';
+import { SummaryList } from '../../timeline-sort/SummaryList';
 import type { PlayerPerformanceStats } from '../../types';
 import DataTable, { Column } from '../DataTable';
 import { toast } from '../Toast';
@@ -188,6 +189,7 @@ function StatsTab({ stats }: { stats: PlayerPerformanceStats | null }) {
   if (!stats) return <p className="muted admin-user-detail-loading">{t('common.loading')}</p>;
   const { single, multi } = stats;
   return <div className="admin-user-stats-grid">
+    {stats.timeline && <section><h3>{t('timeline.title')}</h3><SummaryList value={stats.timeline}/></section>}
     <section><h3>{t('multi.singleStats')}</h3><dl className="player-stats-list">
       <div><dt>{t('multi.games')}</dt><dd>{single.games}</dd></div>
       <div><dt>{t('multi.winsLosses')}</dt><dd>{single.wins} / {single.losses}</dd></div>

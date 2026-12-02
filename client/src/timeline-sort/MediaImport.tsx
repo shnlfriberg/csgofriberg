@@ -1,0 +1,48 @@
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { api, errMsg } from '../api/client';
+export function MediaImport() {
+  const { t } = useTranslation(),
+    [hash, setHash] = useState(''),
+    [error, setError] = useState(''),
+    [busy, setBusy] = useState(false);
+  async function upload(file?: File) {
+    if (!file) return;
+    setHash('');
+    setError('');
+    setBusy(true);
+    try {
+      if (file.size > 2 * 1024 * 1024) throw new RangeError();
+      const content = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result).split(',')[1]);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+      setHash((await api.post('/admin/timeline-sort/media', { content })).data.approved_image);
+    } catch (e) {
+      setError(e instanceof RangeError ? t('errors.PAYLOAD_TOO_LARGE') : errMsg(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <details>
+      <summary>{t('timeline.media')}</summary>
+      <p>{t('timeline.mediaHelp')}</p>
+      <input
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        disabled={busy}
+        onChange={(e) => void upload(e.target.files?.[0])}
+      />
+      {hash && (
+        <p>
+          <code>approved_image</code>{' '}
+          <input aria-label="approved_image" readOnly value={hash} onFocus={(e) => e.target.select()} />
+        </p>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </details>
+  );
+}

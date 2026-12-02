@@ -1,15 +1,24 @@
-import express, { Router } from 'express';
-import { optionalAuth } from '../middleware/auth';
-import { asyncHandler, HttpError, validateQuery } from '../middleware/common';
+import { Router } from 'express';
+import { optionalAuth, requireAuth } from '../middleware/auth';
+import { asyncHandler, HttpError, validateQuery, validateParams } from '../middleware/common';
 import { rateLimit, requestIdentity } from '../middleware/rateLimit';
 import { config } from '../config';
 import { requestOwner } from './identity';
-import { createSubmission, listSubmissions, contributorLeaderboard, submissionInput, submissionPageQuery } from './submissions';
+import { createSubmission, listSubmissions, contributorLeaderboard, submissionInput, submissionPageQuery, preflightSubmission, readSubmissionAsset } from './submissions';
 import { z } from 'zod';
-import { imageRequestBudget } from './workBudget';
+import { submissionImageBody, retainSubmissionImageBody, finishSubmissionImageBody, submissionImageSignal } from './submissionImageBody';
 import { SUBMISSION_LIMITS } from '@friberg/location-core';
 
 const router = Router();
+// Reject excess public work before cookie verification/database restoration.
+// Global admission comes first so rotating IPs cannot grow unbounded IP buckets.
+router.post('/',
+  (_req, _res, next) => {
+    if (!config.locationSubmissionsEnabled) throw new HttpError(403, 'LOCATION_SUBMISSIONS_DISABLED');
+    next();
+  },
+  rateLimit({ name: 'location-submission-global', limit: 120, windowSeconds: 60, key: () => 'all', failClosed: true }),
+  rateLimit({ name: 'location-submission-ip', limit: SUBMISSION_LIMITS.ipPerHour, windowSeconds: 3600, failClosed: true }));
 router.use(optionalAuth);
 router.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 router.get('/', validateQuery(submissionPageQuery), asyncHandler(async (req, res) => {
@@ -21,22 +30,51 @@ router.get('/leaderboard',
     if (!config.showLeaderboard) throw new HttpError(404, 'FEATURE_DISABLED');
     res.json(await contributorLeaderboard(requestOwner(req), Number(req.query.page)));
   }));
+router.get('/:id/assets/:variant',
+  rateLimit({ name: 'location-submission-image', limit: 120, windowSeconds: 60, key: requestIdentity, failClosed: true }),
+  validateParams(z.object({ id: z.string().uuid(), variant: z.enum(['image', 'thumbnail']) })),
+  asyncHandler(async (req, res) => {
+    const asset = await readSubmissionAsset(req.params.id, req.params.variant as 'image' | 'thumbnail', requestOwner(req).key, req.user?.role === 'admin');
+    res.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Type': 'image/webp' });
+    await new Promise<void>((resolve, reject) => res.sendFile(asset.path, { cacheControl: false, lastModified: false }, error => error ? reject(error) : resolve()));
+  }));
 router.post('/',
-  // Submissions are switched off by default; existing pending items stay reviewable by admins.
+  // Emergency closure does not remove existing pending items or review access.
   (_req, _res, next) => {
     if (!config.locationSubmissionsEnabled) throw new HttpError(403, 'LOCATION_SUBMISSIONS_DISABLED');
     next();
   },
-  rateLimit({ name: 'location-submission-ip', limit: SUBMISSION_LIMITS.ipPerHour, windowSeconds: 3600, failClosed: true }),
+  requireAuth,
+  rateLimit({ name: 'location-submission-burst', limit: 30, windowSeconds: 60, key: requestIdentity, failClosed: true }),
   rateLimit({ name: 'location-submission-identity', limit: SUBMISSION_LIMITS.identityPerHour, windowSeconds: 3600, key: requestIdentity, failClosed: true }),
-  validateQuery(submissionInput),
+  (req, res, next) => {
+    // Metadata must never appear in URLs/access logs. Keep one binary request and
+    // the same idempotency ID across retries without introducing multipart parsing.
+    const header = req.get('X-Location-Submission');
+    if (!header || Buffer.byteLength(header) > 8192 || Object.keys(req.query).length)
+      throw new HttpError(400, 'VALIDATION_FAILED');
+    let metadata: unknown;
+    try { metadata = JSON.parse(decodeURIComponent(header)); }
+    catch { throw new HttpError(400, 'VALIDATION_FAILED'); }
+    const parsed = submissionInput.safeParse(metadata);
+    if (!parsed.success) throw new HttpError(400, 'VALIDATION_FAILED');
+    res.locals.submissionInput = parsed.data;
+    next();
+  },
+  asyncHandler(async (req, res, next) => {
+    await preflightSubmission(requestOwner(req), res.locals.submissionInput);
+    next();
+  }),
   (req, _res, next) => {
     if (!req.is(['image/png', 'image/jpeg', 'image/webp'])) throw new HttpError(400, 'LOCATION_INVALID_ASSET');
     next();
   },
-  imageRequestBudget,
-  express.raw({ type: ['image/png', 'image/jpeg', 'image/webp'], limit: '16mb' }),
-  asyncHandler(async (req, res) => res.status(201).json(await createSubmission(
-    requestOwner(req), req.query as unknown as z.infer<typeof submissionInput>, req.body
-  ))));
+  submissionImageBody,
+  asyncHandler(async (req, res) => {
+    retainSubmissionImageBody(req);
+    try {
+      const receipt = await createSubmission(requestOwner(req), res.locals.submissionInput, req.body, { signal: submissionImageSignal(req) });
+      res.status(201).json(receipt);
+    } finally { finishSubmissionImageBody(req); }
+  }));
 export default router;

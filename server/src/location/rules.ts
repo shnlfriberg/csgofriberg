@@ -108,10 +108,17 @@ function selectTiers(
       [...new Set(candidates.map((item) => item.map.id))],
       pick
     ).sort((a, b) => Number(usedMaps.has(a)) - Number(usedMaps.has(b)));
-    for (const mapId of mapOrder)
-      for (const candidate of candidates.filter(
-        (item) => item.map.id === mapId
-      )) {
+    for (const mapId of mapOrder) {
+      // A point with many accepted photographs must not gain more draw weight.
+      // Randomize points first, then try that point's randomized photographs.
+      const byPoint = new Map<string, QuestionSnapshot[]>();
+      for (const candidate of candidates.filter(item => item.map.id === mapId)) {
+        const key = candidate.question.capturePointId;
+        const images = byPoint.get(key) || [];
+        images.push(candidate); byPoint.set(key, images);
+      }
+      for (const point of shuffle([...byPoint.keys()], pick))
+      for (const candidate of byPoint.get(point)!) {
         const next = visit(
           index + 1,
           [...result, candidate],
@@ -122,6 +129,7 @@ function selectTiers(
         );
         if (next) return next;
       }
+    }
     return null;
   };
   const result = visit(0, [], new Set());

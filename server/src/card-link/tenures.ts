@@ -3,10 +3,10 @@ import type { Career } from "./careers";
 type Tenure = Career["tenures"][number];
 type Interval = Tenure & { start: string; end: string };
 const eligible = (t: Tenure) =>
-  ["active", "loan"].includes(t.status) ||
-  (["trial", "standin"].includes(t.status) && t.verified);
+  t.status === "active" || t.status === "loan" || t.status === "trial" ||
+  (t.status === "standin" && t.verified);
 
-/** Keep only certain active intervals. A loan supersedes its parent roster;
+/** A loan or trial takes precedence over an overlapping parent roster;
  * conflicting employments and inactive periods contribute no speculative edges. */
 export function effectiveTenures(tenures: Tenure[]): Interval[] {
   const dated = tenures.filter(
@@ -24,7 +24,7 @@ export function effectiveTenures(tenures: Tenure[]): Interval[] {
       const conflicting =
         other.teamId !== tenure.teamId &&
         eligible(other) &&
-        !(tenure.status === "loan" && other.status === "active");
+        !((tenure.status === "loan" || tenure.status === "trial") && other.status === "active");
       if (!inactive && !conflicting) continue;
       segments = segments.flatMap((part) => {
         if (other.end <= part.start || other.start >= part.end) return [part];

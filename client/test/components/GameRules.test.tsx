@@ -27,9 +27,21 @@ describe('GameRules', () => {
     expect(within(cards).getByText('限定手牌模式')).toBeInTheDocument();
     expect(cards).toHaveTextContent('起手 7 张');
     expect(cards).toHaveTextContent('成功出牌或撤下弃牌各增加 1 次，最多积累 2 次');
-    expect(cards).toHaveTextContent('下放、教练、助理教练及管理任期不算');
+    expect(cards).toHaveTextContent('试训期间算试训队，租借期间算借入队，临时替补须有核实记录');
+    expect(cards).toHaveTextContent('下放、教练、助理教练及管理任期不计入');
     expect(cards).toHaveTextContent('不消耗机会、不复活弃牌');
     expect(cards).toHaveTextContent('只取当天最佳成绩上榜');
+    const timeline = screen.getByRole('article', { name: '时间线排序' });
+    expect(timeline).toHaveTextContent('五张玩法满分 5 分，共 10 对先后关系。七张玩法满分 7 分，共 21 对。');
+    expect(timeline).toHaveTextContent('3 张历史、2 张重要，相邻事件至少间隔 6 个月');
+    expect(timeline).toHaveTextContent('2 张历史、3 张重要，相邻事件至少间隔 6 个月');
+    expect(timeline).toHaveTextContent('2 张历史、2 张重要、1 张一般，相邻事件至少间隔 3 个月');
+    expect(timeline).toHaveTextContent('最多 2 张日常。相邻事件至少间隔 1 个月');
+    await user.click(within(timeline).getByText('题数 · 难度'));
+    const sevenCards = within(timeline).getByRole('region', { name: '7 张' });
+    expect(sevenCards).toHaveTextContent('4 张历史、3 张重要，相邻事件至少间隔 6 个月');
+    expect(sevenCards).toHaveTextContent('3 张历史、4 张重要，相邻事件至少间隔 6 个月');
+    expect(sevenCards).toHaveTextContent('3 张历史、3 张重要、1 张一般，相邻事件至少间隔 3 个月');
   });
 
   it('opens the location rules from the entertainment mode page trigger', async () => {

@@ -6,6 +6,7 @@ import { socketAdapterOptions, socketServerOptions } from '../../src/socket/opti
 import { initRedis, duplicateRedisClient, closeRedis } from "../../src/redis";
 import { initPlayerCache } from "../../src/services/playerCache";
 import { setupSocket } from "../../src/socket";
+import {setupTimelineSocket} from '../../src/timeline-sort/socket';
 import { setupCardSocket } from "../../src/card-link/socket";
 import cardRoutes from "../../src/card-link/routes";
 import { errorHandler } from "../../src/middleware/common";
@@ -28,12 +29,14 @@ async function main() {
   io.adapter(createAdapter(publisher, subscriber, socketAdapterOptions()));
   const stopCommon = setupSocket(io),
     stopCard = setupCardSocket(io);
+  const stopTimeline=process.argv.includes("timeline-sort")?setupTimelineSocket(io):null;
   server.listen(0, "127.0.0.1", () =>
     process.send?.({ port: (server.address() as { port: number }).port }),
   );
   process.on("message", async (message) => {
     if (message !== "stop") return;
     io.disconnectSockets(true);
+    await stopTimeline?.();
     await stopCard();
     await stopCommon();
     await new Promise<void>((resolve) => io.close(() => resolve()));

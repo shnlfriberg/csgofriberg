@@ -2,6 +2,8 @@ node_modules/
 server/src/generated/buildInfo.json
 .tools/
 data/location-assets/
+data/location-assets.submissions/
+output/hltv-news/
 dist/
 pow-wasm/target/
 *.sqlite3

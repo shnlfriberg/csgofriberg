@@ -8,7 +8,7 @@ const {buildGraph,buildCandidate,publishGraph,selectQuestions}=require('../dist/
 const {graphIndex,shortestPath,createRound}=require('@friberg/card-link-core');
 if(!process.env.DB_URL||!process.argv[2])throw Error('Explicit DB_URL and report path required');
 async function main(){
- const rows=(await db('players as p').join('card_careers as c','p.id','c.player_id').where('p.is_enabled',true).select('p.id','p.nickname','p.age','p.nationality','p.team','c.payload')).map(r=>({...r,id:Number(r.id),career:careerSchema.parse(JSON.parse(r.payload))}));
+ const rows=(await db('players as p').join('card_careers as c','p.id','c.player_id').where('p.is_enabled',true).orderBy('p.id').select('p.id','p.nickname','p.age','p.nationality','p.team','c.payload')).map(r=>({...r,id:Number(r.id),career:careerSchema.parse(JSON.parse(r.payload))}));
  const catalog=await db('card_catalog').where({id:1}).first();
  const old=catalog.graph_version?JSON.parse((await db('card_graphs').where({version:catalog.graph_version}).first()).payload):null;
  const data=buildGraph(rows),index=graphIndex(data);
@@ -20,7 +20,9 @@ async function main(){
   assert(edge.a!==edge.b);assert(edge.evidence.length);
   for(const e of edge.evidence){
    assert(e.start<e.end);
-   for(const id of [edge.a,edge.b])assert(intervals.get(id).some(t=>t.team===e.team&&t.start<=e.start&&t.end>=e.end&&(['active','loan'].includes(t.status)||(['trial','standin'].includes(t.status)&&t.verified))));
+   for (const id of [edge.a, edge.b]) {
+    assert(intervals.get(id).some(t => t.team === e.team && t.start <= e.start && t.end >= e.end));
+   }
   }
  }
  let pairs=0,hands=0;

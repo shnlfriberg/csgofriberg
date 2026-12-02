@@ -8,6 +8,8 @@ server/src/generated/buildInfo.json
 node_modules
 .tools
 data/location-assets
+data/location-assets.submissions
+output/hltv-news
 server/test
 **/node_modules
 dist

@@ -1,3 +1,4 @@
+import { summary as timelineSummary } from '../timeline-sort/stats';
 import { db } from '../db/knex';
 import { StoredIdentity } from './roomStore';
 import { cached } from './queryCache';
@@ -145,7 +146,9 @@ async function loadPlayerPerformance(identity: StoredIdentity) {
     };
   });
 
+  const timeline=await timelineSummary(identity.key);
   return {
+    ...(timeline.completed || timeline.abandoned ? {timeline} : {}),
     single: summary(single, true),
     multi: {
       ...summary(multi, false),

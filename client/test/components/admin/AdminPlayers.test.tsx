@@ -6,6 +6,7 @@ import i18n from '../../../src/i18n';
 import { renderWithProviders } from '../../render';
 import { toast } from '../../../src/components/Toast';
 import AdminPlayers from '../../../src/components/admin/AdminPlayers';
+import { emptyPlayer } from '../../../src/components/admin/PlayerEditForm';
 
 vi.mock('../../../src/api/client', () => ({
   api: {
@@ -52,6 +53,33 @@ describe('AdminPlayers', () => {
       ...editable, role: 'Rifler',
     }));
     expect(toast.success).toHaveBeenCalledWith(i18n.t('admin.saved'));
+  });
+
+  it('preserves typed history until save and lets an admin clear the list', async () => {
+    const player = { ...emptyPlayer, id: 42, nickname: 'test-player', nationality: '中国', team_history: ['First Team'] };
+    vi.mocked(api.get).mockResolvedValue({
+      data: { players: [player], total: 1, page: 1, pageSize: 50, totalPages: 1 },
+    } as never);
+    vi.mocked(api.put).mockResolvedValue({ data: { ok: true } } as never);
+    const user = userEvent.setup();
+    renderWithProviders(<AdminPlayers />);
+    await user.click(await screen.findByRole('button', { name: '编辑' }));
+    const history = screen.getByRole('textbox', { name: '历史队伍' });
+    expect(history).toHaveValue('First Team');
+    await user.type(history, '{End}{Enter}Wings ');
+    expect(history).toHaveValue('First Team\nWings ');
+    await user.keyboard('Up Gaming{Enter}{Enter}');
+    await user.paste('  First Team  ');
+    expect(history).toHaveValue('First Team\nWings Up Gaming\n\n  First Team  ');
+    await user.click(screen.getByRole('button', { name: '保存修改' }));
+    expect(api.put).toHaveBeenCalledWith('/admin/players/42', expect.objectContaining({
+      team_history: ['First Team', 'Wings Up Gaming', 'First Team'],
+    }));
+
+    await user.click(await screen.findByRole('button', { name: '编辑' }));
+    await user.clear(screen.getByRole('textbox', { name: '历史队伍' }));
+    await user.click(screen.getByRole('button', { name: '保存修改' }));
+    expect(api.put).toHaveBeenLastCalledWith('/admin/players/42', expect.objectContaining({ team_history: [] }));
   });
 
   it('downloads the complete import-compatible player JSON', async () => {

@@ -1,0 +1,108 @@
+# Reference configuration: merge these http/server directives into the site's
+# existing TLS configuration. Do not replace its certificate/domain settings.
+# Nginx must be the only path to the loopback-bound application ports.
+# If a CDN precedes Nginx, configure real_ip ONLY for its verified address ranges
+# before using these keys. Never trust client-supplied X-Forwarded-For directly.
+
+events { worker_connections 1024; }
+
+http {
+    map_hash_bucket_size 64;
+    map "$request_method:$uri" $submission_limit_key {
+        default "";
+        "POST:/api/location/submissions" "submission";
+    }
+    # Browsing/refetching the pending list must not spend the upload budget.
+    map $submission_limit_key $submission_ip_key {
+        default $binary_remote_addr;
+        "" "";
+    }
+    # Express accepts case variants and a trailing slash. Reject their POSTs at
+    # server scope so an existing generic API location cannot bypass these limits.
+    # Regex order matters: only this exact lowercase upload path is canonical.
+    map "$request_method:$uri" $reject_submission_alias {
+        default 0;
+        ~^POST:/api/location/submissions$ 0;
+        ~*^POST:/api/location/submissions(?:/|$) 1;
+    }
+    map $uri $public_image_limit_key {
+        default "";
+        ~^/location-assets/ "images";
+    }
+    limit_req_zone $submission_ip_key zone=contribution_ip:10m rate=30r/m;
+    limit_req_zone $submission_limit_key zone=contribution_global:1m rate=2r/s;
+    limit_req_zone $binary_remote_addr zone=image_ip:10m rate=10r/s;
+    limit_req_zone $public_image_limit_key zone=image_global:1m rate=100r/s;
+    limit_conn_zone $submission_ip_key zone=contribution_connections:10m;
+    limit_conn_zone $submission_limit_key zone=contribution_total_connections:1m;
+    limit_req_status 429;
+    limit_conn_status 429;
+
+    # Do not put $request, $request_uri, query strings, cookies or the metadata
+    # header in access logs. POST metadata contains unpublished answers/notes.
+    log_format bounded '$remote_addr $request_method $uri $status $body_bytes_sent $request_time';
+    upstream game_application {
+        server 127.0.0.1:3000;
+        server 127.0.0.1:3001;
+        keepalive 16;
+    }
+    server {
+        # For local validation only; merge the locations into the real TLS host.
+        listen 127.0.0.1:8080;
+        # A return-only server-level if is intentional; retain it when merging.
+        if ($reject_submission_alias) { return 404; }
+        access_log logs/location-security-access.log bounded;
+        client_header_timeout 10s;
+        client_body_timeout 10s;
+        keepalive_timeout 15s;
+        send_timeout 20s;
+        reset_timedout_connection on;
+        large_client_header_buffers 4 16k;
+
+        location = /api/location/submissions {
+            limit_req zone=contribution_ip burst=30 nodelay;
+            limit_req zone=contribution_global burst=30 nodelay;
+            limit_conn contribution_connections 2;
+            limit_conn contribution_total_connections 16;
+            client_max_body_size 16m;
+            # Streaming lets the app enforce its absolute 45s receive deadline;
+            # otherwise slow clients could occupy Nginx's upload buffer first.
+            proxy_request_buffering off;
+            proxy_http_version 1.1;
+            proxy_set_header Connection "";
+            proxy_set_header Host $host;
+            proxy_set_header X-Forwarded-For $remote_addr;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_connect_timeout 3s;
+            proxy_send_timeout 50s;
+            proxy_read_timeout 60s;
+            # No automatic retries of POST bodies to another instance.
+            proxy_next_upstream off;
+            proxy_cache off;
+            proxy_pass http://game_application;
+        }
+        location ^~ /api/location/submissions/ {
+            limit_req zone=image_ip burst=30 nodelay;
+            client_max_body_size 64k;
+            proxy_http_version 1.1;
+            proxy_set_header Connection "";
+            proxy_set_header Host $host;
+            proxy_set_header X-Forwarded-For $remote_addr;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_cache off;
+            proxy_pass http://game_application;
+        }
+        location ^~ /location-assets/ {
+            limit_req zone=image_ip burst=60 nodelay;
+            limit_req zone=image_global burst=120 nodelay;
+            # Always pass through the application's pending/published guard.
+            # Do NOT alias the asset directory or cache a pending/denied response.
+            proxy_set_header Host $host;
+            proxy_set_header X-Forwarded-For $remote_addr;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_cache off;
+            proxy_pass http://game_application;
+        }
+        # Retain the site's existing API, WebSocket and SPA locations here.
+    }
+}

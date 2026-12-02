@@ -1,3 +1,5 @@
+import { TIMELINE_COLUMNS } from '../timeline-sort/schema';
+import { NEWS_REQUIRED_COLUMNS } from '../timeline-news/schema';
 import { CARD_REQUIRED_COLUMNS } from '../card-link/schema';
 import { Knex } from 'knex';
 import { db } from './knex';
@@ -7,6 +9,8 @@ import { LOCATION_REQUIRED_COLUMNS } from '../location/schema';
 const REQUIRED_COLUMNS: Record<string, string[]> = {
   ...LOCATION_REQUIRED_COLUMNS,
   ...CARD_REQUIRED_COLUMNS,
+  ...TIMELINE_COLUMNS,
+  ...NEWS_REQUIRED_COLUMNS,
   ...EXTERNAL_REQUIRED_COLUMNS,
   users: ['id', 'username', 'password_hash', 'role', 'token_version', 'leaderboard_hidden', 'matchmaking_restricted', 'email', 'email_verified_at', 'banned_at'],
   email_verifications: ['id', 'user_id', 'email', 'token_hash', 'expires_at'],

@@ -1,3 +1,4 @@
+import { claimTimeline } from '../timeline-sort/claims';
 import { claimCardResults } from '../card-link/claims';
 import type { Server } from 'socket.io';
 import { NextFunction, Request, Response, Router } from 'express';
@@ -406,6 +407,7 @@ router.post(
     const cardClaimed = await claimCardResults(guestKey, req.user!.id);
     const locationClaimed = await claimLocation(guestKey, req.user!.id, userNameFromUsername(req.user!.username));
     await claimSubmissions(guestKey, req.user!.id, userNameFromUsername(req.user!.username));
+    const timelineClaimed = await claimTimeline(guestKey,req.user!.id,userNameFromUsername(req.user!.username));
     const dailyClaimed = await claimDailyChallengeAttempts({
       guestKey,
       userId: req.user!.id,
@@ -424,7 +426,7 @@ router.post(
       `room-player-performance:g:${guestKey}`,
       `room-player-performance:u:${req.user!.id}`
     );
-    res.json({ claimed: Number(gameClaimed) + dailyClaimed + locationClaimed + cardClaimed });
+    res.json({ claimed: Number(gameClaimed) + dailyClaimed + locationClaimed + cardClaimed + timelineClaimed });
   })
 );
 

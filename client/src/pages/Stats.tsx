@@ -15,6 +15,7 @@ import type { PlayerPerformanceStats } from '../types';
 import { AVAILABLE_DIFFICULTIES } from '../config/difficulties';
 import StatsModeTabs from '../components/StatsModeTabs';
 import LocationStats from '../location/LocationStats';
+import TimelineStats from '../timeline-sort/Stats';
 import CardStats from '../card-link/Stats';
 
 interface SingleStats {
@@ -157,6 +158,7 @@ function StatsDifficultyMultiSelect({
 export default function Stats() {
   const [params] = useSearchParams();
   const identity = useAuth((state) => state.user?.id ?? 'guest');
+  if (params.get('variant') === 'timeline-sort') return <TimelineStats key={identity}/>;
   return params.get('variant') === 'location'
     ? <LocationStats key={`${identity}:location`} />
     : params.get('variant') === 'card-link'

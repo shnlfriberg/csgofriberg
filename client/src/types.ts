@@ -76,6 +76,7 @@ export interface RoomPlayer {
 }
 
 export interface PlayerPerformanceStats {
+  timeline?: import('./timeline-sort/types').Summary;
   single: {
     games: number;
     wins: number;
@@ -264,6 +265,7 @@ export interface PresenceStats {
     classicSingle: number; classicDaily: number; turtleSoup: number;
     classicRooms: number; relayRooms: number; relay2v2Rooms: number;
     locationDaily: number; locationRandom: number; locationRooms: number;
+    timelinePractice?:number; timelineDaily?:number; timelineFriend?:number;
     cardSingle: number; cardDaily: number; cardFriend: number; cardRanked: number;
   };
   updatedAt: number;

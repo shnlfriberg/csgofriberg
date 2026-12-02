@@ -1,3 +1,4 @@
+import { timelineStats } from '../timeline-sort/routes';
 import { soupReplay } from '../services/turtleSoup';
 import { singleGameVariantSchema, type SingleGameVariant } from '../services/gameModes';
 import { Router, type NextFunction, type Request, type Response } from 'express';
@@ -21,6 +22,7 @@ import { variantSchema as cardHandSchema } from '../card-link/validation';
 
 const router = Router();
 router.use(optionalAuth);
+router.use(timelineStats);
 
 type Owner = { user_id: number } | { guest_key: string };
 

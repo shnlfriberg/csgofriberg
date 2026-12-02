@@ -1,3 +1,4 @@
+import { SummaryList } from '../timeline-sort/SummaryList';
 import { useTranslation } from 'react-i18next';
 import type { PlayerPerformanceStats } from '../types';
 import { difficultyLabel } from '../utils/difficulty';
@@ -31,6 +32,7 @@ export default function PlayerStatsSummary({ stats }: { stats: PlayerPerformance
           <div><dt>{t('multi.recentWinningGuessAverage')}</dt><dd>{multi.recentAverageWinningGuesses?.toFixed(1) ?? '-'}</dd></div>
         </dl>
       </section>
+      {stats.timeline && <section><h3>{t('timeline.title')}</h3><SummaryList value={stats.timeline}/></section>}
       <section className="player-stats-recent">
         <h3>{t('multi.recentMatches')}</h3>
         {multi.recentMatches.length ? (
