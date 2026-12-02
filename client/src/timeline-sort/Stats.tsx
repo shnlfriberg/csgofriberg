@@ -4,6 +4,7 @@ import Page from '../components/Page';
 import StatsModeTabs from '../components/StatsModeTabs';
 import { api, errMsg } from '../api/client';
 import { useAuth } from '../store/auth';
+import TimelineReplay from './TimelineReplay';
 import { Board } from './Board';
 import { SummaryList } from './SummaryList';
 import { HANDS, MODES, modeLabel, type Game, type Hand, type Mode, type Summary, type SeriesRecord } from './types';
@@ -32,6 +33,8 @@ export default function TimelineStats() {
     [items, setItems] = useState<Item[]>([]),
     [next, setNext] = useState(false);
   const [selected, setSelected] = useState(''),
+    [detailRetry, setDetailRetry] = useState(0),
+    [detailError, setDetailError] = useState(''),
     [detail, setDetail] = useState<Game | null>(null),
     [error, setError] = useState('');
   useEffect(() => {
@@ -63,6 +66,7 @@ export default function TimelineStats() {
   useEffect(() => {
     let active = true;
     setDetail(null);
+    setDetailError('');
     if (selected)
       api
         .get('/stats/games/' + selected + '/replay', { params: { variant: 'timeline-sort' } })
@@ -70,12 +74,12 @@ export default function TimelineStats() {
           if (active) setDetail(r.data);
         })
         .catch((e) => {
-          if (active) setError(errMsg(e));
+          if (active) setDetailError(errMsg(e));
         });
     return () => {
       active = false;
     };
-  }, [selected, identity]);
+  }, [selected, identity, detailRetry]);
   return (
     <Page title={t('timeline.history')}>
       <StatsModeTabs />
@@ -136,6 +140,7 @@ export default function TimelineStats() {
               <strong>
                 {t('timeline.' + r.scene)} · {t(modeLabel(r.mode, r.rule))} · {t('timeline.handSize', { size: r.hand ?? r.size })}
               </strong>{' '}
+              {r.status === 'cancelled' && <>· {t('timeline.cancelledGame')}</>}
               {r.status !== 'cancelled' && <>· {r.score === null ? t('timeline.abandoned') : r.score + '/' + r.size}</>}
               <p>{new Date(Number(r.finished_at)).toLocaleString(i18n.language)}</p>
               {r.series && <SeriesScore series={r.series} names={r.series.names} side={r.series.side} />}
@@ -144,12 +149,14 @@ export default function TimelineStats() {
                   {t('timeline.replay')}
                 </button>
               )}
-              {selected === r.id && detail?.gameId === r.id && (
-                <Board key={r.id} game={detail} identity={identity} busy={false} />
-              )}
             </article>
           ))}
         </div>
+        {selected && <TimelineReplay close={() => setSelected('')}>
+          {detailError ? <p role="alert">{detailError} <button className="btn" onClick={() => setDetailRetry(v => v + 1)}>{t('timeline.retry')}</button></p>
+            : detail?.gameId === selected ? <Board key={selected} game={detail} identity={identity} busy={false} />
+            : <p role="status">{t('common.loading')}</p>}
+        </TimelineReplay>}
         {!items.length && summary && <p>{t('timeline.empty')}</p>}
         <div className="ts-actions">
           <button className="btn" disabled={page === 1} onClick={() => setPage(page - 1)}>

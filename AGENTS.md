@@ -10,9 +10,9 @@
 
 ## 项目与来源
 
-- 当前开发工作区是 `F:\AAfriberg`，于 2026-11-10 从 `F:\friberg-ex` 完整复制迁入；原目录保留。后续开发、启动、测试和补丁操作均在本工作区进行。
-- 2026-12-02 在本目录整合了图寻投稿、时间线排序、HLTV 新闻库和新的卡牌试训关系规则。游戏和私有爬虫的本机开发分支均为 `codex/integrated-local`。后续改游戏在根仓库，改采集工具在本目录的 `external-scraper/`，使用各自当前 Git 状态。历史来源目录继续保留。
-- 时间线支持五张或七张、四档难度、练习、每日及双人 BO 好友房。题面和规则随局保存。新闻版本和可玩题库分别发布，维护入口见 [时间线玩法与题库](docs/timeline-sort-implementation.md) 和 [新闻库维护](server/src/timeline-news/README.md)。真实新闻导出在 `output/hltv-news/`，月度原件在 `.local-data/hltv-news-20261127/months/`。
+- 当前开发工作区是 `F:\AAfriberg`，于 2026-11-10 从 `F:\friberg-ex` 完整复制迁入。后续开发、启动、测试和补丁操作均在本工作区进行。旧目录于 2026-12-02 完整归档并移除，检索历史资料见[归档与还原说明](docs/PROJECT_HANDOFF.md#2026-12-02-旧工作区归档)。
+- 2026-12-02 在本目录整合了图寻投稿、时间线排序、HLTV 新闻库和新的卡牌试训关系规则。游戏和私有爬虫的本机开发分支均为 `codex/integrated-local`。后续改游戏在根仓库，改采集工具在本目录的 `external-scraper/`，使用各自当前 Git 状态。
+- 时间线支持五张或七张、四档难度、单人游戏、每日及双人 BO 好友房。题面和规则随局保存。新闻版本和可玩题库分别发布，维护入口见 [时间线玩法与题库](docs/timeline-sort-implementation.md) 和 [新闻库维护](server/src/timeline-news/README.md)。真实新闻导出在 `output/hltv-news/`，月度原件在 `.local-data/hltv-news-20261127/months/`。
 - 工作区包含游戏、图寻、卡牌及独立私有仓库 `external-scraper/`，共用游戏账号、选手库与后台。迁入时游戏 HEAD 为 `b907c12ee2890496103db93fbb471b149a6286a9`（分支 `fix/location-daily-difficulty`），爬虫 HEAD 为 `2d76375bfae92f031d799c77a0a4dfed9e387295`（分支 `main`）；继续以实际 Git 状态为准，不使用旧固定基线。
 - 用户明确废弃 `csgofriberg2`，不要用它同步游戏代码。
 - 用户明确爬虫与选手库更新功能以本机较新版本为准，不要用上游旧实现覆盖。

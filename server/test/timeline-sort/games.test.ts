@@ -20,7 +20,7 @@ import {
   mergeManifest,
 } from '../../src/timeline-sort/catalog';
 import { draw, grade, manifest, type Deck } from '../../src/timeline-sort/rules';
-import { dailyDeck, start, submitIn, timelineSolo } from '../../src/timeline-sort/games';
+import { expireSoloGames, dailyDeck, start, submitIn, timelineSolo } from '../../src/timeline-sort/games';
 import { summary, replay, dailyBoard, replays } from '../../src/timeline-sort/stats';
 import { claimTimeline } from '../../src/timeline-sort/claims';
 import sharp from 'sharp';
@@ -143,6 +143,46 @@ describe('timeline rules, catalog and durable records', () => {
     expect(next.gameId).not.toBe(v.gameId);
     await timelineSolo.giveup!(ctx(a), next.gameId, {});
     expect(await summary(a.key)).toMatchObject({ abandoned: 1, completed: 1 });
+  });
+  it('retains a saved solo order for thirty minutes after exit and never renews it on read or exit retry', async () => {
+    const a = who(), context = ctx(a);
+    const g = await start(a, 'normal', 'practice');
+    const order = g.cards.map(c => c.key).reverse();
+    const read = () => db('timeline_games').where({ id: g.gameId }).first();
+    const t = Date.now(), now = vi.spyOn(Date, 'now').mockReturnValue(t);
+    try {
+      expect(await timelineSolo.command!(context, g.gameId, { action: 'draft', revision: 0, order })).toEqual({ revision: 1, order });
+      now.mockReturnValue(t + 5_000);
+      await timelineSolo.exit(context, g.gameId);
+      const until = Number((await read()).expires_at);
+      expect(until).toBe(t + 5_000 + 1_800_000);
+      now.mockReturnValue(until - 1);
+      expect(await timelineSolo.state(context, g.gameId)).toMatchObject({ draft: { order }, status: 'playing' });
+      await timelineSolo.exit(context, g.gameId);
+      expect(Number((await read()).expires_at)).toBe(until);
+      now.mockReturnValue(until);
+      await expect(timelineSolo.state(context, g.gameId)).rejects.toMatchObject({ code: 'GAME_NOT_FOUND' });
+      await expect(guess(g.gameId, a, order)).rejects.toMatchObject({ code: 'GAME_NOT_FOUND' });
+      await expireSoloGames();
+      expect(await read()).toBeUndefined();
+      expect((await start(a, 'normal', 'practice')).gameId).not.toBe(g.gameId);
+      expect(await summary(a.key)).toMatchObject({ abandoned: 0, completed: 0 });
+    } finally { now.mockRestore(); }
+  });
+  it('preserves the solo game on failed restart and deals only once for a retried command', async () => {
+    const a = who(), context = ctx(a), game = await start(a, 'hard', 'practice', 7);
+    const order = game.cards.map(c => c.key).reverse();
+    await timelineSolo.command!(context, game.gameId, { action: 'draft', revision: 0, order });
+    const restart = () => timelineSolo.command!(context, game.gameId, { action: 'restart' });
+    await db('timeline_catalog').where({ id: 1 }).update({ games_enabled: false });
+    try {
+      await expect(restart()).rejects.toMatchObject({ code: 'FEATURE_DISABLED' });
+      expect(await start(a, 'hard', 'practice', 7)).toMatchObject({ gameId: game.gameId, draft: { order, revision: 1 } });
+    } finally { await db('timeline_catalog').where({ id: 1 }).update({ games_enabled: true }); }
+    const [first, second] = await Promise.all([restart(), restart()]);
+    expect(first).toEqual(second);
+    expect(first).toMatchObject({ mode: 'hard', hand: 7, status: 'playing' });
+    expect(await summary(a.key)).toMatchObject({ abandoned: 1 });
   });
   it('adds nullable BO results to legacy games and keeps existing decks, answers and readiness', async () => {
     const owner = who();

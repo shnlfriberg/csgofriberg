@@ -7,7 +7,7 @@ import { claimOnce, resolveOccupancy, releaseOccupancy } from '../rooms/kernel/o
 import { onlineIdentities, watchScope } from '../rooms/kernel/presence';
 import { requireNewGames } from './features';
 import { newDeck } from './catalog';
-import { gameRow, gameView, submitIn, type Owner } from './games';
+import { expireSoloGames, gameRow, gameView, submitIn, type Owner } from './games';
 import type { Deck, HandSize, Mode } from './rules';
 import { newSeries, scoreRound, type BestOf, type Side, type Series } from './series';
 
@@ -104,12 +104,21 @@ async function expire(trx: Knex.Transaction, r: Room) {
   }
   await save(trx, r);
 }
-async function locked(trx: Knex.Transaction, id: string) {
-  const row = await lockRow(trx, 'timeline_rooms', { id });
-  if (!row) throw new HttpError(404, 'GAME_NOT_FOUND');
-  const r: Room = JSON.parse(row.payload);
-  await expire(trx, r);
-  return r;
+// Commit deadline transitions independently of a subsequent rejected command.
+async function withRoom<T>(id: string, action: (trx: Knex.Transaction, r: Room) => Promise<T>): Promise<T> {
+  for (;;) {
+    const result = await transaction(async trx => {
+      const row = await lockRow(trx, 'timeline_rooms', { id });
+      if (!row) throw new HttpError(404, 'GAME_NOT_FOUND');
+      const room: Room = JSON.parse(row.payload);
+      if (room.phase !== 'closed' && room.deadline <= Date.now()) {
+        await expire(trx, room);
+        return { transitioned: true } as const;
+      }
+      return { value: await action(trx, room) } as const;
+    });
+    if (!('transitioned' in result)) return result.value;
+  }
 }
 async function deal(trx: Knex.Transaction, r: Room) {
   await requireNewGames(trx);
@@ -184,8 +193,8 @@ export async function joinRoom(owner: Owner, code: string) {
   await resolveOccupancy(owner.key);
   const row = await db('timeline_rooms').where({ code: code.trim().toUpperCase() }).first('id');
   if (!row) throw new HttpError(404, 'GAME_NOT_FOUND');
-  return transaction(async (trx) => {
-    const r = await locked(trx, row.id);
+  return withRoom(row.id, async (trx, r) => {
+    if (r.phase === 'closed') throw new HttpError(404, 'GAME_NOT_FOUND');
     if (live(r).some((s) => s.key === owner.key)) return r.id;
     if (r.phase !== 'waiting') throw new HttpError(409, 'ROOM_STARTED');
     if (live(r).length >= 2) throw new HttpError(409, 'ROOM_FULL');
@@ -196,13 +205,14 @@ export async function joinRoom(owner: Owner, code: string) {
   });
 }
 export async function roomMember(id: string, key: string) {
-  const row = await db('timeline_rooms').where({ id }).whereNot({ status: 'closed' }).first('payload');
+  const row = await db('timeline_rooms').where({ id }).whereNot({ status: 'closed' }).first('payload', 'deadline');
+  if (row && Number(row.deadline) <= Date.now()) return withRoom(id, async (_trx, room) =>
+    room.phase !== 'closed' && live(room).some(s => s.key === key));
   return !!row && live(JSON.parse(row.payload)).some((s) => s.key === key);
 }
 export async function roomView(id: string, owner: Owner) {
-  return transaction(async (trx) => {
-    const r = await locked(trx, id),
-      me = live(r).find((s) => s.key === owner.key);
+  return withRoom(id, async (trx, r) => {
+    const me = live(r).find((s) => s.key === owner.key);
     if (!me || r.phase === 'closed') throw new HttpError(404, 'GAME_NOT_FOUND');
     const connected = await online(id);
     const rows = await trx('timeline_games').whereIn(
@@ -243,8 +253,7 @@ export async function roomView(id: string, owner: Owner) {
   });
 }
 export async function saveDraft(owner: Owner, a: { id: string; round: string; gameId: string; revision: number; order: string[] }) {
-  return transaction(async (trx) => {
-    const r = await locked(trx, a.id);
+  return withRoom(a.id, async (trx, r) => {
     const me = live(r).find((s) => s.key === owner.key);
     if (!me) throw new HttpError(404, 'GAME_NOT_FOUND');
     if (r.round !== a.round || a.gameId !== me.gameId || r.phase !== 'playing') return { closed: true } as const;
@@ -270,9 +279,8 @@ export interface RoomAction {
   requestId?: string;
 }
 export async function actRoom(owner: Owner, a: RoomAction) {
-  await transaction(async (trx) => {
-    const r = await locked(trx, a.id),
-      me = live(r).find((s) => s.key === owner.key);
+  await withRoom(a.id, async (trx, r) => {
+    const me = live(r).find((s) => s.key === owner.key);
     if (!me || r.phase === 'closed') throw new HttpError(404, 'GAME_NOT_FOUND');
     if (a.round !== r.round) throw unavailable();
     if (a.action === 'leave') {
@@ -326,8 +334,7 @@ export async function actRoom(owner: Owner, a: RoomAction) {
   });
 }
 export async function presenceChanged(id: string, key: string, isOnline: boolean) {
-  await transaction(async (trx) => {
-    const r = await locked(trx, id);
+  await withRoom(id, async (trx, r) => {
     const s = live(r).find((seat) => seat.key === key);
     if (!s || r.phase === 'closed') return;
     const connected = await online(id);
@@ -340,6 +347,7 @@ export async function presenceChanged(id: string, key: string, isOnline: boolean
   });
 }
 export async function expireRooms(notify: (id: string) => void) {
+  await expireSoloGames();
   const rows = await db('timeline_rooms')
     .whereIn('status', ['waiting', 'playing', 'finished'])
     .where('deadline', '<=', Date.now())
@@ -352,5 +360,5 @@ export async function expireRooms(notify: (id: string) => void) {
   }
 }
 export async function checkRoomDeadline(id: string) {
-  await transaction((trx) => locked(trx, id));
+  await withRoom(id, async () => {});
 }

@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import { isAxiosError } from 'axios';
 import { api, errMsg } from '../api/client';
 import { ensurePow } from '../api/pow';
@@ -21,6 +22,7 @@ type Entry = {
   news_id: number; url: string; original_title: string; published_date: string; title_zh: string;
   event_key: string; event_zh: string; event_date: string | null; kind: string;
   importance: Importance; importance_reason: string; review_status: 'reviewed' | 'draft'; origin: string;
+  cards?: { prompt: string; date: string; kind: string }[];
   body_evidence?: string; body_verified_at?: string;
   body_review?: 'pending' | 'verified' | 'not_requested'; body_review_reason?: string;
   occurrence_number?: number; occurrence_scope?: string; related_news_ids?: number[];
@@ -127,6 +129,7 @@ async function download(version: string) {
 }
 
 function NewsWorkspace() {
+  const { t } = useTranslation();
   const [current, setCurrent] = useState<State | null>(null);
   const [entries, setEntries] = useState<List>({ items: [], hasMore: false });
   const [history, setHistory] = useState<History>({ versions: [], hasMore: false });
@@ -249,6 +252,8 @@ function NewsWorkspace() {
         {current && <p>共 {number(current.total)} 篇 · {distribution(current.tiers)}</p>}
         <button className="btn" type="button" disabled={busy} onClick={() => void run(() => refresh())}>刷新</button>
         <button className="btn" type="button" disabled={busy || !current}
+          onClick={() => void run(() => browse({ scope: 'playable', bodyReview: 'pending' }, 1))}>可玩题卡待核正文</button>
+        <button className="btn" type="button" disabled={busy || !current}
           onClick={() => current && void run(() => download(current.version))}>导出全库 JSONL</button>
       </div>
       <div className="admin-toolbar-filters">
@@ -284,7 +289,7 @@ function NewsWorkspace() {
         <label className="admin-field">搜索<input className="input" name="q" type="search" defaultValue={filter.q} maxLength={100}
           placeholder="标题、事件或新闻编号" /></label>
         <label className="admin-field">检索范围<select className="input" name="scope" defaultValue={filter.scope}>
-          <option value="">全库（含资料）</option><option value="events">仅事件新闻</option>
+          <option value="">全库（含资料）</option><option value="events">仅事件新闻</option><option value="playable">当前可玩题卡</option>
         </select></label>
         <label className="admin-field">重要度<select className="input" name="importance" defaultValue={filter.importance}>
           <option value="">全部</option>
@@ -312,6 +317,8 @@ function NewsWorkspace() {
                     {row.title_zh && <div>{row.original_title}</div>}</td>
                   <td>{row.published_date}</td>
                   <td>{row.event_zh || '—'}
+                    {row.cards?.map(card => <div key={card.prompt}><strong>{card.prompt}</strong>
+                      <div>题面日期 · {t('timeline.date_' + card.kind)} · {card.date}</div></div>)}
                     {row.occurrence_number && <div>{row.occurrence_scope} · 第 {row.occurrence_number} 次</div>}
                     {row.related_news_ids && <div>关联报道 {row.related_news_ids.map(id => <button key={id} type="button"
                       className="btn" disabled={busy} onClick={() => void run(() => browse({q: String(id)}, 1))}>#{id}</button>)}</div>}

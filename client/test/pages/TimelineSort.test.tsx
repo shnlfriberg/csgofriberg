@@ -7,6 +7,7 @@ import TimelineLeaderboard from '../../src/timeline-sort/Leaderboard';
 import TimelineStats from '../../src/timeline-sort/Stats';
 import { Board } from '../../src/timeline-sort/Board';
 import { FriendBoard } from '../../src/timeline-sort/FriendBoard';
+import { DailyBoard } from '../../src/timeline-sort/DailyBoard';
 import { SeriesScore } from '../../src/timeline-sort/SeriesScore';
 import type { Game } from '../../src/timeline-sort/types';
 
@@ -63,6 +64,35 @@ beforeEach(() => {
 });
 
 describe('timeline sorting board', () => {
+  it('previews a whole-row drag and writes a friend draft only on a valid drop', ({ onTestFinished }) => {
+    const order = cards.map(c => c.key);
+    const change = vi.fn();
+    render(<Board game={game} identity="pointer" busy={false} onSubmit={vi.fn()} draft={{ order, change }} />);
+    const rows = screen.getAllByRole('listitem');
+    const hit = vi.fn<Document['elementFromPoint']>().mockReturnValue(rows[2]);
+    Object.defineProperty(document, 'elementFromPoint', { value: hit, configurable: true });
+    onTestFinished(() => { Reflect.deleteProperty(document, 'elementFromPoint'); });
+    const pointer = { pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0 };
+    const drag = () => {
+      fireEvent.pointerDown(within(rows[0]).getByText('事件0'), { ...pointer, clientY: 10 });
+      fireEvent.pointerMove(window, { ...pointer, clientY: 90 });
+    };
+    drag();
+    expect(rows[2]).toHaveClass('ts-target');
+    expect(document.querySelector('.ts-preview')).toHaveAttribute('aria-hidden', 'true');
+    expect(change).not.toHaveBeenCalled();
+    fireEvent.pointerCancel(window, { pointerId: 1 });
+    expect(document.querySelector('.ts-preview')).toBeNull();
+    drag();
+    hit.mockReturnValue(null);
+    fireEvent.pointerUp(window, { pointerId: 1, clientY: 90 });
+    expect(change).not.toHaveBeenCalled();
+    hit.mockReturnValue(rows[2]);
+    drag();
+    fireEvent.pointerUp(window, { pointerId: 1, clientY: 90 });
+    expect(change).toHaveBeenCalledExactlyOnceWith([order[1], order[2], order[0], ...order.slice(3)]);
+  });
+
   it('saves the latest move after an in-flight draft and restores the accepted order after a conflict', async () => {
     socket.connected = true;
     try {
@@ -118,6 +148,38 @@ describe('timeline sorting board', () => {
     expect(screen.queryByRole('link')).toBeNull();
     expect(screen.queryByRole('button', { name: '正确时间线' })).toBeNull();
     expect(screen.getByText('已交卷，等待统一揭晓')).toBeInTheDocument();
+    expect(document.querySelector('.ts-correct, .ts-incorrect')).toBeNull();
+  });
+
+  it('marks submitted positions, shows corrections, and restores the marks after reviewing the answer', () => {
+    const correct = cards.map(c => c.key);
+    const order = [correct[1], correct[0], ...correct.slice(2)];
+    const result = { order, correct, score: 3, pairs: 9, totalPairs: 10, mistake: null };
+    render(<Board game={{ ...game, status: 'finished', result }} identity="review" busy={false} />);
+    const rows = () => screen.getAllByRole('listitem');
+    expect(rows()[0]).toHaveClass('ts-incorrect');
+    expect(within(rows()[0]).getByText('正确位置 2')).toBeVisible();
+    expect(rows()[1]).toHaveClass('ts-incorrect');
+    expect(rows()[2]).toHaveClass('ts-correct');
+    fireEvent.click(screen.getByRole('button', { name: '正确时间线' }));
+    expect(rows().map(row => row.dataset.key)).toEqual(correct);
+    expect(rows().every(row => row.classList.contains('ts-correct'))).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: '我的顺序' }));
+    expect(rows().map(row => row.dataset.key)).toEqual(order);
+    expect(document.querySelectorAll('.ts-incorrect')).toHaveLength(2);
+  });
+
+  it('pages through the complete embedded daily ranking and preserves tied ranks', async () => {
+    const rows = Array.from({ length: 7 }, (_, i) => ({name: 'Player ' + (i + 1), rank: i < 4 ? 1 : 5, score: i < 4 ? 5 : 4, size: 5}));
+    get.mockResolvedValue({ data: rows });
+    render(<DailyBoard day="2026-12-03" mode="normal" hand={5} pageSize={5} />);
+    expect(await screen.findByText('Player 1 · 5/5')).toBeVisible();
+    expect(screen.getAllByRole('listitem')).toHaveLength(5);
+    fireEvent.click(screen.getByRole('button', {name: '下一页'}));
+    expect(screen.getByText('Player 7 · 4/5')).toHaveAttribute('value', '5');
+    expect(screen.getByRole('button', {name: '下一页'})).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', {name: '上一页'}));
+    expect(screen.getByText('Player 1 · 5/5')).toBeVisible();
   });
 
   it('shows card importance only after the answer is revealed', () => {
@@ -141,6 +203,48 @@ describe('timeline sorting board', () => {
 });
 
 describe('timeline difficulty entry points', () => {
+  it('confirms practice restart and exit, and keeps the current board if exit fails', async () => {
+    const next = { ...game, gameId: 'new-hand' };
+    post.mockResolvedValueOnce({ data: game })
+      .mockResolvedValueOnce({ data: next }).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({});
+    renderAtRoute(<TimelineSort />, { route: '/?scene=practice' });
+    const button = (name: string) => screen.getByRole('button', { name });
+    async function decide(action: string, choice: string) {
+      fireEvent.click(button(action));
+      fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: choice }));
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    }
+    fireEvent.click(button('开始或继续'));
+    await screen.findByRole('button', { name: '重新开始游戏' });
+    await decide('重新开始游戏', '取消');
+    expect(post).toHaveBeenCalledTimes(1);
+    await decide('重新开始游戏', '重新开始游戏');
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+    expect(post.mock.calls[1]).toEqual(['/game/timeline-board/command', { action: 'restart' }]);
+    await decide('退出游戏', '退出游戏');
+    expect(await screen.findByRole('alert')).toHaveTextContent('offline');
+    expect(screen.getAllByRole('listitem')).toHaveLength(5);
+    await decide('退出游戏', '退出游戏');
+    expect(await screen.findByRole('button', { name: '开始或继续' })).toBeEnabled();
+    expect(post).toHaveBeenLastCalledWith('/game/new-hand/exit', {});
+  });
+
+  it('keeps a daily draft on exit and resets only the order when restarting', async () => {
+    const daily = { ...game, scene: 'daily', day: new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10) };
+    post.mockResolvedValue({ data: daily });
+    renderAtRoute(<TimelineSort />, { route: '/?scene=daily' });
+    const click = async (name: string) => fireEvent.click(await screen.findByRole('button', { name }));
+    await click('开始或继续');
+    await click('下移 事件0');
+    await click('退出游戏');
+    await click('开始或继续');
+    expect(screen.getAllByRole('listitem')[0].dataset.key).toBe('card-1');
+    await click('重新开始游戏');
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '重新开始游戏' }));
+    await waitFor(() => expect(screen.getAllByRole('listitem')[0].dataset.key).toBe('card-0'));
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     ['practice', 'easy', '/game/start', { variant: 'timeline-sort' }],
     ['daily', 'historian', '/timeline-sort/daily/start', {}],
@@ -173,6 +277,7 @@ describe('timeline difficulty entry points', () => {
     expect(selector()).toHaveValue('5');
     play();
     expect(await screen.findByText(/本局间隔下限 6 月 · 5 张/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: '返回大厅' }));
     fireEvent.change(selector(), { target: { value: '7' } });
     play();
     expect(await screen.findByText(/本局间隔下限 6 月 · 7 张/)).toBeInTheDocument();
@@ -182,12 +287,15 @@ describe('timeline difficulty entry points', () => {
     ]);
     view.unmount();
 
-    renderAtRoute(<TimelineSort />, { route });
-    expect(selector()).toHaveValue('7');
+    renderAtRoute(<TimelineSort />, { route: route + '&play=1' });
     expect(await screen.findByText(/本局间隔下限 6 月 · 7 张/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: '返回大厅' }));
+    expect(selector()).toHaveValue('7');
     fireEvent.change(selector(), { target: { value: '5' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: '开始或继续' })).toBeEnabled());
+    play();
     expect(await screen.findByText(/本局间隔下限 6 月 · 5 张/)).toBeInTheDocument();
-    expect(post).toHaveBeenCalledTimes(2);
+    expect(post).toHaveBeenCalledTimes(scene === 'practice' ? 3 : 2);
   });
 
   it('recovers the old hard seven-card storage key only in seven-card mode', async () => {
@@ -196,10 +304,16 @@ describe('timeline difficulty entry points', () => {
       url === '/game/' + legacyHard.gameId + '/state' ? { data: legacyHard } : { data: { total: 8 } },
     );
     renderAtRoute(<TimelineSort />);
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /每日同题/ })).toHaveAttribute('href', '/?scene=daily');
+    expect(screen.getByRole('link', { name: /好友对战/ })).toHaveAttribute('href', '/?scene=friend');
+    fireEvent.click(screen.getByRole('link', { name: /单人游戏/ }));
     fireEvent.change(screen.getByRole('combobox', { name: '难度' }), { target: { value: 'hard' } });
     expect(screen.getByRole('button', { name: '开始或继续' })).toBeEnabled();
     expect(get).not.toHaveBeenCalledWith('/game/' + legacyHard.gameId + '/state');
     fireEvent.change(screen.getByRole('combobox', { name: '题数' }), { target: { value: '7' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: '开始或继续' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: '开始或继续' }));
     expect(await screen.findByText('困难（旧规则） · 本局间隔下限 1 月 · 7 张')).toBeInTheDocument();
     expect(sessionStorage.getItem('timeline:active:guest:hard:practice:7')).toBe(legacyHard.gameId);
     expect(post).not.toHaveBeenCalled();
@@ -222,12 +336,12 @@ describe('timeline difficulty entry points', () => {
     fireEvent.change(screen.getByRole('combobox', { name: '题数' }), { target: { value: '7' } });
     fireEvent.change(screen.getByRole('combobox', { name: '难度' }), { target: { value: 'historian' } });
     fireEvent.click(screen.getByRole('button', { name: '创建房间' }));
-    expect(await screen.findByText('史官 · 等待开局')).toBeInTheDocument();
+    expect(await screen.findByText('史官 · 等待开局 · 7 张 · BO5')).toBeInTheDocument();
     expect(roomAction).toHaveBeenCalledWith('timeline:create', { id: expect.any(String), mode: 'historian', hand: 7, bestOf: 5 });
-    expect(screen.getByRole('combobox', { name: '对战赛制' })).toBeDisabled();
-    expect(screen.getByRole('combobox', { name: '难度' })).toBeDisabled();
-    expect(screen.getByRole('combobox', { name: '题数' })).toBeDisabled();
-    expect(screen.getByRole('combobox', { name: '题数' })).toHaveValue('7');
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    roomAction.mockResolvedValue(null);
+    fireEvent.click(screen.getByRole('button', { name: '退出游戏' }));
+    expect(await screen.findByRole('combobox', { name: '题数' })).toHaveValue('7');
   });
 
   it('shows a tied round exactly as 本轮平局 and the winning series score after overtime', () => {
@@ -261,20 +375,43 @@ describe('timeline difficulty entry points', () => {
     expect(screen.getByRole('heading', { name: /旧规则/ })).toBeInTheDocument();
   });
 
+  it('opens the new daily puzzle from setup after Beijing midnight and still offers an unfinished previous day', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-03T15:59:59Z'));
+    try {
+      const daily = { ...game, scene: 'daily', day: '2026-12-03' };
+      post.mockResolvedValueOnce({ data: daily }).mockResolvedValueOnce({ data: { ...daily, day: '2026-12-04', gameId: 'today' } });
+      renderAtRoute(<TimelineSort />, { route: '/?scene=daily' });
+      fireEvent.click(screen.getByRole('button', { name: '开始或继续' }));
+      await screen.findByText('2026-12-03');
+      now.mockReturnValue(Date.parse('2026-12-03T16:00:01Z'));
+      fireEvent.focus(window);
+      expect(await screen.findByRole('button', { name: '进入今日题' })).toBeEnabled();
+      fireEvent.click(screen.getByRole('button', { name: '退出游戏' }));
+      expect(await screen.findByRole('button', { name: '继续 2026-12-03 的题目' })).toBeEnabled();
+      fireEvent.click(screen.getByRole('button', { name: '进入今日题' }));
+      expect(await screen.findByText('2026-12-04')).toBeInTheDocument();
+    } finally { now.mockRestore(); }
+  });
   it('preserves seven-card legacy results and filters career history by the new modes', async () => {
+    HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
+    HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
     get.mockImplementation(async (url, { params }) => {
       if (url === '/stats/me') return { data: { completed: 1, perfect: 1, abandoned: 0, hitRate: 1, perfectRate: 1, pairRate: 1 } };
       if (url === '/stats/replays') return { data: { items: params.mode ? [] : [
         { id: legacyHard.gameId, mode: 'hard', rule: 1, scene: 'practice', score: 7, size: 7, status: 'finished', finished_at: Date.now() },
       ] } };
+      if (get.mock.calls.filter(([path]) => path === url).length === 1) throw Error('offline');
       return { data: legacyHard };
     });
     renderAtRoute(<TimelineStats />);
-    expect(await screen.findByText('单人练习 · 困难（旧规则） · 7 张')).toBeInTheDocument();
+    expect(await screen.findByText('单人游戏 · 困难（旧规则） · 7 张')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '查看复盘' }));
+    fireEvent.click(await screen.findByRole('button', { name: '重新读取' }));
+    expect(get.mock.calls.filter(([url]) => url === '/stats/replays')).toHaveLength(1);
     expect(await screen.findByText('先后关系 · 21 / 21')).toBeInTheDocument();
     expect(screen.getByText('7 / 7')).toBeInTheDocument();
     expect(screen.getByText('困难（旧规则） · 本局间隔下限 1 月 · 7 张')).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /关闭/ }));
 
     const select = screen.getByRole('combobox', { name: '难度' });
     expect(within(select).getAllByRole('option').map((option) => option.textContent))

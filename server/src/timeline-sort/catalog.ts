@@ -6,7 +6,7 @@ import { HttpError } from '../middleware/common';
 import { lockRow, transaction } from '../card-link/transaction';
 import { z } from 'zod';
 import {
-  canDraw, cardSchema, difficulties, draw, handSizes, legacyPlayable, manifest, playable,
+  canDraw, cardDateKind, cardSchema, difficulties, draw, handSizes, legacyPlayable, manifest, playable,
   rules, rulesByHand, ruleVersion, type HandSize, type SourceCard, type Mode,
 } from './rules';
 
@@ -180,6 +180,21 @@ async function loadRelease(k: Knex, version: string) {
   if (!row) throw new HttpError(404, 'NOT_FOUND');
   cached = { version, cards: JSON.parse(row.payload).cards };
   return cached;
+}
+
+export async function playableNewsCards(k: Knex) {
+  const { version } = await k('timeline_catalog').where({ id: 1 }).first('version');
+  const { cards } = await loadRelease(k, version);
+  const sources = new Map<number, { prompt: string; date: string; kind: string; category: string }[]>();
+  for (const card of cards) {
+    if (!playable(card, 'historian')) continue;
+    const id = Number(card.news_source_id ?? card.news_url?.match(/^https?:\/\/(?:www\.)?hltv\.org\/news\/(\d+)(?:\/|$)/i)?.[1]);
+    if (!Number.isSafeInteger(id) || id < 1) continue;
+    const items = sources.get(id) ?? [];
+    items.push({ prompt: card.text_cn, date: card.date, kind: cardDateKind(card), category: card.category });
+    sources.set(id, items);
+  }
+  return sources;
 }
 
 export async function activeCatalogSummary(k: Knex, version?: string) {

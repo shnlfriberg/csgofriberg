@@ -1,7 +1,40 @@
-.ts-page {
+.ts-page,
+.page-scroll > .ts-page {
+  width: 100%;
   max-width: 58rem;
   margin-inline: auto;
 }
+.ts-setup {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: .9rem;
+  max-width: 42rem;
+  margin: 1rem auto;
+}
+.ts-setup > :is(h3, p, .ts-controls) { margin: 0; }
+.ts-setup h3, .ts-game-actions { display: flex; align-items: center; gap: .55rem; }
+.ts-setup select { padding: .35rem .5rem; }
+.ts-friend-lobby { display: grid; grid-template-columns: 3fr 2fr; gap: 1rem; align-items: start; }
+.ts-friend-lobby .ts-setup { width: 100%; min-width: 0; }
+.ts-menu-footer, .ts-gamebar {
+  display: flex;
+  gap: .65rem 1rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.ts-menu-footer { justify-content: center; align-items: baseline; margin-top: 1.2rem; }
+.ts-menu-footer details { min-width: 0; }
+.ts-menu-footer summary { cursor: pointer; }
+.ts-gamebar {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+  padding: .25rem 0 .75rem;
+}
+.ts-game-actions { flex-wrap: wrap; }
+.ts-view-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .5rem; }
+.ts-mistake-short { display: none; }
+.ts-gamebar p { margin: 0; }
 .ts-controls,
 .ts-actions,
 .ts-moves,
@@ -20,8 +53,19 @@
   border-color: var(--accent, #a38afa);
 }
 .ts-board {
+  display: grid;
+  grid-template-areas: 'info' 'events' 'submit' 'extra';
+  gap: .75rem;
   margin: 1rem 0;
 }
+.ts-board-friend { grid-template-areas: 'extra' 'info' 'events' 'submit'; }
+.ts-board-side { display: contents; }
+.ts-board-info { grid-area: info; min-width: 0; }
+.ts-board-extra { grid-area: extra; min-width: 0; }
+.ts-board-info > .ts-gamebar { margin-bottom: .55rem; }
+.ts-rank-pages { display: flex; align-items: center; gap: .45rem; flex-wrap: wrap; }
+.ts-board-extra .ts-daily-board ol { padding-inline-start: 2rem; }
+.ts-room-info, .ts-result, .ts-daily-board { overflow-wrap: anywhere; }
 .ts-series {
   margin: .9rem 0;
   padding-inline-start: .8rem;
@@ -32,30 +76,82 @@
   margin: .3rem 0;
 }
 .ts-cards {
+  grid-area: events;
+  min-width: 0;
+  margin: 0;
   padding: 0;
   list-style: none;
   display: grid;
   gap: 0.65rem;
 }
-.ts-cards li,
+.ts-entry,
 .ts-result,
 .ts-panel {
-  background: var(--surface, var(--panel));
+  background: var(--card);
   border: 1px solid var(--border, #695d6880);
   border-radius: 0.6rem;
   padding: 1rem;
 }
-.ts-cards li {
+.ts-entry {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 0.85rem;
 }
-.ts-cards .ts-correct {
-  border-inline-start: 3px solid #63aa74;
+.ts-entry[data-draggable] {
+  cursor: grab;
+  user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: pan-y pinch-zoom;
+}
+.ts-entry[data-selected], .ts-entry.ts-preview {
+  outline: 2px solid var(--success);
+  outline-offset: -2px;
+}
+.ts-entry[data-selected] { touch-action: none; background: color-mix(in srgb, var(--success) 7%, var(--card)); }
+.ts-entry.ts-preview { box-shadow: var(--shadow-lg); cursor: grabbing; }
+.ts-entry.ts-dragging { opacity: .35; border-style: dashed; }
+.ts-target::after {
+  content: '';
+  position: absolute;
+  inset: -.42rem 0 auto;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--success);
+}
+.ts-dragging ~ .ts-target::after { inset: auto 0 -.42rem; }
+.ts-guide { margin: .45rem 0; color: var(--text-sec); font-size: .86rem; }
+.ts-touch-guide { display: none; }
+@media (any-pointer: coarse) {
+  .ts-mouse-guide { display: none; }
+  .ts-touch-guide { display: inline; }
+}
+.ts-correct { --ts-verdict: var(--success); }
+.ts-incorrect { --ts-verdict: var(--danger); }
+.ts-entry:is(.ts-correct, .ts-incorrect) {
+  border-inline-start: 3px solid var(--ts-verdict);
+  background: color-mix(in srgb, var(--ts-verdict) 5%, var(--card));
+}
+.ts-entry:is(.ts-correct, .ts-incorrect) .ts-number {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .15em;
+  padding-inline: .35em;
+  border-color: color-mix(in srgb, var(--ts-verdict) 38%, var(--border));
+  color: var(--ts-verdict);
+  background: color-mix(in srgb, var(--ts-verdict) 9%, var(--card));
 }
 .ts-number {
-  font: 600 1rem monospace;
-  opacity: 0.65;
+  display: grid;
+  place-items: center;
+  min-width: 2.3em;
+  height: 2.3em;
+  font: 700 .92rem monospace;
+  background: var(--card-soft);
+  color: var(--text-sec);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
 }
 .ts-copy {
   display: grid;
@@ -64,10 +160,10 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.ts-copy small,
-.ts-submit small {
-  opacity: 0.76;
-}
+.ts-copy small { display: flex; gap: .35rem; align-items: center; color: var(--text-sec); }
+.ts-facts { display: flex; flex-wrap: wrap; align-items: center; gap: .15rem .8rem; }
+.ts-facts > :is(small, span, a) { font-size: .8rem; line-height: 1.35; }
+.ts-facts small.ts-correction { color: var(--ts-verdict); font-weight: 650; }
 .ts-copy span,
 .ts-copy a {
   font-size: 0.9rem;
@@ -90,31 +186,29 @@
   min-width: 36px;
   min-height: 40px;
 }
+.ts-moves button:hover { background: var(--card-soft); }
+.ts-grip { color: var(--text-light); }
 .ts-moves [aria-disabled='true'] {
   opacity: 0.32;
 }
 .ts-moves svg {
   width: 18px;
 }
-.ts-handle {
-  touch-action: none;
-}
 .ts-submit {
+  grid-area: submit;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 1rem;
   position: sticky;
   bottom: 0.4rem;
-  background: var(--bg, #201b20);
-  color: var(--text);
-  padding: 0.7rem;
-  border-radius: 0.4rem;
+  pointer-events: none;
+  z-index: 1;
+  margin-top: .5rem;
 }
-.ts-result > strong {
-  font-size: 2rem;
-  margin-right: 0.6rem;
-}
+.ts-submit .btn { pointer-events: auto; }
+.ts-scores { display: flex; gap: .2rem .8rem; align-items: baseline; flex-wrap: wrap; }
+.ts-scores strong { font-size: 1.8rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .ts-records {
   display: grid;
   gap: 0.5rem;
@@ -146,21 +240,78 @@
   height: 1px;
   overflow: hidden;
 }
+@media (min-width: 960px) {
+  .page-scroll:has(> .ts-page .ts-board) {
+    padding-block: clamp(8px, 1.8dvh, 22px);
+  }
+  .page-scroll > .ts-page:has(.ts-board) { max-width: 82rem; }
+  .ts-board {
+    grid-template-columns: minmax(0, 1fr) clamp(16rem, 25%, 21rem);
+    grid-template-areas: 'events sidebar';
+    align-items: start;
+    gap: .65rem clamp(.9rem, 1.6vw, 1.6rem);
+    margin: 0;
+  }
+  .ts-board:has(> .ts-submit) {
+    grid-template-areas: 'events sidebar' 'events submit';
+    grid-template-rows: auto 1fr;
+  }
+  .ts-board-side { grid-area: sidebar; display: flex; flex-direction: column; gap: .6rem; min-width: 0; }
+  .ts-board-friend .ts-board-extra { order: -1; }
+  .ts-board-info, .ts-board-extra {
+    display: grid;
+    gap: .55rem;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: .6rem;
+    padding: clamp(.65rem, 1.5dvh, 1rem);
+  }
+  .ts-board-info > .ts-gamebar { margin: 0; padding: 0 0 .55rem; }
+  .ts-board .ts-gamebar { gap: .45rem .8rem; }
+  .ts-board .ts-result { padding: 0; border: 0; border-radius: 0; }
+  .ts-board :is(.ts-guide, .ts-result p, .ts-room-info p, .ts-members, .ts-series) { margin: .3rem 0; }
+  .ts-board-extra :is(.ts-daily-board h3, .ts-daily-board p, .ts-daily-board ol) { margin-block: .35rem; }
+  .ts-board-extra .ts-daily-board h3 { font-size: 1rem; }
+  .ts-board .ts-series { padding-inline-start: .55rem; display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .6rem; }
+  .ts-board .ts-series p { margin: 0; }
+  .ts-members li { padding: .2rem .4rem; }
+  .ts-cards { --ts-card-gap: clamp(4px, .8dvh, 10px); gap: var(--ts-card-gap); }
+  .ts-entry {
+    gap: .65rem;
+    padding: clamp(.32rem, 1dvh, .85rem) .8rem;
+  }
+  .ts-copy { gap: .12rem; }
+  .ts-copy strong { font-size: 1rem; line-height: 1.3; }
+  .ts-copy > span { font-size: .87rem; line-height: 1.3; }
+  .ts-facts img { width: 1.35rem; height: 1.35rem; object-fit: cover; }
+  .ts-submit { position: static; margin: 0; }
+  .ts-submit .btn { width: 100%; }
+  .ts-target::after { inset-block-start: calc(var(--ts-card-gap) / -2 - 1.5px); }
+  .ts-dragging ~ .ts-target::after { inset-block: auto calc(var(--ts-card-gap) / -2 - 1.5px); }
+}
+@media (min-width: 960px) and (max-height: 850px) {
+  .ts-mistake-full { display: none; }
+  .ts-mistake-short { display: inline; }
+}
+@media (min-width: 960px) and (max-height: 760px) {
+  .ts-cards { --ts-card-gap: clamp(3px, 1.5dvh - 6px, 6px); }
+  .ts-entry { padding-block: clamp(2px, 4dvh - 22px, .28rem); }
+  .ts-board-friend { grid-template-columns: minmax(0, 1fr) clamp(19rem, 32%, 25rem); }
+  .ts-board-info, .ts-board-extra { gap: .35rem; padding: .55rem .7rem; }
+  .ts-board .ts-gamebar { padding-bottom: .35rem; }
+}
 @media (max-width: 600px) {
-  .ts-cards li {
+  .ts-entry {
     gap: 0.5rem;
     padding: 0.65rem;
   }
   .ts-moves {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: 1fr;
   }
-  .ts-moves .ts-handle {
-    grid-area: 1/2/3/3;
-  }
-  .ts-submit small {
-    max-width: 60%;
-  }
+  .ts-grip { display: none; }
+  .ts-friend-lobby { grid-template-columns: minmax(0, 1fr); gap: .75rem; }
+  .ts-friend-lobby .ts-setup { margin: 0; }
   .ts-submit .btn {
     white-space: nowrap;
   }
@@ -168,3 +319,7 @@
     width: 100%;
   }
 }
+
+dialog.ts-replay { color: var(--text); width: min(82rem, calc(100% - 1rem)); padding: 0; }
+dialog.ts-replay::backdrop { background: rgb(0 0 0 / .6); }
+.ts-replay .ts-page { width: 100%; box-sizing: border-box; }

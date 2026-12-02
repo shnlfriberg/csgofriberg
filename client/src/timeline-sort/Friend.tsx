@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { DoorOpen, House, LogOut, RotateCcw } from 'lucide-react';
+import { useConfirm } from '../components/ConfirmDialog';
 import { roomAction, occupiedOf, occupiedPath } from '../api/roomKernel';
 import { getSocket } from '../api/socket';
 import { errMsg } from '../api/client';
@@ -24,6 +26,7 @@ export function Friend({
 }) {
   const { t } = useTranslation(),
     key = roomKey(userId);
+  const confirm = useConfirm();
   const [id, setId] = useState(read(key)),
     [room, setRoom] = useState<(Room & { localDeadline: number }) | null>(null),
     [code, setCode] = useState('');
@@ -54,18 +57,31 @@ export function Friend({
       });
     }
   }, []);
+  const reading = useRef<{ id: string; again: boolean; done: Promise<void> } | null>(null);
   const recover = useCallback(async () => {
     const saved = current.current;
     if (!saved) return;
-    try {
-      const v = await roomAction<Room>('timeline:state', { id: saved });
-      accept(v);
-      if (mounted.current && current.current === saved) setError('');
-    } catch (e) {
-      if (!mounted.current || current.current !== saved) return;
-      if ((e as { code?: string })?.code === 'GAME_NOT_FOUND') remember(null);
-      setError(errMsg(e));
+    if (reading.current?.id === saved) {
+      reading.current.again = true;
+      return reading.current.done;
     }
+    const request = { id: saved, again: false, done: Promise.resolve() };
+    reading.current = request;
+    request.done = (async () => {
+      do {
+        request.again = false;
+        try {
+          const view = await roomAction<Room>('timeline:state', { id: saved });
+          accept(view);
+          if (mounted.current && current.current === saved) setError('');
+        } catch (e) {
+          if (!mounted.current || current.current !== saved) return;
+          if ((e as { code?: string })?.code === 'GAME_NOT_FOUND') remember(null);
+          setError(errMsg(e));
+        }
+      } while (request.again && mounted.current && current.current === saved);
+    })().finally(() => { if (reading.current === request) reading.current = null; });
+    return request.done;
   }, [accept, remember]);
   useEffect(() => {
     mounted.current = true;
@@ -143,85 +159,110 @@ export function Friend({
     });
   const me = room?.players.find((s) => s.me);
   const roomHand = room?.hand ?? (room?.game ? (room.game.cards.length === 7 ? 7 : 5) : hand);
-  return (
-    <section className="ts-panel">
-      <p>{t('timeline.friendHint')}</p>
-      <div className="ts-controls">
-        <label>{t('timeline.seriesFormat')}{' '}
-          <select value={room?.series?.bestOf ?? bestOf} onChange={(e) => setBestOf(Number(e.target.value) as BestOf)} disabled={busy || Boolean(id)}>
-            {BEST_OF.map((bo) => <option key={bo} value={bo}>{t('timeline.seriesChoice', { bo, wins: (bo + 1) / 2 })}</option>)}
-          </select>
-        </label>
-        <HandSelect hand={roomHand} onChange={onHandChange} disabled={busy || Boolean(id)} />
-        <DifficultySelect mode={room?.mode ?? mode} onChange={onModeChange} disabled={busy || Boolean(id)} />
+  async function leave() {
+    if (room?.series?.status === 'active' && room.series.number > 0 &&
+      !await confirm({ title: t('timeline.exit'), message: t('timeline.exitSeries'), confirmLabel: t('timeline.exit') })) return;
+    if (mounted.current) await act('leave');
+  }
+  const phase = room && <>
+    {t('timeline.' + room.phase)}{' '}
+    {room.phase === 'playing' && t('timeline.remaining', { n: Math.max(0, Math.ceil((room.localDeadline - now) / 1000)) })}
+  </>;
+  const roomPanel = room && (
+    <div className="ts-room-info">
+      <div className="ts-gamebar">
+        <strong>{t('timeline.code')} <code>{room.code}</code></strong>
+        {room.game && <span>{phase}</span>}
+        <div className="ts-game-actions">
+          {room.phase === 'finished' && room.series?.status !== 'forfeit' && room.players.filter(p => !p.left).length >= 2 && (
+            <button className="btn btn-sm" disabled={busy} onClick={() => void act('vote', { wanted: !me?.vote })}>
+              <RotateCcw size={15} />{t(me?.vote ? 'timeline.cancel' : room.series?.status === 'active' ? 'timeline.seriesNext' : 'timeline.restart')}
+            </button>
+          )}
+          <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => void leave()}>
+            <LogOut size={15} />{t('timeline.exit')}
+          </button>
+        </div>
       </div>
+      {!room.game && <p>
+        {t(modeLabel(room.mode))} · {phase}· {t('timeline.handSize', {size: roomHand})}
+        {room.series && ' · BO' + room.series.bestOf}
+      </p>}
+      {room.phase === 'waiting' && (
+        <p className="muted">{t(modeRuleLabel(room.mode, roomHand))}</p>
+      )}
+      {room.series && room.series.number > 0 &&
+        <SeriesScore series={room.series} names={room.players.map((p) => p.name)} side={room.players.findIndex((p) => p.me)} />}
+      <ul className="ts-members">
+        {room.players.map((s, i) => (
+          <li key={i}>
+            <strong>{s.name}</strong> ·{' '}
+            {t(
+              'timeline.' +
+                (s.left
+                  ? 'abandoned'
+                  : s.vote
+                    ? 'voted'
+                    : s.submitted
+                      ? 'submitted'
+                      : s.ready
+                        ? 'ready'
+                        : s.online
+                          ? 'online'
+                          : 'offline'),
+            )}
+            {s.score !== null && ' · ' + s.score + '/' + room.game?.cards.length}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+  return (
+    <section>
       {error && (
         <p role="alert">
           {error} {occupied && <a href={occupied}>{t('timeline.start')}</a>}
         </p>
       )}
       {!id ? (
-        <>
-          <p className="muted">{t(modeRuleLabel(mode, hand))}</p>
-          <div className="ts-actions">
-            <button className="btn" disabled={busy} onClick={() => void enter('create')}>
-              {t('timeline.create')}
-            </button>
+        <div className="ts-friend-lobby">
+          <section className="card ts-setup">
+            <h3><House size={17} />{t('timeline.create')}</h3>
+            <div className="ts-controls">
+              <label>{t('timeline.seriesFormat')}{' '}
+                <select value={bestOf} onChange={(e) => setBestOf(Number(e.target.value) as BestOf)} disabled={busy}>
+                  {BEST_OF.map((bo) => <option key={bo} value={bo}>{t('timeline.seriesChoice', { bo, wins: (bo + 1) / 2 })}</option>)}
+                </select>
+              </label>
+              <HandSelect hand={hand} onChange={onHandChange} disabled={busy} />
+              <DifficultySelect mode={mode} onChange={onModeChange} disabled={busy} />
+            </div>
+            <p className="muted">{t(modeRuleLabel(mode, hand))}</p>
+            <p className="muted">{t('timeline.friendHint')}</p>
+            <button className="btn btn-green" disabled={busy} onClick={() => void enter('create')}>{t('timeline.create')}</button>
+          </section>
+          <section className="card ts-setup">
+            <h3><DoorOpen size={17} />{t('timeline.joinRoom')}</h3>
             <label>
               {t('timeline.code')}{' '}
-              <input maxLength={10} value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} />
+              <input className="input" maxLength={10} value={code} onChange={(e) => setCode(e.target.value.trim().toUpperCase())} />
             </label>
             <button
               className="btn"
-              disabled={busy || code.trim().length !== 10}
+              disabled={busy || !/^[0-9A-F]{10}$/.test(code)}
               onClick={() => void enter('join')}
             >
               {t('timeline.join')}
             </button>
-          </div>
-        </>
+          </section>
+        </div>
       ) : !room ? (
         <button className="btn" onClick={() => void recover()}>
           {t('timeline.retry')}
         </button>
       ) : (
         <>
-          <h3>
-            {t('timeline.code')} <code>{room.code}</code>
-          </h3>
-          <p>
-            {t(modeLabel(room.mode, room.game?.rule))} · {t('timeline.' + room.phase)}{' '}
-            {room.phase === 'playing' &&
-              t('timeline.remaining', { n: Math.max(0, Math.ceil((room.localDeadline - now) / 1000)) })}
-          </p>
-          {room.phase === 'waiting' && (
-            <p className="muted">{t(modeRuleLabel(room.mode, roomHand))}</p>
-          )}
-          {room.series && room.series.number > 0 &&
-            <SeriesScore series={room.series} names={room.players.map((p) => p.name)} side={room.players.findIndex((p) => p.me)} />}
-          <ul className="ts-members">
-            {room.players.map((s, i) => (
-              <li key={i}>
-                <strong>{s.name}</strong> ·{' '}
-                {t(
-                  'timeline.' +
-                    (s.left
-                      ? 'abandoned'
-                      : s.vote
-                        ? 'voted'
-                        : s.submitted
-                          ? 'submitted'
-                          : s.ready
-                            ? 'ready'
-                            : s.online
-                              ? 'online'
-                              : 'offline'),
-                )}
-                {s.score !== null && ' · ' + s.score + '/' + room.game?.cards.length}
-              </li>
-            ))}
-          </ul>
-          {room.game && (
+          {room.game ? (
             <FriendBoard
               key={room.game.gameId}
               game={room.game}
@@ -231,11 +272,13 @@ export function Friend({
               onSubmit={(order, requestId) =>
                 act('submit', { gameId: room.game!.gameId, order, requestId })
               }
-            />
-          )}
-          <div className="ts-actions">
-            {room.phase === 'waiting' &&
-              (room.host ? (
+            >
+              {roomPanel}
+            </FriendBoard>
+          ) : roomPanel}
+          {room.phase === 'waiting' && (
+            <div className="ts-actions">
+              {room.host ? (
                 <button
                   className="btn"
                   disabled={
@@ -255,21 +298,9 @@ export function Friend({
                 >
                   {t(me?.ready ? 'timeline.cancel' : 'timeline.ready')}
                 </button>
-              ))}
-            {room.phase === 'finished' && room.series?.status !== 'forfeit' && room.players.filter((p) => !p.left).length >= 2 && (
-              <button
-                className="btn"
-                disabled={busy}
-                onClick={() => void act('vote', { wanted: !me?.vote })}
-              >
-                {t(me?.vote ? 'timeline.cancel' : room.series?.status === 'active' ? 'timeline.seriesNext'
-                  : room.series?.status === 'won' ? 'timeline.seriesAgain' : 'timeline.vote')}
-              </button>
-            )}
-            <button className="btn" disabled={busy} onClick={() => void act('leave')}>
-              {t('timeline.leave')}
-            </button>
-          </div>
+              )}
+            </div>
+          )}
         </>
       )}
     </section>

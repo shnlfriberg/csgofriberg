@@ -1,4 +1,5 @@
 import type { Knex } from 'knex';
+import { SINGLE_GAME_TTL_SECONDS } from '../services/singleGameStore';
 import { seedCatalog } from './catalog';
 export const TIMELINE_COLUMNS: Record<string, string[]> = {
   timeline_media: ['hash', 'bytes', 'actor', 'created_at'],
@@ -26,7 +27,7 @@ export const TIMELINE_COLUMNS: Record<string, string[]> = {
     'pairs',
     'size',
     'created_at',
-    'finished_at',
+    'finished_at', 'expires_at', 'solo_left_at', 'solo_draft', 'replacement_id',
   ],
 };
 export async function ensureTimelineSchema(k: Knex) {
@@ -83,12 +84,27 @@ export async function ensureTimelineSchema(k: Knex) {
     t.integer('size').notNullable();
     t.bigInteger('created_at').notNullable();
     t.bigInteger('finished_at').nullable();
+    t.bigInteger('expires_at').nullable();
+    t.bigInteger('solo_left_at').nullable();
+    t.text('solo_draft').nullable();
+    t.string('replacement_id', 36).nullable();
     t.index(['owner', 'status', 'finished_at']);
     t.index(['scene', 'day', 'mode', 'status', 'score']);
     t.index(['room_id', 'status']);
   });
   if (!(await k.schema.hasColumn('timeline_games', 'series_result')))
     await k.schema.alterTable('timeline_games', (t) => t.text('series_result').nullable());
+  for (const column of ['expires_at', 'solo_left_at', 'solo_draft', 'replacement_id']) {
+    if (await k.schema.hasColumn('timeline_games', column)) continue;
+    await k.schema.alterTable('timeline_games', t => {
+      if (column === 'solo_draft') t.text(column).nullable();
+      else if (column === 'replacement_id') t.string(column, 36).nullable();
+      else t.bigInteger(column).nullable();
+    });
+  }
+  await k('timeline_games').where({ scene: 'practice', status: 'playing' }).whereNull('expires_at')
+    .update({ expires_at: Date.now() + SINGLE_GAME_TTL_SECONDS * 1000 });
+  await k.raw('create index if not exists timeline_solo_expiry on timeline_games (expires_at)');
   for (const flag of ['entry_enabled', 'games_enabled'])
     if (!(await k.schema.hasColumn('timeline_catalog', flag)))
       await k.schema.alterTable('timeline_catalog', (t) => t.boolean(flag).notNullable().defaultTo(true));

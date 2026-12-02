@@ -101,6 +101,18 @@ describe('timeline friends across two Socket.IO servers', () => {
     await Promise.all(children.map(stop));
     await db.destroy();
   }, 30000);
+  it('releases an expired waiting room before returning GAME_NOT_FOUND', async () => {
+    const s = await connect(ports[0], 0), id = randomUUID();
+    await send(s, 'create', { id, mode: 'easy' });
+    const row = await db('timeline_rooms').where({ id }).first();
+    const room = { ...JSON.parse(row.payload), deadline: Date.now() - 100 };
+    await db('timeline_rooms').where({ id }).update({ deadline: room.deadline, payload: JSON.stringify(room) });
+    await expect(send(s, 'state', { id })).rejects.toMatchObject({ code: 'GAME_NOT_FOUND' });
+    expect(await db('timeline_rooms').where({ id }).first('status')).toEqual({ status: 'closed' });
+    const next = await send(s, 'create', { id: randomUUID(), mode: 'easy' });
+    await send(s, 'action', { id: next.id, round: next.round, action: 'leave' });
+    s.disconnect();
+  });
   it('hides submitted scores, resumes on the other process and rematches only after agreement', async () => {
     const a = await connect(ports[0], 0),
       b = await connect(ports[1], 1),

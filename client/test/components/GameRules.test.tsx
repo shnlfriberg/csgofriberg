@@ -37,6 +37,7 @@ describe('GameRules', () => {
     expect(timeline).toHaveTextContent('2 张历史、3 张重要，相邻事件至少间隔 6 个月');
     expect(timeline).toHaveTextContent('2 张历史、2 张重要、1 张一般，相邻事件至少间隔 3 个月');
     expect(timeline).toHaveTextContent('最多 2 张日常。相邻事件至少间隔 1 个月');
+    await user.click(within(timeline).getByText('题数 · 难度'));
     const sevenCards = within(timeline).getByRole('region', { name: '7 张' });
     expect(sevenCards).toHaveTextContent('4 张历史、3 张重要，相邻事件至少间隔 6 个月');
     expect(sevenCards).toHaveTextContent('3 张历史、4 张重要，相邻事件至少间隔 6 个月');

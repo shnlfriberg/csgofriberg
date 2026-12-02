@@ -19,7 +19,7 @@ const filter = z.strictObject({
   version: z.uuid().optional(),
   q: z.string().trim().max(100).optional(),
   importance: newsImportance.optional(),
-  scope: z.literal('events').optional(),
+  scope: z.enum(['events', 'playable']).optional(),
   bodyReview: newsBodyReview.optional(),
   from: z.iso.date().optional(),
   to: z.iso.date().optional(),

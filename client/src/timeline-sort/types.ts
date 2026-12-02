@@ -75,6 +75,9 @@ export interface Draft {
   revision: number;
   order: string[];
 }
+export function timelineDraftKey(identity: string, game: Game) {
+  return ['timeline:draft', identity, game.gameId, game.release, game.rule].join(':');
+}
 export interface Member {
   name: string;
   me: boolean;

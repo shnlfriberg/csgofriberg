@@ -10,6 +10,7 @@ const originalUrl = vi.hoisted(() => {
   return url;
 });
 
+import { playableNewsCards } from '../../src/timeline-sort/catalog';
 import { db } from '../../src/db/knex';
 import { ensureSchema } from '../../src/db/schema';
 import { assertDatabaseReady } from '../../src/db/ready';
@@ -135,6 +136,15 @@ describe('versioned timeline news', () => {
     await json(staged + '/preview', 'POST', { chunks: 2 }, 409);
     expect((await req(staged, 'DELETE')).status).toBe(204);
     expect(await json('/entries')).toMatchObject({ items: [] });
+    const cards = await playableNewsCards(db);
+    const [id, prompts] = [...cards.entries()][0];
+    const version = (await json('')).version;
+    await db('timeline_news_rows').insert({ version, ...source(id, { body_review: 'pending', body_review_reason: '核对来源' }), digest: 'queue' });
+    try {
+      expect(await json('/entries?scope=playable&bodyReview=pending')).toMatchObject({
+        items: [{ news_id: id, cards: prompts, body_review_reason: '核对来源' }], hasMore: false,
+      });
+    } finally { await db('timeline_news_rows').where({ version, news_id: id }).delete(); }
   });
 
   it('preserves absent reports, shares event keys, rejects competing publishes and can roll back', async () => {

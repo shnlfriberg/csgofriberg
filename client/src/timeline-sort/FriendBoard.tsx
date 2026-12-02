@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type MutableRefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { roomAction } from '../api/roomKernel';
 import { getSocket } from '../api/socket';
@@ -21,9 +21,21 @@ function restore(key: string, server: Draft): string[] | null {
   return null;
 }
 
-export function FriendBoard({ game, roomId, round, deadline, identity, busy, onSubmit, recover }: {
-  game: Game; roomId: string; round: string; deadline: number; identity: string; busy: boolean;
-  onSubmit: (order: string[], requestId: string) => Promise<void>; recover: () => Promise<void>;
+interface BoardProps {
+  game: Game; identity: string; busy: boolean; children?: ReactNode; actions?: ReactNode;
+  onSubmit: (order: string[], requestId: string) => Promise<void>;
+}
+type SaveDraft = (draft: Draft) => Promise<Draft | { closed: true }>;
+export function FriendBoard({ roomId, round, deadline, recover, ...props }: BoardProps & {
+  roomId: string; round: string; deadline: number; recover: () => Promise<void>;
+}) {
+  return <SyncedBoard {...props} deadline={deadline} recover={recover} useSocket
+    save={draft => roomAction('timeline:draft', { id: roomId, round, gameId: props.game.gameId, ...draft })} />;
+}
+
+export function SyncedBoard({ game, deadline = Infinity, identity, busy, onSubmit, save, recover, beforeLeave, useSocket, actions, children }: BoardProps & {
+  beforeLeave?: MutableRefObject<(() => Promise<void>) | null>;
+  deadline?: number; useSocket?: boolean; save: SaveDraft; recover: () => Promise<void>;
 }) {
   const { t } = useTranslation();
   const key = ['timeline:draft', identity, game.gameId, game.release, game.rule].join(':');
@@ -34,7 +46,9 @@ export function FriendBoard({ game, roomId, round, deadline, identity, busy, onS
   const [order, setOrder] = useState(state.pending ?? state.server.order);
   const [unsaved, setUnsaved] = useState(Boolean(state.pending));
   const timer = useRef<number | undefined>(undefined);
-  const flush = useRef<() => void>(() => {});
+  const flight = useRef<Promise<void> | null>(null);
+  const saveError = useRef<unknown>(null);
+  const flush = useRef<() => Promise<void>>(async () => {});
   function display() {
     write(key, state.pending ? JSON.stringify({ revision: state.server.revision, order: state.pending, sent: state.retry?.order }) : null);
     setOrder(state.pending ?? state.server.order);
@@ -42,15 +56,19 @@ export function FriendBoard({ game, roomId, round, deadline, identity, busy, onS
   }
   flush.current = async () => {
     const sent = state.retry?.order ?? state.pending;
-    if (!state.active || !sent || state.inFlight || game.status !== 'playing' ||
-        performance.now() >= deadline || !getSocket().connected) return;
+    if (flight.current) return flight.current;
+    if (!state.active || !sent || game.status !== 'playing' ||
+        performance.now() >= deadline || (useSocket && !getSocket().connected)) return;
     state.inFlight = true;
+    flight.current = send(sent);
+    try { await flight.current; } finally { flight.current = null; }
+  };
+  async function send(sent: string[]) {
+    saveError.current = null;
     state.retry ??= { revision: state.server.revision, order: sent };
     let backoff = 0;
     try {
-      const saved = await roomAction<Draft | { closed: true }>('timeline:draft', {
-        id: roomId, round, gameId: game.gameId, revision: state.retry.revision, order: sent,
-      });
+      const saved = await save(state.retry);
       if (!state.active) return;
       state.retry = null;
       if ('closed' in saved) {
@@ -63,7 +81,8 @@ export function FriendBoard({ game, roomId, round, deadline, identity, busy, onS
       // On a conflict another tab already saved a newer order. Use its revision for the next edit.
       if (!same(state.server.order, sent) || state.pending === sent) state.pending = null;
       display();
-    } catch {
+    } catch (error) {
+      saveError.current = error;
       backoff = 900;
     } finally {
       state.inFlight = false;
@@ -72,19 +91,29 @@ export function FriendBoard({ game, roomId, round, deadline, identity, busy, onS
         timer.current = window.setTimeout(() => flush.current(), backoff);
       }
     }
-  };
+  }
+  useEffect(() => {
+    if (!beforeLeave) return;
+    beforeLeave.current = async () => {
+      while (state.active && state.pending) {
+        await flush.current();
+        if (saveError.current) throw saveError.current;
+      }
+    };
+    return () => { beforeLeave.current = null; };
+  }, [state, beforeLeave]);
   useEffect(() => {
     state.active = true;
-    const socket = getSocket();
+    const socket = useSocket ? getSocket() : null;
     const retry = () => flush.current();
-    socket.on('connect', retry);
+    socket?.on('connect', retry);
     retry();
     return () => {
       state.active = false;
       window.clearTimeout(timer.current);
-      socket.off('connect', retry);
+      socket?.off('connect', retry);
     };
-  }, [state]);
+  }, [state, useSocket]);
   useEffect(() => {
     if (game.status !== 'playing') {
       state.pending = null;
@@ -105,8 +134,10 @@ export function FriendBoard({ game, roomId, round, deadline, identity, busy, onS
     display();
     flush.current();
   }
-  return <>
-    {unsaved && game.status === 'playing' && <small role="status">{t('timeline.draftSync')}</small>}
-    <Board game={game} identity={identity} busy={busy} onSubmit={onSubmit} draft={{ order, change }} />
-  </>;
+  const saving = unsaved && game.status === 'playing';
+  return <Board game={game} identity={identity} busy={busy} actions={actions} onSubmit={onSubmit} draft={{ order, change }}>
+    {(children || saving) ? <>{children}
+      {saving && <small role="status">{t(useSocket ? 'timeline.draftSync' : 'timeline.savingSolo')}</small>}
+    </> : null}
+  </Board>;
 }

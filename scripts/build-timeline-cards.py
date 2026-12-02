@@ -520,7 +520,10 @@ def legacy_fact(old, row):
     if old["category"] == "major_winner" and row["news_id"] in MAJOR_EDITIONS:
         event_cn, event_en = MAJOR_EDITIONS[row["news_id"]]
         team = old["entities"][0]
-        nth = row["occurrence_number"]
+        nth = row.get("occurrence_number")
+        if nth is None:
+            return Fact("major_winner", f"{team} 赢下 {event_cn} Major",
+                        f"{team} win the {event_en} Major", tuple(old["entities"]))
         count = "首个" if nth == 1 else f"第 {nth} 个"
         return Fact("major_winner", f"{team} 赢下 {event_cn} Major，拿到队史{count} Major 冠军",
                     f"{team} win the {event_en} Major for their {ordinal(nth)} Major title",

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { db } from '../db/knex';
 import { fingerprint, lockRow, transaction } from '../card-link/transaction';
 import { HttpError } from '../middleware/common';
+import { playableNewsCards } from '../timeline-sort/catalog';
 import { NEWS_FIELDS } from './schema';
 import { countedTiers, importanceCounts, newsImportance, type StoredCounts } from './importance';
 export { newsImportance } from './importance';
@@ -109,7 +110,7 @@ type Filter = {
   version?: string;
   q?: string;
   importance?: NewsRow['importance'];
-  scope?: 'events';
+  scope?: 'events' | 'playable';
   bodyReview?: NewsRow['body_review'];
   from?: string;
   to?: string;
@@ -364,6 +365,16 @@ export async function listNewsRows(filter: Filter) {
   const query = db<StoredNewsRow>('timeline_news_rows').where({ version }).select(...NEWS_FIELDS);
   if (filter.importance) query.andWhere('importance', filter.importance);
   if (filter.bodyReview) query.andWhere('body_review', filter.bodyReview);
+  const cards = filter.scope === 'playable' ? await playableNewsCards(db) : null;
+  if (cards) {
+    // A bound JSON array avoids the SQLite variable limit on large editions.
+    const ids = (values: number[]) => db.raw(db.client.config.client === 'pg'
+      ? 'select cast(value as integer) from jsonb_array_elements_text(?::jsonb)'
+      : 'select cast(value as integer) from json_each(?)', [JSON.stringify(values)]);
+    query.whereRaw('news_id in (?)', [ids([...cards.keys()])]);
+    const transfers = [...cards].filter(([, items]) => items.some(item => item.category === 'transfer')).map(([id]) => id);
+    query.orderByRaw('case when news_id in (?) or event_date <> published_date then 0 else 1 end', [ids(transfers)]);
+  }
   if (filter.scope === 'events') query.whereNot('importance', 'reference');
   if (filter.from) query.andWhere(dateField, '>=', filter.from);
   if (filter.to) query.andWhere(dateField, '<=', filter.to);
@@ -381,7 +392,7 @@ export async function listNewsRows(filter: Filter) {
   const rows = await query
     .orderBy([{ column: 'published_date', order: 'desc' }, { column: 'news_id', order: 'desc' }])
     .offset(((filter.page ?? 1) - 1) * PAGE_SIZE).limit(PAGE_SIZE + 1);
-  return { version, items: rows.slice(0, PAGE_SIZE).map(portableRow), hasMore: rows.length > PAGE_SIZE };
+  return { version, items: rows.slice(0, PAGE_SIZE).map(row => ({ ...portableRow(row), ...(cards ? { cards: cards.get(row.news_id) } : {}) })), hasMore: rows.length > PAGE_SIZE };
 }
 
 export async function* exportNewsRows(version: string): AsyncGenerator<string> {

@@ -290,6 +290,9 @@ export function canDraw(cards: SourceCard[], mode: Mode, hand: HandSize = 5) {
   return findDeck(candidates(cards, mode, rule.gap), rule) !== undefined;
 }
 
+export function cardDateKind(card: SourceCard) {
+  return card.date_kind ?? (card.category === 'top20' ? 'ranking' : card.category === 'major_winner' ? 'final' : 'report');
+}
 export function draw(
   cards: SourceCard[],
   release: string,
@@ -323,9 +326,7 @@ export function draw(
         en: card.text_en,
         category: card.category,
         date: card.date,
-        kind:
-          card.date_kind ??
-          (card.category === 'top20' ? 'ranking' : card.category === 'major_winner' ? 'final' : 'report'),
+        kind: cardDateKind(card),
         url: card.news_url,
         importance: tier,
       })),

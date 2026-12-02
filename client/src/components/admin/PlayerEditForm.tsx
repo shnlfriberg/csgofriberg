@@ -87,7 +87,10 @@ export default function PlayerEditForm({ initial, difficultyKeys, onSubmit, onCa
     event.preventDefault();
     setSaving(true);
     try {
-      await onSubmit(form);
+      await onSubmit({
+        ...form,
+        team_history: form.team_history.map((team) => team.trim()).filter(Boolean),
+      });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t('admin.saveFailed'));
     } finally {
@@ -155,7 +158,7 @@ export default function PlayerEditForm({ initial, difficultyKeys, onSubmit, onCa
                 rows={3}
                 value={form.team_history.join('\n')}
                 onChange={(event) => set({
-                  team_history: event.target.value.split(/\r?\n/).map((team) => team.trim()).filter(Boolean),
+                  team_history: event.target.value.split('\n'),
                 })}
                 placeholder={t('admin.teamHistoryPlaceholder')}
               />

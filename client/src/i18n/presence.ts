@@ -5,7 +5,7 @@ export const presenceTranslations = {
     online: '在线人数', classicSingle: '猜选手单人', classicDaily: '经典每日', turtleSoup: '海龟汤',
     classicRooms: '经典对战', relayRooms: '接力', relay2v2Rooms: '2v2',
     locationDaily: '图寻每日', locationRandom: '图寻单人', locationRooms: '图寻多人',
-    timelinePractice:'单人练习',timelineDaily:'每日作答',timelineFriend:'好友房',
+    timelinePractice:'单人游戏',timelineDaily:'每日作答',timelineFriend:'好友房',
     cardSingle: '卡牌单人', cardDaily: '卡牌每日', cardFriend: '卡牌好友', cardRanked: '卡牌天梯',
   },
   en: {
@@ -14,7 +14,7 @@ export const presenceTranslations = {
     online: 'Online', classicSingle: 'Classic solo', classicDaily: 'Classic daily', turtleSoup: 'Turtle soup',
     classicRooms: 'Classic rooms', relayRooms: 'Relay', relay2v2Rooms: '2v2',
     locationDaily: 'Location daily', locationRandom: 'Location solo', locationRooms: 'Location rooms',
-    timelinePractice:'Practice games',timelineDaily:'Daily attempts',timelineFriend:'Friend rooms',
+    timelinePractice:'Single-player games',timelineDaily:'Daily attempts',timelineFriend:'Friend rooms',
     cardSingle: 'Card solo', cardDaily: 'Card daily', cardFriend: 'Card friends', cardRanked: 'Card ranked',
   },
   ja: {
@@ -23,7 +23,7 @@ export const presenceTranslations = {
     online: 'オンライン', classicSingle: '選手当てソロ', classicDaily: 'デイリー', turtleSoup: 'ウミガメ',
     classicRooms: '通常対戦', relayRooms: 'リレー', relay2v2Rooms: '2v2',
     locationDaily: '場所デイリー', locationRandom: '場所ソロ', locationRooms: '場所マルチ',
-    timelinePractice:'練習局',timelineDaily:'デイリー挑戦',timelineFriend:'フレンドルーム',
+    timelinePractice:'一人プレイ',timelineDaily:'デイリー挑戦',timelineFriend:'フレンドルーム',
     cardSingle: 'カードソロ', cardDaily: 'カード日替わり', cardFriend: 'カード友達', cardRanked: 'カードランク',
   },
 };

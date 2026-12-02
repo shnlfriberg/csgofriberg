@@ -106,3 +106,5 @@ C:\py311\python.exe -B external-scraper/timeline_news_assemble.py --archive $new
 `news-index.jsonl` 保留已采原题，`events-draft.jsonl` 可在隔离库做往返测试，`body-review-queue.jsonl` 列出重要与含混报道及逐条待核原因。对已查看的正文，记录原文证据、核对日期、实际主体和报道性质。仅在正文或其他可核对资料提供日期时填写发生日。传闻、采访引语与赛前预告在中文中保留归属和时态。核实多篇同一事实后应共用稳定的 `event_key`。全部月份、译文和待核正文就绪后，用同一合并命令加 `--release` 生成 `events-release.jsonl`，再在后台导入预检。
 
 译题的专名、数字或队伍身份尚有疑问时，编辑器可写入 `needs_title_review`。`title-review-queue.jsonl` 保留对应原题、初译及疑点，供编辑逐条处理。原始新闻可独立交付，正式事件版本会检查未处理的译题和正文。用原 514 张卡片的来源核查归档时，运行 `external-scraper/timeline_news_crosscheck.py --archive .local-data/hltv-news-20261127 --cards output/hltv-news/existing-514-graded.json --out output/hltv-news/source-crosscheck.json`，它读取来源中记载的报道日，与归档月份、新闻编号和报道日交叉核对。
+
+后台的「可玩题卡待核正文」同时选择当前可玩题卡和待核正文。队列展示来源报道、卡面题目、采用的日期及待核原因，优先列出转会或事件日与报道日不同的条目。筛选接口支持 `scope=playable&bodyReview=pending`。

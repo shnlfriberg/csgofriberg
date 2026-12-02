@@ -8,10 +8,13 @@ export default function PlayerEvents({ id }: { id: number }) {
   const [rows, setRows] = useState<
       { source_id: string; date: string; cn: string; en: string; url: string | null }[]
     >([]),
+    [loading, setLoading] = useState(true),
+    [retry, setRetry] = useState(0),
     [error, setError] = useState('');
   useEffect(() => {
     let active = true;
     setRows([]);
+    setLoading(true);
     setError('');
     api
       .get('/timeline-sort/career/' + id)
@@ -20,17 +23,17 @@ export default function PlayerEvents({ id }: { id: number }) {
       })
       .catch((e) => {
         if (active) setError(errMsg(e));
-      });
+      }).finally(() => { if (active) setLoading(false); });
     return () => {
       active = false;
     };
-  }, [id, owner]);
+  }, [id, owner, retry]);
   return (
     <details>
       <summary>{t('timeline.careerEvents')}</summary>
       {error ? (
-        <p>{error}</p>
-      ) : rows.length ? (
+        <p role="alert">{error} <button className="btn btn-sm" onClick={() => setRetry(v => v + 1)}>{t('timeline.retry')}</button></p>
+      ) : loading ? <p role="status">{t('common.loading')}</p> : rows.length ? (
         <ol>
           {rows.map((r) => (
             <li key={r.source_id + r.date}>
