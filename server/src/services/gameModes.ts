@@ -129,6 +129,7 @@ export function listSingleGameVariants() {
  */
 export const SOLO_GAME_VARIANT_DEFINITIONS = {
   ...SINGLE_GAME_VARIANT_DEFINITIONS,
+  'timeline-sort': { key: 'timeline-sort', engine: 'event-order', target: 'events', difficultyScoped: true },
   location: {
     key: 'location',
     engine: 'location-guess',

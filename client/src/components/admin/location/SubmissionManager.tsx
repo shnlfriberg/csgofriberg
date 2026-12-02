@@ -9,6 +9,8 @@ import type { MergePoint } from '@friberg/location-core';
 import { locationAdmin } from './api';
 import { ArrowLeft, RefreshCw } from 'lucide-react';
 import { Pagination } from '../ui';
+const rejectionReasons = ['quality', 'duplicate', 'privacy', 'unsafe', 'copyright', 'other'] as const;
+type RejectionReason = typeof rejectionReasons[number];
 
 export default function SubmissionManager({ maps, onChanged }: { maps: MapDefinition[]; onChanged: () => Promise<void> }) {
   const { t } = useTranslation(); const confirm = useConfirm();
@@ -17,6 +19,8 @@ export default function SubmissionManager({ maps, onChanged }: { maps: MapDefini
   const [selected, setSelected] = useState<LocationSubmission | null>(null);
   const [pin, setPin] = useState<Guess | null>(null); const [tier, setTier] = useState<Tier | ''>('');
   const [verified, setVerified] = useState(false); const [busy, setBusy] = useState(false);
+  const [contentVerified, setContentVerified] = useState(false);
+  const [reason, setReason] = useState<RejectionReason | ''>('');
   const [error, setError] = useState(''); const [notice, setNotice] = useState('');
   const [showPoints, setShowPoints] = useState(false);
   const [joinPoint, setJoinPoint] = useState(false);
@@ -59,18 +63,20 @@ export default function SubmissionManager({ maps, onChanged }: { maps: MapDefini
     }).catch(e => current && setError(message(e))).finally(() => current && setLoading(false));
     return () => { current = false; };
   }, [page, revision]);
-  const open = (item: LocationSubmission) => { setSelected(item); setPin({ mapId: item.mapId, floorId: item.floorId, u: item.u, v: item.v }); setTier(''); setVerified(false); setNotice(''); setError(''); setJoinPoint(false); setTargetId(''); };
+  const open = (item: LocationSubmission) => { setSelected(item); setPin({ mapId: item.mapId, floorId: item.floorId, u: item.u, v: item.v }); setTier(''); setVerified(false); setContentVerified(false); setReason(''); setNotice(''); setError(''); setJoinPoint(false); setTargetId(''); };
   const review = async (decision: 'approve' | 'reject') => {
     if (!selected || busy || reviewLock.current || (decision === 'approve' && (!answer || (joinPoint && (pointsLoading || !!pointsError))))) return;
+    if (decision === 'approve' && (!verified || !contentVerified || !tier)) return;
+    if (decision === 'reject' && !reason) return;
     if (decision === 'reject' && !await confirm({ title: t('location.submissionReject'), message: t('location.submissionRejectConfirm'), confirmLabel: t('location.submissionReject'), tone: 'danger' })) return;
     if (!alive.current) return;
     if (reviewLock.current) return;
     reviewLock.current = true;
     setBusy(true); setError('');
     try {
-      await api.post(`/admin/location/submissions/${selected.id}/review`, decision === 'reject' ? { decision } : {
+      await api.post(`/admin/location/submissions/${selected.id}/review`, decision === 'reject' ? { decision, reason } : {
         decision, mapId: answer!.mapId, floorId: answer!.floorId, u: answer!.u, v: answer!.v,
-        tier, mapVersion: map?.version, verified,
+        tier, mapVersion: map?.version, verified, contentVerified,
         ...(joinPoint && target ? { existingPoint: { capturePointId: target.capturePointId, fingerprint: target.fingerprint } } : {}),
       });
       if (!alive.current) return;
@@ -142,7 +148,11 @@ export default function SubmissionManager({ maps, onChanged }: { maps: MapDefini
         {map && (selected.mapVersion !== map.version || selected.mapId !== map.id) && <p role="status">{t('location.submissionMapChanged')}</p>}
         <label>{t('location.submissionTier')}<select className="input" value={tier} onChange={e => setTier(e.target.value as Tier | '')}><option value="">{t('location.captureChooseTier')}</option>{(['easy', 'medium', 'hard'] as const).map(value => <option key={value} value={value}>{t(`location.${value}`)}</option>)}</select></label>
         <label className="submission-verification"><input type="checkbox" checked={verified} onChange={e => setVerified(e.target.checked)} />{t('location.submissionVerify')}</label>
-        <div className="submission-actions"><button className="btn btn-ghost" onClick={() => setSelected(null)}>{t('location.submissionBack')}</button><button className="btn btn-danger" onClick={() => void review('reject')}>{t('location.submissionReject')}</button><button className="btn" disabled={!map?.enabled || !tier || !verified || !answer || (joinPoint && (pointsLoading || !!pointsError))} onClick={() => void review('approve')}>{t('location.submissionApprove')}</button></div>
+        <label className="submission-verification"><input type="checkbox" checked={contentVerified} onChange={e => setContentVerified(e.target.checked)} />{t('location.submissionContentVerify')}</label>
+        <label>{t('location.submissionRejectReason')}<select className="input" value={reason} onChange={e => setReason(e.target.value as RejectionReason | '')}>
+          <option value="">{t('location.submissionChooseRejectReason')}</option>{rejectionReasons.map(value => <option key={value} value={value}>{t('location.submissionRejectReason_' + value)}</option>)}
+        </select></label>
+        <div className="submission-actions"><button className="btn btn-ghost" onClick={() => setSelected(null)}>{t('location.submissionBack')}</button><button className="btn btn-danger" disabled={!reason} onClick={() => void review('reject')}>{t('location.submissionReject')}</button><button className="btn" disabled={!map?.enabled || !tier || !verified || !contentVerified || !answer || (joinPoint && (pointsLoading || !!pointsError))} onClick={() => void review('approve')}>{t('location.submissionApprove')}</button></div>
       </fieldset>
     </div> : <>
       {loading ? <p role="status" className="admin-help">{t('common.loading')}</p> : !data?.items.length ? <p className="admin-empty">{t('location.submissionEmpty')}</p> : <div className="submission-queue">{data.items.map(item => <article className="submission-queue-item" key={item.id}>

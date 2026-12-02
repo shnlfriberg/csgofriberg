@@ -10,11 +10,13 @@
 
 ## 项目与来源
 
-- 工作区是 `F:\friberg-ex`，包含游戏、图寻及 `external-scraper/`，共用游戏账号、选手库与后台。
-- 游戏公共代码基线是 `shnlfriberg/csgofriberg@99f2e471474cfefd38de13033608bdc816a24242`。
+- 当前开发工作区是 `F:\AAfriberg`，于 2026-11-10 从 `F:\friberg-ex` 完整复制迁入；原目录保留。后续开发、启动、测试和补丁操作均在本工作区进行。
+- 2026-12-02 在本目录整合了图寻投稿、时间线排序、HLTV 新闻库和新的卡牌试训关系规则。游戏和私有爬虫的本机开发分支均为 `codex/integrated-local`。后续改游戏在根仓库，改采集工具在本目录的 `external-scraper/`，使用各自当前 Git 状态。历史来源目录继续保留。
+- 时间线支持五张或七张、四档难度、练习、每日及双人 BO 好友房。题面和规则随局保存。新闻版本和可玩题库分别发布，维护入口见 [时间线玩法与题库](docs/timeline-sort-implementation.md) 和 [新闻库维护](server/src/timeline-news/README.md)。真实新闻导出在 `output/hltv-news/`，月度原件在 `.local-data/hltv-news-20261127/months/`。
+- 工作区包含游戏、图寻、卡牌及独立私有仓库 `external-scraper/`，共用游戏账号、选手库与后台。迁入时游戏 HEAD 为 `b907c12ee2890496103db93fbb471b149a6286a9`（分支 `fix/location-daily-difficulty`），爬虫 HEAD 为 `2d76375bfae92f031d799c77a0a4dfed9e387295`（分支 `main`）；继续以实际 Git 状态为准，不使用旧固定基线。
 - 用户明确废弃 `csgofriberg2`，不要用它同步游戏代码。
 - 用户明确爬虫与选手库更新功能以本机较新版本为准，不要用上游旧实现覆盖。
-- 2026-10-23 交接时根目录没有 `.git`；归档仓库不等于当前工作区 Git 状态。不要擅自初始化仓库或推送。
+- 根目录及 `external-scraper/` 均保留完整 `.git`；历史文档中的“根目录没有 Git”和旧绝对路径只描述当时状态。不要重复初始化仓库或擅自推送。
 
 ## 必须保留的开发边界
 
@@ -32,6 +34,7 @@
 - 统一配置在 `config/local-profile.json`：网页 `5175`、API `3002`、Redis `16380`、前缀 `friberg-integrated:`。
 - 数据库：`server/data/csgofriberg.sqlite3`；资源：`data/location-assets/`。
 - 使用 `启动本机测试.cmd` / `停止本机测试.cmd`，或 `pnpm local:start` / `pnpm local:stop`。
+- 新旧副本沿用相同本机端口与 Redis 前缀，同一时间只启动一份；后续使用 `F:\AAfriberg` 中的入口。迁移保留真实配置、身份密钥、SQLite、图片和 Redis 持久文件；新副本服务进程记录按新根目录重建，不沿用旧 PID。
 - 本机用 `.tools` 内的 Node 26 和 SQLite shim。不要全局终止所有 Node/Redis 进程；启动停止脚本会验证进程归属。
 - `.env`、`.local-data/test-admin.json`、`.local-data/location-runtime.json` 和爬虫真实配置含敏感信息，不写入文档、日志或提交。
 

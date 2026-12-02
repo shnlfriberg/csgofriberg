@@ -1,0 +1,75 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+import { NewsLibraryAdmin } from '../../src/timeline-sort/NewsLibraryAdmin';
+
+const api = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), post: vi.fn(), delete: vi.fn() }));
+vi.mock('../../src/api/client', () => ({ api, errMsg: () => '请求失败' }));
+vi.mock('../../src/api/pow', () => ({ ensurePow: vi.fn() }));
+
+const path = '/admin/timeline-news';
+const tiers = { historical: 1, important: 0, general: 0, routine: 0, reference: 0 };
+const row = {
+  news_id: 46, url: 'https://www.hltv.org/news/46/test', original_title: 'Original title',
+  published_date: '2020-05-04', title_zh: '中文标题', event_key: 'event-key', event_zh: '事件经过',
+  event_date: null, kind: 'report', importance: 'historical', importance_reason: '赛制发生变化',
+  review_status: 'reviewed', origin: 'test',
+};
+
+it('opens the admin library, filters reports, previews a UTF-8 file and publishes only when requested', async () => {
+  let revision = 1;
+  api.get.mockImplementation(async (url: string) => {
+    switch (url) {
+      case path: return { data: { version: 'active-version', revision, total: 1, tiers } };
+      case path + '/entries': return { data: { items: [row], hasMore: false } };
+      case path + '/versions': return { data: { versions: [], hasMore: false } };
+      default: throw new Error('Unexpected API request');
+    }
+  });
+  api.put.mockResolvedValue({ data: { received: 1 } });
+  api.post.mockImplementation(async (url: string) => {
+    if (url === path + '/imports') return { data: { version: 'staged-version' } };
+    if (url.endsWith('/preview')) return { data: { version: 'staged-version', added: 1, changed: 0, removed: 1, total: 1, tiers } };
+    if (url.endsWith('/publish')) {
+      revision++;
+      return { data: { unchanged: false } };
+    }
+    throw new Error('Unexpected API request');
+  });
+
+  render(<NewsLibraryAdmin />);
+  expect(api.get).not.toHaveBeenCalled();
+  const details = screen.getByText('新闻事件库').closest('details')!;
+  details.open = true;
+  fireEvent(details, new Event('toggle'));
+  const article = await screen.findByRole('link', { name: '#46 中文标题' });
+  expect(article).toHaveAttribute('href', row.url);
+  expect(screen.getByText(row.original_title)).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('搜索'), { target: { value: 'event-key' } });
+  expect(screen.getByRole('option', { name: '采访等废旧资料' })).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('重要度'), { target: { value: 'historical' } });
+  fireEvent.click(screen.getByRole('button', { name: '筛选' }));
+  await waitFor(() => expect(api.get).toHaveBeenCalledWith(path + '/entries', {
+    params: { version: 'active-version', q: 'event-key', importance: 'historical', dateField: 'published', page: 1 },
+  }));
+
+  const bytes = new TextEncoder().encode(JSON.stringify(row) + '\n');
+  const file = new File([], 'import.jsonl', { type: 'application/x-ndjson' });
+  Object.defineProperty(file, 'stream', { value: () => new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (let i = 0; i < bytes.length; i += 7) controller.enqueue(bytes.slice(i, i + 7));
+      controller.close();
+    },
+  }) });
+  await waitFor(() => expect(screen.getByLabelText('选择待导入的 UTF-8 JSONL')).toBeEnabled());
+  fireEvent.change(screen.getByLabelText('选择待导入的 UTF-8 JSONL'), { target: { files: [file] } });
+  fireEvent.change(screen.getByLabelText('导入方式'), { target: { value: 'replace' } });
+  fireEvent.click(screen.getByRole('button', { name: '导入预检' }));
+  const publish = await screen.findByRole('button', { name: '发布此版本' });
+  expect(screen.getByText(/移除 1 篇/)).toBeInTheDocument();
+  expect(api.post).toHaveBeenCalledWith(path + '/imports', { revision: 1, mode: 'replace' });
+  expect(api.put).toHaveBeenCalledWith(path + '/imports/staged-version/chunks/0', { rows: [row] });
+  expect(api.post.mock.calls.map(([url]) => url)).toEqual([path + '/imports', path + '/imports/staged-version/preview']);
+  fireEvent.click(publish);
+  expect(await screen.findByText('新闻事件库已发布。')).toBeInTheDocument();
+  expect(api.post).toHaveBeenLastCalledWith(path + '/imports/staged-version/publish');
+});

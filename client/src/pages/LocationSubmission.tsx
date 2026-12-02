@@ -3,6 +3,9 @@ import { Link } from 'react-router-dom';
 import { MapPin, UploadCloud } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import Page from '../components/Page';
+import PersonalSettings from '../components/PersonalSettings';
+import { useAuth } from '../store/auth';
+import { useLocationSubmissionAvailability } from '../api/runtimeConfig';
 import CaptureImagePreview from '../components/admin/location/CaptureImagePreview';
 import Radar from '../location/Radar';
 import { api, message } from '../location/api';
@@ -13,6 +16,10 @@ import '../styles/location.css';
 
 export default function LocationSubmission() {
   const { t } = useTranslation();
+  const { user, initialized } = useAuth();
+  const availability = useLocationSubmissionAvailability();
+  const eligible = initialized && Boolean(user?.id && user.email && user.emailVerified);
+  const uploadAllowed = eligible && availability.enabled;
   const [maps, setMaps] = useState<MapDefinition[]>([]);
   const [mapId, setMapId] = useState('');
   const [floorId, setFloorId] = useState('');
@@ -24,7 +31,7 @@ export default function LocationSubmission() {
   const [pending, setPending] = useState<SubmissionPage | null>(null);
   const [loading, setLoading] = useState(true);
   const [mapsLoading, setMapsLoading] = useState(true);
-  const batch = useSubmissionBatch(() => { setPage(1); setRevision(value => value + 1); });
+  const batch = useSubmissionBatch(() => { setPage(1); setRevision(value => value + 1); }, uploadAllowed, user?.id ?? null);
   const map = maps.find(item => item.id === mapId);
   useEffect(() => {
     if (map && !map.floors.some(floor => floor.id === floorId && floor.radarUrl)) {
@@ -40,6 +47,7 @@ export default function LocationSubmission() {
     return point ? '#' + point.order + ' · ' + (maps.find(item => item.id === point.mapId)?.name || point.mapId) + ' · ' + t('location.floor.' + point.floorId, { defaultValue: point.floorId }) : t('location.submissionAssignPoint');
   };
   useEffect(() => {
+    if (!uploadAllowed) return;
     let alive = true; setMapsLoading(true);
     void loadEnabledMaps(mapsRevision > 0).then((data) => {
       if (!alive) return;
@@ -49,14 +57,16 @@ export default function LocationSubmission() {
       setFloorId(previous => previous || available[0]?.floors.find(f => f.radarUrl)?.id || '');
     }).catch(e => alive && setError(message(e))).finally(() => alive && setMapsLoading(false));
     return () => { alive = false; };
-  }, [mapsRevision]);
+  }, [mapsRevision, uploadAllowed]);
   useEffect(() => {
+    setPending(null);
+    if (!initialized || !user) { setLoading(false); return; }
     let alive = true; setLoading(true);
     void api.get<SubmissionPage>('/location/submissions', { params: { page } })
       .then(({ data }) => { if (alive) setPending(data); })
       .catch(e => alive && setError(message(e))).finally(() => alive && setLoading(false));
     return () => { alive = false; };
-  }, [page, revision]);
+  }, [page, revision, initialized, user?.id]);
   useEffect(() => {
     if (!file) { setPreview(''); return; }
     const url = URL.createObjectURL(file); setPreview(url);
@@ -80,6 +90,10 @@ export default function LocationSubmission() {
   return <Page title={t('location.submissionTitle')} icon={<UploadCloud size={17} />} className="location-page location-submission-page"
     actions={<Link className="btn btn-ghost btn-sm" to="/entertainment/location">{t('location.title')}</Link>}>
     <p className="muted single-lobby-subtitle">{t('location.submissionIntro')}</p>
+    {(!initialized || availability.loading) ? <p role="status">{t('common.loading')}</p>
+      : !availability.enabled ? <div className="location-alert" role="status"><p>{t(availability.failed ? 'location.submissionConfigFailed' : 'location.errors.LOCATION_SUBMISSIONS_DISABLED')}</p><button type="button" className="btn btn-ghost btn-sm" onClick={availability.refresh}>{t('location.retry')}</button></div>
+      : !user ? <div className="location-alert" role="status"><p>{t('location.submissionLoginRequired')}</p><Link className="btn btn-sm" to="/login">{t('location.submissionLogin')}</Link></div>
+      : !eligible ? <div className="location-alert" role="status"><p>{t(user.email ? 'location.submissionVerifyEmail' : 'location.submissionBindEmail')}</p><PersonalSettings /></div> : null}
     <div className="submission-layout">
       <div className="submission-editor">
         <section className="card submission-workflow"><h2>{t('location.submissionBatchTitle')}</h2>
@@ -89,8 +103,8 @@ export default function LocationSubmission() {
         </section>
         {(error || batch.error) && <div className="location-alert" role="alert">{error || batch.error}</div>}
         {batch.notice && <p className="location-alert" role="status">{batch.notice}</p>}
-        <form onSubmit={event => { event.preventDefault(); void batch.submit(); }}>
-          <fieldset className="submission-fields" disabled={batch.busy}>
+        <form onSubmit={event => { event.preventDefault(); if (uploadAllowed) void batch.submit(); }}>
+          <fieldset className="submission-fields" disabled={batch.busy || !uploadAllowed}>
             <section className="card submission-position-panel"><h2><MapPin size={19} />{t('location.submissionPosition')}</h2>
               <div className="submission-selects"><label>{t('location.mapName')}<select className="input" value={mapId} onChange={e => {
                 changeView(e.target.value, maps.find(m => m.id === e.target.value)?.floors.find(f => f.radarUrl)?.id || '');
@@ -110,8 +124,8 @@ export default function LocationSubmission() {
                 guess={!batch.marking ? selected : null}
                 markers={visiblePoints.map(point => ({ ...point, label: String(point.order), selected: point.id === selected?.id,
                   title: pointLabel(point.id), ariaLabel: t('location.submissionPointNumber', { number: point.order }) }))}
-                onMarkerSelect={batch.busy ? undefined : batch.selectPoint}
-                onChange={batch.busy || (!batch.marking && (!selected || batch.pointLocked(selected.id))) ? undefined : value => batch.place(value, map)}
+                onMarkerSelect={batch.busy || !uploadAllowed ? undefined : batch.selectPoint}
+                onChange={batch.busy || !uploadAllowed || (!batch.marking && (!selected || batch.pointLocked(selected.id))) ? undefined : value => batch.place(value, map)}
                 hint={t(batch.marking ? 'location.submissionMarkHelp' : 'location.submissionMoveHelp')} /> : <p>{t(mapsLoading ? 'common.loading' : 'location.submissionNoMaps')}</p>}
               <div className="submission-point-list" aria-label={t('location.submissionPointList')}>
                 {visiblePoints.map(point => <button type="button" key={point.id} className={'btn btn-sm ' + (selected?.id === point.id ? '' : 'btn-ghost')}
@@ -123,7 +137,7 @@ export default function LocationSubmission() {
               {selected && selected.mapVersion !== map?.version && <p className="location-alert">{t('location.submissionStalePoint')}</p>}
             </section>
             <section className="card"><h2>{t('location.submissionImage')}</h2>
-              <label className="submission-upload" onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); batch.queue(Array.from(e.dataTransfer.files)); }}>
+              <label className="submission-upload" onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); if (uploadAllowed) batch.queue(Array.from(e.dataTransfer.files)); }}>
                 <UploadCloud size={25} /><span>{t('location.submissionChooseImage')}</span>
                 <input aria-label={t('location.submissionChooseImage')} type="file" multiple accept="image/png,image/jpeg,image/webp" onChange={e => { batch.queue(Array.from(e.target.files || [])); e.target.value = ''; }} />
               </label>
@@ -153,7 +167,7 @@ export default function LocationSubmission() {
             <p className="muted">{t('location.submissionReviewHelp')}</p>
             <p>{t('location.submissionQueueSummary', { points: batch.points.length, count: batch.remaining })}</p>
             {batch.busy && <p role="status">{t('location.submissionBatchProgress', batch.progress)}</p>}
-            <button className="btn" type="submit" disabled={!batch.canSubmit || batch.busy || !maps.length}>{t('location.submissionSubmit')}</button>
+            <button className="btn" type="submit" disabled={!uploadAllowed || !batch.canSubmit || batch.busy || !maps.length}>{t('location.submissionSubmit')}</button>
           </fieldset>
         </form>
         <section className="card submission-pending"><h2>{t('location.submissionMine')}</h2>

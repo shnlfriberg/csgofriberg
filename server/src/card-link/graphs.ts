@@ -154,16 +154,6 @@ export function buildGraph(
     for (const t of effectiveTenures(
       list.flatMap((row) => row.career.tenures),
     )) {
-      if (
-        !t.start ||
-        !t.end ||
-        t.start >= t.end ||
-        !(
-          ["active", "loan"].includes(t.status) ||
-          (["trial", "standin"].includes(t.status) && t.verified)
-        )
-      )
-        continue;
       const key = t.teamId;
       const group = groups.get(key) ?? [];
       group.push({

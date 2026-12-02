@@ -32,7 +32,7 @@ export function decodeOccupancy(value: string | null | undefined): OccupancyRef 
   if (separator < 0) return { game: 'classic', roomId: value };
   const game = value.slice(0, separator) as GameId;
   const roomId = value.slice(separator + 1);
-  if (!roomId || (game !== 'location' && game !== 'card-link')) return null;
+  if (!roomId || (game !== 'location' && game !== 'card-link' && game !== 'timeline-sort')) return null;
   return { game, roomId };
 }
 
@@ -174,7 +174,7 @@ return 1`;
 
 export type ClaimResult = { ok: true } | { ok: false; identity: string; conflict: OccupancyRef };
 
-async function claimOnce(ref: OccupancyRef, identities: string[]): Promise<ClaimResult> {
+export async function claimOnce(ref: OccupancyRef, identities: string[]): Promise<ClaimResult> {
   const value = encodeOccupancy(ref);
   const client = kernelRedis();
   if (!client) {

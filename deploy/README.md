@@ -359,6 +359,63 @@ UUID 暂存目录，不删除已发布图片。预算超出返回 429，应检�
 公网代理以及 SMTP/GeeTest 仍需部署验收。完整记录见本机
 `docs/security-performance-fixes-20261107.md`。
 
+## 图寻投稿安全配置（2026-11-11）
+
+投稿由服务端要求登录、绑定邮箱且验证完成；管理员身份也不绕过新投稿的邮箱要求。
+代码默认开启，`LOCATION_SUBMISSIONS_ENABLED=false` 暂停新上传，既有待审图片和审核仍可使用。
+浏览器从 `/api/runtime-config` 读取该开关，不再使用独立编译期开关。
+
+部署前先备份数据库和资源，只由一个 `migrate` 实例执行新增的三个投稿表迁移，再更新应用实例。
+迁移保留原 JSON、题库、贡献和历史成绩；旧待审图片通过资产台账保护原地址，不自动搬移或删除。
+已被正式题目或历史记录引用的旧图片继续保留其公开历史；已公开内容不能追溯变为秘密。
+
+私有目录为 `LOCATION_ASSET_DIR + '.submissions'`。Compose 的两个应用实例共享
+`location-submissions` 命名卷，挂载在 `/app/location-assets.submissions`；必须将该卷与
+数据库、`./data/location-assets` 一起备份和恢复，且目录须由非 root 应用用户可写。
+禁止通过 Nginx `alias`、对象存储公共规则或 CDN 绕开 `/location-assets` 的应用保护检查，
+更不能公开私有目录。私有读图使用本人/管理员 Cookie 权限、限流和 `private,no-store`；
+该精确 GET/HEAD 路径不要求 PoW，避免浏览器 `<img>` 在通行凭证过期后无法刷新。
+
+应用内已有共享 Redis 的投稿全站、IP、身份限流，图片接收和处理并发限制，45 秒接收总时限、
+10 秒空闲时限、12 秒转码硬终止，以及每日/待审/字节额度。文件后缀和上传文件名均不参与磁盘路径；
+PNG/JPEG/WebP 必须同时通过文件头、解码格式和像素检查，最终只写随机 UUID 命名的转码 WebP。
+请求正文压缩被拒绝。发布和拒绝都有持久回执，禁止靠换请求 ID 重投已被判定为隐私/违规/版权问题的精确相同图片。
+
+以下配置为起始保护阈值，不代表已测得的站点容量：
+
+| 配置 | 默认值 |
+| --- | --- |
+| `LOCATION_SUBMISSION_MAX_PENDING` | 全站 1,000 条待审 |
+| `LOCATION_SUBMISSION_MAX_BYTES` | 私有受管图片 512 MiB |
+| `LOCATION_SUBMISSION_OWNER_DAILY` | 每账号每天 60 次新投稿（北京时间） |
+| `LOCATION_SUBMISSION_TOTAL_DAILY` | 全站每天 1,000 次新投稿 |
+
+既有每账号待审 100 条、每账号每小时 60 次请求、每 IP 每小时 120 次请求和输入字节额度保留。
+新增短时准入为全站每分钟 120 次、每账号每分钟 30 次；公开图片每 IP 每分钟 600 次、全站每分钟 6,000 次。
+使用真实流量和共享出口情况调节部署策略；Redis 错误时安全入口拒绝请求，不能开放失败绕过。
+管理员 `/api/admin/location/metrics` 返回待审数量、最老待审时间、私有占用和额度，监控可以据此告警。
+
+抗 DDoS 还需边缘保护。参考 [Nginx 配置](nginx-location-security.conf.example)，将其 http/server 段合入
+实际 TLS 主机，先 `nginx -t`，再在隔离环境核验限流、慢上传和正常批次。示例保留应用的绝对上传时限，
+关闭上传代理自动重试，限制接收连接与请求，且不记录参数/正文/Cookie/投稿元数据头。
+合入时同时保留 `http` 下的 map/zone 和 `server` 下拒绝非标准投稿 POST 路径的 return 规则：
+上传只允许 `/api/location/submissions`，大小写变体、尾部斜杠和该路径下的其他 POST 不得落入通用 API 代理。
+投稿额度只计算 POST，读取/刷新待审列表不会占用上传请求或连接额度。
+源站端口仍只绑定 loopback；经过 CDN 时，只信任其核实过的代理网段并正确恢复真实客户端 IP，
+不要信任公网用户提供的转发头。CDN/WAF 应保护登录、PoW、投稿、图片及 WebSocket 入口，
+启用供应商的网络层 DDoS 防护；应用限流不能阻止上游链路被打满。
+
+Node 子进程只继承最小环境并限制 JS 权限、V8 堆、输入/输出和任务时间；原生图像库仍依赖
+非 root、只读根目录和容器资源上限。它不等于完整的原生代码 OS 沙箱或病毒检测服务。
+审核人员仍须检查隐私、违规内容、二维码及图片使用权。
+
+2026-11-11：从 [Nginx 官方稳定版下载地址](https://nginx.org/download/nginx-1.30.6.zip) 获取 Windows
+Nginx 1.30.6，在隔离目录对本参考配置运行 `nginx -t` 通过。已修复默认 map hash bucket 过小的问题；
+验证日志为 `.local-data/verification/submission-security-20261111/tools/nginx-syntax.log`，下载及配置哈希记录为
+同目录的 `nginx-validation.json`。只进行语法检查，未启动 Nginx 监听、Docker 引擎、应用真实代理配置或部署线上。
+Linux/PostgreSQL、合入实际 TLS 主机后的完整配置、代理流量行为和目标主机容量仍需部署验收；
+本机隔离测试和真实 HTTP 入口检查记录见主手册。
+
 ## GitHub Actions 发布
 
 `.github/workflows/docker.yml` 在 pull request 上运行测试和完整的生产构建。

@@ -1,0 +1,22 @@
+.news-library {
+  margin-block: 12px;
+}
+
+.news-library > summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.news-library[open] > summary {
+  border-bottom: 1px solid var(--border);
+}
+
+.news-library-table {
+  overflow-x: auto;
+}
+
+.news-library-table table {
+  width: 100%;
+  min-width: 700px;
+  overflow-wrap: anywhere;
+}

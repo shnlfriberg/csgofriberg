@@ -42,7 +42,7 @@ COPY packages packages
 # optional platform binaries. Production uses PostgreSQL; SQLite remains local.
 RUN pnpm build \
  && pnpm --filter server deploy --prod --legacy /runtime/server \
- && mkdir -p /runtime/location-assets
+ && mkdir -p /runtime/location-assets /runtime/location-assets.submissions
 
 FROM gcr.io/distroless/nodejs26-debian13:nonroot AS runtime
 
@@ -68,6 +68,7 @@ COPY --from=build --chown=nonroot:nonroot /runtime/server/node_modules ./server/
 COPY --from=build --chown=nonroot:nonroot /workspace/server/dist ./server/dist
 COPY --from=build --chown=nonroot:nonroot /workspace/client/dist ./client/dist
 COPY --from=build --chown=nonroot:nonroot /runtime/location-assets ./location-assets
+COPY --from=build --chown=nonroot:nonroot /runtime/location-assets.submissions ./location-assets.submissions
 ENV LOCATION_ASSET_DIR=/app/location-assets
 
 USER nonroot

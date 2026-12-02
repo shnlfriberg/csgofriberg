@@ -140,7 +140,7 @@ describe('location pages', () => {
     expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
     expect(screen.queryByText('3 种小游戏')).not.toBeInTheDocument();
     expect([...container.querySelectorAll('.location-mode-card')].map(link => link.getAttribute('href')))
-      .toEqual(['/entertainment/location', '/turtle-soup', '/entertainment/card-link']);
+      .toEqual(['/entertainment/timeline-sort','/entertainment/location', '/turtle-soup', '/entertainment/card-link']);
     expect(screen.queryByRole('link', { name: /图寻每日挑战/ })).not.toBeInTheDocument();
   });
   it('offers daily, infinite and multiplayer inside the location menu', () => {

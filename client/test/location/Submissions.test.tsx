@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderAtRoute } from '../render';
@@ -8,8 +8,11 @@ import SubmissionManager from '../../src/components/admin/location/SubmissionMan
 import Leaderboard from '../../src/pages/Leaderboard';
 import type { MapDefinition } from '../../src/location/types';
 import { resetMapCatalogCache } from '../../src/location/mapCatalog';
+import { useAuth } from '../../src/store/auth';
 
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
+const availability = vi.hoisted(() => ({ enabled: true, loading: false, failed: false, refresh: vi.fn() }));
+vi.mock('../../src/api/runtimeConfig', () => ({ useLocationSubmissionAvailability: () => availability }));
 vi.mock('../../src/api/client', () => ({ api: { get, post }, errMsg: () => '请求失败' }));
 vi.mock('../../src/location/api', () => ({ api: { get, post }, message: () => '请求失败' }));
 vi.mock('../../src/location/Radar', () => ({ default: ({ map, floorId, onChange, markers = [], onMarkerSelect }: any) => <>
@@ -22,6 +25,8 @@ const map: MapDefinition = { id: 'de_dust2', name: 'Dust2', enabled: true, order
   calibration: { posX: 0, posY: 1024, scale: 1, points: [] } };
 const submission = { id: 'd7557cf3-9573-4e27-b5a5-ac4f54bda4a4', mapId: map.id, floorId: 'main', u: .5, v: .6, mapVersion: 3,
   submitterName: '游客#ABCDE', imageUrl: '/pending.webp', thumbnailUrl: '/pending-thumb.webp', imageHash: 'a'.repeat(64), note: '墙面细节', createdAt: '2026-10-19T10:00:00Z' };
+const verifiedUser = { id: 41, username: 'contributor', role: 'user' as const, email: 'contributor@example.test', emailVerified: true };
+const metadata = (call: any[]) => JSON.parse(decodeURIComponent(call[2].headers['X-Location-Submission']));
 
 function uploadFile(name: string) {
   const file = new File(['pixels'], name, { type: 'image/png' });
@@ -29,17 +34,40 @@ function uploadFile(name: string) {
   return file;
 }
 beforeEach(() => {
+  availability.enabled = true; availability.loading = false; availability.failed = false;
+  useAuth.setState({ user: verifiedUser, initialized: true });
   resetMapCatalogCache();
   get.mockReset(); post.mockReset();
   get.mockImplementation(async (url: string) => ({ data: url === '/location/maps' ? [map] : { items: [], total: 0, page: 1, pageSize: 12 } }));
 });
 
 describe('community question UI', () => {
-  it('hides the submission entry while submissions are disabled (the page itself is kept)', () => {
+  it('hides the submission entry when the server closes submissions', () => {
+    availability.enabled = false;
     renderAtRoute(<LocationMenu />);
     expect(screen.queryByRole('link', { name: '图寻题目投稿' })).toBeNull();
   });
-  it('shows persistent rules for guests and requires a cropped image and object pin before submission', async () => {
+  it('shows the entry when the server enables submissions', () => {
+    renderAtRoute(<LocationMenu />);
+    expect(screen.getByRole('link', { name: '图寻题目投稿' })).toHaveAttribute('href', '/entertainment/location/submit');
+  });
+  it('blocks guest uploads and guides them to login without changing the game links', () => {
+    useAuth.setState({ user: null, initialized: true });
+    renderAtRoute(<LocationSubmission />);
+    expect(screen.getByRole('link', { name: '登录后投稿' })).toHaveAttribute('href', '/login');
+    expect(screen.getByText(/访客仍可正常游玩图寻/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '提交投稿' })).toBeDisabled();
+    expect(get).not.toHaveBeenCalled();
+  });
+  it.each([null, 'unverified@example.test'])('requires a bound verified email (%s) and reuses personal settings', async email => {
+    useAuth.setState({ user: { ...verifiedUser, email, emailVerified: false }, initialized: true });
+    renderAtRoute(<LocationSubmission />);
+    expect(screen.getByRole('button', { name: '提交投稿' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: '个人设置' }));
+    expect(screen.getByRole('dialog', { name: '个人设置' })).toBeVisible();
+    expect(post).not.toHaveBeenCalled();
+  });
+  it('shows persistent rules and requires a cropped image and object pin for verified accounts', async () => {
     class PreviewImage {
       naturalWidth = 1920; naturalHeight = 1080; onload: (() => void) | null = null; onerror: (() => void) | null = null;
       set src(_url: string) { queueMicrotask(() => this.onload?.()); }
@@ -64,9 +92,11 @@ describe('community question UI', () => {
       await userEvent.click(screen.getByRole('button', { name: '提交投稿' }));
       expect(await screen.findByText(/投稿已收到/)).toBeInTheDocument();
       expect(post).toHaveBeenCalledWith('/location/submissions', expect.any(ArrayBuffer), expect.objectContaining({
-        headers: { 'Content-Type': 'image/png' }, params: expect.objectContaining({ mapId: map.id, floorId: 'main', u: .2, v: .4, mapVersion: 3 }),
+        headers: { 'Content-Type': 'image/png', 'X-Location-Submission': expect.any(String) },
       }));
-      expect(post.mock.calls[0][2].params).not.toHaveProperty('tier');
+      expect(metadata(post.mock.calls[0])).toMatchObject({ mapId: map.id, floorId: 'main', u: .2, v: .4, mapVersion: 3 });
+      expect(metadata(post.mock.calls[0])).not.toHaveProperty('tier');
+      expect(post.mock.calls[0][2]).not.toHaveProperty('params');
       expect(rules).toBeInTheDocument();
     } finally { vi.unstubAllGlobals(); }
   });
@@ -80,20 +110,24 @@ describe('community question UI', () => {
     expect(approve).toBeDisabled();
     await userEvent.click(screen.getByRole('button', { name: '模拟标点' }));
     await userEvent.click(screen.getByRole('checkbox', { name: /我已核对截图与标点/ }));
+    expect(approve).toBeDisabled();
+    await userEvent.click(screen.getByRole('checkbox', { name: /我已核对内容与使用权/ }));
     await userEvent.click(approve);
     await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
-    expect(post).toHaveBeenCalledWith(`/admin/location/submissions/${submission.id}/review`, expect.objectContaining({ decision: 'approve', tier: 'medium', verified: true, u: .2, v: .4 }));
+    expect(post).toHaveBeenCalledWith(`/admin/location/submissions/${submission.id}/review`, expect.objectContaining({ decision: 'approve', tier: 'medium', verified: true, contentVerified: true, u: .2, v: .4 }));
   });
   it('confirms rejection and calls the delete decision without selecting difficulty', async () => {
     get.mockResolvedValue({ data: { items: [submission], total: 1, page: 1, pageSize: 12 } });
     post.mockResolvedValue({ data: { accepted: false } });
     renderAtRoute(<SubmissionManager maps={[map]} onChanged={async () => {}} />);
     await userEvent.click(await screen.findByRole('button', { name: '审核截图与标点' }));
+    expect(screen.getByRole('button', { name: '拒绝并删除' })).toBeDisabled();
+    await userEvent.selectOptions(screen.getByLabelText('拒绝原因'), 'privacy');
     await userEvent.click(screen.getByRole('button', { name: '拒绝并删除' }));
     expect(post).not.toHaveBeenCalled();
     const dialog = screen.getByRole('alertdialog', { name: '拒绝并删除' });
     await userEvent.click(within(dialog).getByRole('button', { name: '拒绝并删除' }));
-    await waitFor(() => expect(post).toHaveBeenCalledWith(`/admin/location/submissions/${submission.id}/review`, { decision: 'reject' }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith(`/admin/location/submissions/${submission.id}/review`, { decision: 'reject', reason: 'privacy' }));
   });
   it('adds a guest-inclusive contributor board without a difficulty filter', async () => {
     get.mockResolvedValue({ data: { items: [{ id: 'public-id', displayId: '游客#ABCDE', accepted: 8, rank: 1, me: true }],
@@ -127,6 +161,7 @@ describe('review into existing points', () => {
     expect(screen.getByRole('button', { name: '模拟标点' })).toBeEnabled();
     await userEvent.selectOptions(screen.getByLabelText('管理员指定难度'), 'easy');
     await userEvent.click(screen.getByRole('checkbox', { name: /我已核对截图与标点/ }));
+    await userEvent.click(screen.getByRole('checkbox', { name: /我已核对内容与使用权/ }));
     await userEvent.click(screen.getByRole('button', { name: '采纳并发布' }));
     expect(post.mock.calls[0][1]).toMatchObject({ u: submission.u, v: submission.v });
     expect(post.mock.calls[0][1]).not.toHaveProperty('existingPoint');
@@ -136,6 +171,7 @@ describe('review into existing points', () => {
     await userEvent.click(screen.getByRole('checkbox', { name: '并入已有点位' }));
     await screen.findByRole('button', { name: '已有点位 #1 · existing-wall' });
     await userEvent.selectOptions(screen.getByLabelText('管理员指定难度'), 'hard');
+    await userEvent.click(screen.getByRole('checkbox', { name: /我已核对内容与使用权/ }));
     await userEvent.click(screen.getByRole('checkbox', { name: /我已核对截图与标点/ }));
     expect(screen.getByRole('button', { name: '采纳并发布' })).toBeDisabled();
     await userEvent.click(screen.getByRole('button', { name: '已有点位 #1 · existing-wall' }));
@@ -190,7 +226,7 @@ describe('batch community submissions', () => {
     expect(screen.getByRole('button', { name: '#2 · 1 张' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: '提交投稿' }));
     await screen.findByText(/本次 3 张投稿已收到/);
-    const inputs = post.mock.calls.map(call => call[2].params);
+    const inputs = post.mock.calls.map(metadata);
     expect(inputs).toHaveLength(3);
     expect(new Set(inputs.map(input => input.id)).size).toBe(3);
     expect(inputs[0].pointId).toBe(inputs[1].pointId);
@@ -210,15 +246,15 @@ describe('batch community submissions', () => {
     await userEvent.click(screen.getByRole('button', { name: '提交投稿' }));
     await screen.findByText(/本次 1 张投稿已收到/);
     expect(post).toHaveBeenCalledTimes(2);
-    const uncertain = post.mock.calls[1][2].params;
+    const uncertain = metadata(post.mock.calls[1]);
     await userEvent.click(screen.getByRole('button', { name: 'retry.png' }));
     expect(screen.getByLabelText('此图对应点位')).toBeDisabled();
     expect(screen.getByRole('button', { name: '调整当前点' })).toBeDisabled();
     await userEvent.click(screen.getByRole('button', { name: '提交投稿' }));
     await screen.findByText(/本次 2 张投稿已收到/);
     expect(post).toHaveBeenCalledTimes(4);
-    expect(post.mock.calls[2][2].params).toEqual(uncertain);
-    expect(post.mock.calls[3][2].params.id).not.toBe(post.mock.calls[0][2].params.id);
+    expect(metadata(post.mock.calls[2])).toEqual(uncertain);
+    expect(metadata(post.mock.calls[3]).id).not.toBe(metadata(post.mock.calls[0]).id);
     expect(screen.getAllByText('已送审')).toHaveLength(3);
   });
 
@@ -232,6 +268,68 @@ describe('batch community submissions', () => {
     expect(post).toHaveBeenCalledTimes(1);
     expect(screen.getByText('共 1 个点位，2 张图片待提交。')).toBeInTheDocument();
     expect(screen.getByText('待上传')).toBeInTheDocument();
+  });
+
+  it('preserves the queue while availability and identity are being restored', async () => {
+    renderAtRoute(<LocationSubmission />);
+    await userEvent.click(await screen.findByRole('button', { name: '模拟标点' }));
+    await userEvent.upload(screen.getByLabelText('选择或拖拽截图'), uploadFile('retained.png'));
+    act(() => { availability.enabled = false; useAuth.setState({ initialized: false }); });
+    expect(screen.getByRole('button', { name: 'retained.png' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '提交投稿' })).toBeDisabled();
+    act(() => { availability.enabled = true; useAuth.setState({ initialized: true }); });
+    expect(screen.getByRole('button', { name: 'retained.png' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '提交投稿' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: '#1 · 1 张' })).toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('pauses an active batch when submissions close and keeps the unsent files', async () => {
+    let acknowledge!: (value: unknown) => void;
+    post.mockImplementationOnce(() => new Promise(resolve => { acknowledge = resolve; }));
+    renderAtRoute(<LocationSubmission />);
+    await userEvent.click(await screen.findByRole('button', { name: '模拟标点' }));
+    await userEvent.upload(screen.getByLabelText('选择或拖拽截图'), [uploadFile('first.png'), uploadFile('later.png')]);
+    await userEvent.click(screen.getByRole('button', { name: '提交投稿' }));
+    await waitFor(() => expect(post).toHaveBeenCalledOnce());
+    act(() => { availability.enabled = false; useAuth.setState({ user: { ...verifiedUser } }); });
+    await act(async () => acknowledge({ data: { status: 'pending' } }));
+    expect(post).toHaveBeenCalledOnce();
+    expect(post.mock.calls[0][2].signal.aborted).toBe(true);
+    expect(screen.getByText('共 1 个点位，1 张图片待提交。')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'later.png' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '提交投稿' })).toBeDisabled();
+  });
+
+  it('does not retry an unconfirmed upload under another account', async () => {
+    post.mockRejectedValueOnce(new Error('connection lost'));
+    renderAtRoute(<LocationSubmission />);
+    await userEvent.click(await screen.findByRole('button', { name: '模拟标点' }));
+    await userEvent.upload(screen.getByLabelText('选择或拖拽截图'), uploadFile('same-owner.png'));
+    await userEvent.click(screen.getByRole('button', { name: '提交投稿' }));
+    await screen.findByText(/本次 0 张投稿已收到/);
+    act(() => useAuth.setState({ user: { ...verifiedUser, id: 42 } }));
+    await userEvent.click(screen.getByRole('button', { name: '提交投稿' }));
+    expect(await screen.findByText(/队列中有原账号尚未确认的投稿/)).toBeVisible();
+    expect(post).toHaveBeenCalledOnce();
+    act(() => useAuth.setState({ user: verifiedUser }));
+    post.mockResolvedValueOnce({ data: { status: 'pending' } });
+    await userEvent.click(screen.getByRole('button', { name: '提交投稿' }));
+    await screen.findByText(/本次 1 张投稿已收到/);
+    expect(metadata(post.mock.calls[1])).toEqual(metadata(post.mock.calls[0]));
+  });
+
+  it('shows a rejected terminal receipt without retrying it or counting it as pending', async () => {
+    post.mockResolvedValue({ data: { status: 'rejected', reason: 'privacy' } });
+    renderAtRoute(<LocationSubmission />);
+    await userEvent.click(await screen.findByRole('button', { name: '模拟标点' }));
+    await userEvent.upload(screen.getByLabelText('选择或拖拽截图'), uploadFile('rejected.png'));
+    await userEvent.click(screen.getByRole('button', { name: '提交投稿' }));
+    expect(await screen.findByText('已拒绝')).toBeInTheDocument();
+    expect(screen.getByText(/另有 1 张已被拒绝，未重新送审/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '提交投稿' })).toBeDisabled();
+    expect(screen.queryByText('已送审')).not.toBeInTheDocument();
+    expect(post).toHaveBeenCalledOnce();
   });
 
   it('reassigns an image without moving its siblings, and highlights the new point', async () => {

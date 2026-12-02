@@ -6,7 +6,7 @@ import { getSocket } from './socket';
  * and 卡牌连接 matches. These few wire shapes mirror
  * `server/src/rooms/kernel/protocol.ts` (the client never imports server code).
  */
-export type GameId = 'classic' | 'location' | 'card-link';
+export type GameId = 'classic' | 'location' | 'card-link' | 'timeline-sort';
 
 /** Envelope ACK used by entertainment multiplayer Socket commands. */
 export function roomAction<T>(event: string, payload: unknown): Promise<T> {
@@ -59,7 +59,7 @@ export async function roomProtocol(game: GameId): Promise<number> {
   return (await negotiateRoomProtocols())[game] ?? 1;
 }
 
-const GAMES: GameId[] = ['classic', 'location', 'card-link'];
+const GAMES: GameId[] = ['classic', 'location', 'card-link', 'timeline-sort'];
 
 /** Extract the "seated elsewhere" details from an ack or HTTP error, if any. */
 export function occupiedOf(value: unknown): OccupancyRef | null {
@@ -73,6 +73,10 @@ const locationRoomKey = (userId: number | null | undefined) => `location:room:${
 
 /** Where the player continues an occupied room. */
 export function occupiedPath(ref: OccupancyRef, userId?: number | null): string {
+  if (ref.game === 'timeline-sort') {
+    try { sessionStorage.setItem('timeline:room:'+(userId??'guest'),ref.roomId); } catch { /* optional */ }
+    return '/entertainment/timeline-sort?scene=friend';
+  }
   if (ref.game === 'classic') return '/multi/room';
   if (ref.game === 'location') {
     try {
@@ -87,6 +91,11 @@ export function occupiedPath(ref: OccupancyRef, userId?: number | null): string 
 
 /** Leave the occupied room through that game's own leave action. */
 export async function leaveOccupied(ref: OccupancyRef): Promise<void> {
+  if (ref.game === 'timeline-sort') {
+    const state=await roomAction<{round:string}>('timeline:state',{id:ref.roomId});
+    await roomAction('timeline:action',{id:ref.roomId,round:state.round,action:'leave'});
+    return;
+  }
   if (ref.game === 'card-link') {
     await roomAction('card-link:control', { id: ref.roomId, action: 'leave', requestId: crypto.randomUUID() });
     return;

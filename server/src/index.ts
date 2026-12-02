@@ -1,3 +1,6 @@
+import { setupTimelineSocket } from './timeline-sort/socket';
+import { timelineAdmin, timelineRoutes } from './timeline-sort/routes';
+import { timelineNewsAdmin } from './timeline-news/routes';
 import cardRoutes, { adminCardRoutes } from './card-link/routes';
 import { setupCardSocket } from './card-link/socket';
 import express from 'express';
@@ -49,6 +52,9 @@ import { assetDirectory } from './location/assets';
 import { setupLocationSocket } from './location/rooms';
 import { startLocationDailyScheduler } from './location/dailyScheduler';
 import locationSubmissionRoutes from './location/submissionRoutes';
+import { publicSubmissionAssetGuard } from './location/submissionAssetGuard';
+import { requireAllowedBrowserOrigin } from './middleware/browserOrigin';
+import { closeRejectedBody } from './middleware/rejectUnreadBody';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 const CLOUDFLARE_INSIGHTS_SCRIPT_ORIGIN = 'https://static.cloudflareinsights.com';
@@ -105,6 +111,7 @@ async function main() {
   const stopMatchWorker = redisReady ? await initMatchResultWorker() : async () => undefined;
 
   const app = express();
+  app.use(closeRejectedBody);
   app.use(recordHttpTraffic);
   app.set('trust proxy', config.trustProxy ? 1 : false);
 
@@ -172,14 +179,9 @@ async function main() {
   app.use(cors({ origin: config.corsOrigins, credentials: true }));
   app.use((req, res, next) => {
     if (shuttingDown) return res.status(503).json({ code: 'SERVER_SHUTTING_DOWN' });
-    if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
-      const origin = req.headers.origin;
-      if (origin && !config.corsOrigins.includes(origin)) {
-        return res.status(403).json({ code: 'INVALID_ORIGIN' });
-      }
-    }
     next();
   });
+  app.use(requireAllowedBrowserOrigin);
   app.use('/api/health', healthRoutes);
   app.use('/api', rateLimit({ name: 'api', limit: 600, windowSeconds: 60 }));
   app.use('/api/pow', rejectOversizedBody(16 * 1024), parseJsonOnce('16kb'));
@@ -195,10 +197,11 @@ async function main() {
   );
   app.use('/api/external', externalPlayerRoutes);
   app.use('/api', requirePow);
+  app.use('/api/admin/timeline-news', timelineNewsAdmin);
   app.use('/api/admin/location', adminLocationRoutes);
   // Screenshot bodies must be handled before the generic 64 KiB JSON/body gate.
   app.use('/api/location/submissions', locationSubmissionRoutes);
-  const adminDataPaths = ['/api/admin/players/import', '/api/admin/card-link/careers'];
+  const adminDataPaths = ['/api/admin/players/import', '/api/admin/card-link/careers', '/api/admin/timeline-sort/import','/api/admin/timeline-sort/media'];
   app.use(adminDataPaths, requireAuth, requireAdmin);
   app.use(
     adminDataPaths,
@@ -212,13 +215,16 @@ async function main() {
   app.use('/api/game', gameRoutes);
   app.use('/api/daily-challenge', dailyChallengeRoutes);
   app.use('/api/location', locationRoutes);
+  app.use('/api/timeline-sort', timelineRoutes);
+  app.use('/api/admin/timeline-sort', timelineAdmin);
   app.use('/api/card-link', cardRoutes);
   app.use('/api/admin/card-link', adminCardRoutes);
   app.use('/api/stats', statsRoutes);
   app.use('/api/leaderboard', leaderboardRoutes);
   app.use('/api/announcements', announcementRoutes);
   app.use('/api/admin', adminRoutes);
-  app.use('/location-assets', express.static(assetDirectory, { index: false, fallthrough: false, maxAge: '1y', immutable: true }));
+  app.use('/location-assets', publicSubmissionAssetGuard,
+    express.static(assetDirectory, { index: false, fallthrough: false, maxAge: '1y', immutable: true }));
 
   // 生产环境托管前端构建产物
   if (rawIndexHtml !== null) {
@@ -256,6 +262,7 @@ async function main() {
   const stopSocket = setupSocket(io);
   const stopLocationSocket = setupLocationSocket(io);
   const stopCardSocket = setupCardSocket(io);
+  const stopTimelineSocket = setupTimelineSocket(io);
   const stopLocationDailyScheduler = startLocationDailyScheduler();
 
   server.listen(config.port, () => {
@@ -273,6 +280,7 @@ async function main() {
       await withTimeout(stopLocationDailyScheduler(), SHUTDOWN_TIMEOUT_MS, () => undefined)
         .catch((err) => console.error('[shutdown:location-daily]', err));
       await stopLocationSocket();
+      await stopTimelineSocket();
       await stopCardSocket();
       const serverClosed = new Promise<void>((resolve) => {
         server.close(() => resolve());

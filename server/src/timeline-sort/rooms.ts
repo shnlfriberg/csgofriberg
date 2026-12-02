@@ -1,0 +1,356 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import type { Knex } from 'knex';
+import { db } from '../db/knex';
+import { HttpError } from '../middleware/common';
+import { transaction, lockRow, onCommit, onRollback } from '../card-link/transaction';
+import { claimOnce, resolveOccupancy, releaseOccupancy } from '../rooms/kernel/occupancy';
+import { onlineIdentities, watchScope } from '../rooms/kernel/presence';
+import { requireNewGames } from './features';
+import { newDeck } from './catalog';
+import { gameRow, gameView, submitIn, type Owner } from './games';
+import type { Deck, HandSize, Mode } from './rules';
+import { newSeries, scoreRound, type BestOf, type Side, type Series } from './series';
+
+const game = 'timeline-sort' as const;
+interface Seat extends Owner {
+  gameId: string | null;
+  vote: boolean;
+  left: boolean;
+  ready: boolean;
+  draft?: { revision: number; order: string[] };
+}
+interface Room {
+  id: string;
+  code: string;
+  mode: Mode;
+  hand?: HandSize;
+  series?: Series;
+  phase: 'waiting' | 'playing' | 'finished' | 'closed';
+  round: string;
+  revision: number;
+  deadline: number;
+  seats: Seat[];
+}
+const ref = (id: string) => ({ game, roomId: id });
+const member = (o: Owner): Seat => ({ ...o, gameId: null, vote: false, left: false, ready: false });
+const live = (r: Room) => r.seats.filter((s) => !s.left);
+const online = async (id: string) => (await onlineIdentities([watchScope(game, id)]))[0];
+const unavailable = () => new HttpError(409, 'STALE_ROUND');
+async function claim(trx: Knex.Transaction, id: string, key: string) {
+  const result = await claimOnce(ref(id), [key]);
+  if (!result.ok) throw new HttpError(409, 'ALREADY_IN_ROOM', { occupied: result.conflict });
+  onRollback(trx, () => releaseOccupancy(ref(id), [key]));
+}
+async function save(trx: Knex.Transaction, r: Room) {
+  r.revision++;
+  await trx('timeline_rooms')
+    .where({ id: r.id })
+    .update({ status: r.phase, deadline: r.deadline, payload: JSON.stringify(r) });
+}
+async function saveSeriesResult(trx: Knex.Transaction, r: Room) {
+  if (!r.series?.roundResult) return;
+  const names = r.seats.map((s) => s.name);
+  for (const [side, s] of r.seats.entries()) {
+    if (s.gameId) await trx('timeline_games').where({ id: s.gameId }).update({
+      series_result: JSON.stringify({ ...r.series, names, side }),
+    });
+  }
+}
+async function finish(trx: Knex.Transaction, r: Room, forfeited?: Side) {
+  const ids = r.seats.map((s) => s.gameId).filter((v): v is string => !!v);
+  await trx('timeline_games').whereIn('id', ids).where({ status: 'sealed' }).update({ status: 'finished' });
+  if (forfeited !== undefined) {
+    await trx('timeline_games').where({ id: r.seats[1 - forfeited].gameId, status: 'playing' })
+      .update({ status: 'cancelled', finished_at: Date.now() });
+  }
+  r.phase = 'finished';
+  r.deadline = Date.now() + 15 * 60000;
+  if (r.series) {
+    if (forfeited !== undefined) {
+      r.series.roundResult = { outcome: 'interrupted', winner: null };
+    } else {
+      const scores = await trx('timeline_games').whereIn('id', ids).select('id', 'score');
+      const byId = new Map(scores.map((row) => [row.id, row.score]));
+      const a = byId.get(r.seats[0].gameId), b = byId.get(r.seats[1].gameId);
+      if (typeof a !== 'number' || typeof b !== 'number') throw new Error('Missing settled timeline score');
+      scoreRound(r.series, a, b);
+    }
+    await saveSeriesResult(trx, r);
+  }
+}
+async function close(trx: Knex.Transaction, r: Room) {
+  r.phase = 'closed';
+  const keys = live(r).map((s) => s.key);
+  onCommit(trx, () => releaseOccupancy(ref(r.id), keys));
+}
+async function expire(trx: Knex.Transaction, r: Room) {
+  if (r.phase === 'closed' || r.deadline > Date.now()) return;
+  if (r.phase === 'playing') {
+    const pending = await trx('timeline_games').where({ room_id: r.id, status: 'playing' })
+      .whereIn('id', live(r).flatMap((s) => s.gameId ? [s.gameId] : [])).select('id', 'deck');
+    for (const row of pending) {
+      const seat = r.seats.find((s) => s.gameId === row.id)!;
+      const order = seat.draft?.order ?? (JSON.parse(row.deck) as Deck).cards.map((c) => c.key);
+      await submitIn(trx, row.id, seat, 'friend', { order, requestId: randomUUID() }, true);
+    }
+    await finish(trx, r);
+  }
+  else {
+    if (r.phase === 'finished' && r.series?.status === 'active') {
+      r.series.status = 'expired';
+      await saveSeriesResult(trx, r);
+    }
+    await close(trx, r);
+  }
+  await save(trx, r);
+}
+async function locked(trx: Knex.Transaction, id: string) {
+  const row = await lockRow(trx, 'timeline_rooms', { id });
+  if (!row) throw new HttpError(404, 'GAME_NOT_FOUND');
+  const r: Room = JSON.parse(row.payload);
+  await expire(trx, r);
+  return r;
+}
+async function deal(trx: Knex.Transaction, r: Room) {
+  await requireNewGames(trx);
+  r.hand ??= r.mode === 'hard' ? 7 : 5;
+  const deck = await newDeck(trx, r.mode, undefined, r.hand);
+  r.round = randomUUID();
+  r.series ??= newSeries(1);
+  r.series.number++;
+  r.series.roundResult = null;
+  r.phase = 'playing';
+  r.deadline = Date.now() + 180000;
+  r.seats = live(r);
+  for (const s of r.seats) {
+    const row = gameRow(s, r.mode, 'friend', deck, null, null, r.id);
+    s.gameId = row.id;
+    delete s.draft;
+    s.vote = false;
+    s.ready = false;
+    await trx('timeline_games').insert(row);
+  }
+}
+async function maybeRematch(trx: Knex.Transaction, r: Room, connected: Set<string>) {
+  const active = live(r).filter((s) => connected.has(s.key));
+  if (active.length !== 2 || !active.every((s) => s.vote)) return false;
+  if (r.series?.status === 'forfeit') return false;
+  if (r.series?.status === 'won') r.series = newSeries(r.series.bestOf);
+  const offline = live(r).filter((s) => !connected.has(s.key));
+  for (const s of offline) s.left = true;
+  onCommit(trx, () =>
+    releaseOccupancy(
+      ref(r.id),
+      offline.map((s) => s.key),
+    ),
+  );
+  await deal(trx, r);
+  return true;
+}
+export async function createRoom(owner: Owner, mode: Mode, id: string, hand: HandSize = 5, format: BestOf = 1) {
+  await resolveOccupancy(owner.key);
+  return transaction(async (trx) => {
+    const existing = await trx('timeline_rooms').where({ id }).first();
+    if (existing) {
+      const r: Room = JSON.parse(existing.payload);
+      if (!r.seats.some((s) => s.key === owner.key && !s.left)) throw unavailable();
+      return id;
+    }
+    await requireNewGames(trx);
+    const r: Room = {
+      id,
+      mode,
+      hand,
+      series: newSeries(format),
+      phase: 'waiting',
+      round: randomUUID(),
+      revision: 1,
+      deadline: Date.now() + 15 * 60000,
+      code: randomBytes(5).toString('hex').toUpperCase(),
+      seats: [member(owner)],
+    };
+    await trx('timeline_rooms').insert({
+      id,
+      code: r.code,
+      status: r.phase,
+      deadline: r.deadline,
+      payload: JSON.stringify(r),
+    });
+    await claim(trx, id, owner.key);
+    return id;
+  });
+}
+export async function joinRoom(owner: Owner, code: string) {
+  await resolveOccupancy(owner.key);
+  const row = await db('timeline_rooms').where({ code: code.trim().toUpperCase() }).first('id');
+  if (!row) throw new HttpError(404, 'GAME_NOT_FOUND');
+  return transaction(async (trx) => {
+    const r = await locked(trx, row.id);
+    if (live(r).some((s) => s.key === owner.key)) return r.id;
+    if (r.phase !== 'waiting') throw new HttpError(409, 'ROOM_STARTED');
+    if (live(r).length >= 2) throw new HttpError(409, 'ROOM_FULL');
+    await claim(trx, r.id, owner.key);
+    r.seats = [...live(r), member(owner)];
+    await save(trx, r);
+    return r.id;
+  });
+}
+export async function roomMember(id: string, key: string) {
+  const row = await db('timeline_rooms').where({ id }).whereNot({ status: 'closed' }).first('payload');
+  return !!row && live(JSON.parse(row.payload)).some((s) => s.key === key);
+}
+export async function roomView(id: string, owner: Owner) {
+  return transaction(async (trx) => {
+    const r = await locked(trx, id),
+      me = live(r).find((s) => s.key === owner.key);
+    if (!me || r.phase === 'closed') throw new HttpError(404, 'GAME_NOT_FOUND');
+    const connected = await online(id);
+    const rows = await trx('timeline_games').whereIn(
+      'id',
+      r.seats.flatMap((s) => (s.gameId ? [s.gameId] : [])),
+    );
+    const mine = rows.find((row) => row.id === me.gameId);
+    return {
+      id,
+      code: r.code,
+      round: r.round,
+      revision: r.revision,
+      deadline: r.deadline,
+      serverTime: Date.now(),
+      mode: r.mode,
+      hand: r.hand ?? (r.mode === 'hard' ? 7 : 5),
+      phase: r.phase,
+      series: r.series,
+      host: live(r)[0]?.key === owner.key,
+      players: r.seats.map((s) => {
+        const row = rows.find((g) => g.id === s.gameId);
+        return {
+          name: s.name,
+          me: s.key === owner.key,
+          left: s.left,
+          ready: s.ready,
+          vote: s.vote,
+          online: connected.has(s.key),
+          submitted: !!row?.answer,
+          score: r.phase === 'finished' ? (row?.score ?? null) : null,
+        };
+      }),
+      game: mine ? {
+        ...gameView(mine),
+        ...(mine.status === 'playing' ? { draft: me.draft ?? { revision: 0, order: (JSON.parse(mine.deck) as Deck).cards.map((c) => c.key) } } : {}),
+      } : null,
+    };
+  });
+}
+export async function saveDraft(owner: Owner, a: { id: string; round: string; gameId: string; revision: number; order: string[] }) {
+  return transaction(async (trx) => {
+    const r = await locked(trx, a.id);
+    const me = live(r).find((s) => s.key === owner.key);
+    if (!me) throw new HttpError(404, 'GAME_NOT_FOUND');
+    if (r.round !== a.round || a.gameId !== me.gameId || r.phase !== 'playing') return { closed: true } as const;
+    const game = await trx('timeline_games').where({ id: a.gameId, status: 'playing' }).first('deck');
+    if (!game) return { closed: true } as const;
+    const current = me.draft ?? { revision: 0, order: (JSON.parse(game.deck) as Deck).cards.map((c) => c.key) };
+    const cards = new Set(current.order);
+    if (a.order.length !== cards.size || new Set(a.order).size !== cards.size || !a.order.every((key) => cards.has(key)))
+      throw new HttpError(400, 'VALIDATION_FAILED');
+    if (a.revision !== current.revision || a.order.every((key, i) => key === current.order[i])) return current;
+    me.draft = { revision: current.revision + 1, order: a.order };
+    await save(trx, r);
+    return me.draft;
+  });
+}
+export interface RoomAction {
+  id: string;
+  round: string;
+  action: 'ready' | 'start' | 'leave' | 'submit' | 'vote';
+  wanted?: boolean;
+  gameId?: string;
+  order?: string[];
+  requestId?: string;
+}
+export async function actRoom(owner: Owner, a: RoomAction) {
+  await transaction(async (trx) => {
+    const r = await locked(trx, a.id),
+      me = live(r).find((s) => s.key === owner.key);
+    if (!me || r.phase === 'closed') throw new HttpError(404, 'GAME_NOT_FOUND');
+    if (a.round !== r.round) throw unavailable();
+    if (a.action === 'leave') {
+      me.left = true;
+      if (me.gameId)
+        await trx('timeline_games')
+          .where({ id: me.gameId, status: 'playing' })
+          .update({ status: 'abandoned', finished_at: Date.now() });
+      onCommit(trx, () => releaseOccupancy(ref(r.id), [owner.key]));
+      if (r.series?.status === 'active' && r.series.number > 0) {
+        const side = r.seats.indexOf(me) as Side;
+        r.series.status = 'forfeit';
+        r.series.winner = side === 0 ? 1 : 0;
+        if (r.phase === 'playing') await finish(trx, r, side);
+        else await saveSeriesResult(trx, r);
+      }
+    } else if (a.action === 'ready' && r.phase === 'waiting') me.ready = a.wanted === true;
+    else if (a.action === 'start' && r.phase === 'waiting') {
+      const seats = live(r);
+      const connected = await online(r.id);
+      if (
+        seats[0] !== me ||
+        seats.length !== 2 ||
+        !seats.every((s) => connected.has(s.key) && (s === me || s.ready))
+      )
+        throw unavailable();
+      await deal(trx, r);
+    } else if (
+      a.action === 'submit' &&
+      (r.phase === 'playing' || r.phase === 'finished') &&
+      a.gameId &&
+      a.gameId === me.gameId
+    ) {
+      await submitIn(trx, a.gameId, owner, 'friend', { order: a.order, requestId: a.requestId });
+    } else if (a.action === 'vote' && r.phase === 'finished') me.vote = a.wanted === true;
+    else throw unavailable();
+    if (r.phase === 'playing') {
+      const pending = await trx('timeline_games')
+        .whereIn(
+          'id',
+          live(r).flatMap((s) => (s.gameId ? [s.gameId] : [])),
+        )
+        .where({ status: 'playing' })
+        .first('id');
+      if (!pending) await finish(trx, r);
+    }
+    if (!live(r).length) await close(trx, r);
+    else if (r.phase === 'finished' && a.action !== 'submit')
+      await maybeRematch(trx, r, await online(r.id));
+    await save(trx, r);
+  });
+}
+export async function presenceChanged(id: string, key: string, isOnline: boolean) {
+  await transaction(async (trx) => {
+    const r = await locked(trx, id);
+    const s = live(r).find((seat) => seat.key === key);
+    if (!s || r.phase === 'closed') return;
+    const connected = await online(id);
+    if (!isOnline && !connected.has(key)) {
+      s.vote = false;
+      s.ready = false;
+    }
+    if (r.phase === 'finished') await maybeRematch(trx, r, connected);
+    await save(trx, r);
+  });
+}
+export async function expireRooms(notify: (id: string) => void) {
+  const rows = await db('timeline_rooms')
+    .whereIn('status', ['waiting', 'playing', 'finished'])
+    .where('deadline', '<=', Date.now())
+    .orderBy('deadline')
+    .limit(64)
+    .select('id');
+  for (const { id } of rows) {
+    await checkRoomDeadline(id);
+    notify(id);
+  }
+}
+export async function checkRoomDeadline(id: string) {
+  await transaction((trx) => locked(trx, id));
+}

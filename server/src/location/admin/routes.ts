@@ -20,6 +20,8 @@ import { assetInventory } from '../assetInventory';
 import { db } from '../../db/knex';
 import { questionQuery, queryQuestions } from './questionQuery';
 import { listMergePoints, mergePoints, mergePointQuery, mergePointsSchema } from './pointMerge';
+import { config } from '../../config';
+import { submissionLimits } from '../submissionAssets';
 
 export const adminLocationRoutes = Router();
 adminLocationRoutes.use(requireAuth, requireAdmin);
@@ -37,7 +39,12 @@ adminLocationRoutes.get('/metrics', asyncHandler(async (_req, res) => {
   const outbox = await db('location_result_outbox').count({ pending: '*' }).min({ oldestDueAt: 'due_at' }).max({ maxAttempts: 'attempts' }).first();
   const deletions = await db('location_asset_tasks').count({ pending: '*' }).first();
   const deadLetters = await db('location_result_outbox').where('attempts', '>=', 10).count({ count: '*' }).first();
-  res.json({ ...locationMetrics(), imageBudget: imageBudget(), outbox: { ...outbox, deadLetters: Number(deadLetters?.count || 0) }, deletions });
+  const pending = await db('location_submissions').count({ count: '*' }).min({ oldest: 'created_at' }).first();
+  const privateAssets = await db('location_submission_assets').where({ storage: 'private' })
+    .whereIn('state', ['staged', 'pending', 'released', 'deleting']).sum({ bytes: 'bytes' }).first();
+  res.json({ ...locationMetrics(), imageBudget: imageBudget(), outbox: { ...outbox, deadLetters: Number(deadLetters?.count || 0) }, deletions,
+    submissions: { enabled: config.locationSubmissionsEnabled, pending: Number(pending?.count || 0), oldestCreatedAt: pending?.oldest ?? null,
+      privateBytes: Number(privateAssets?.bytes || 0), limits: submissionLimits } });
 }));
 adminLocationRoutes.get('/outbox', asyncHandler(async (_req, res) => {
   res.json({ items: await db('location_result_outbox').orderBy('due_at').limit(100).select('game_id', 'attempts', 'due_at', 'last_error') });
@@ -106,7 +113,7 @@ adminLocationRoutes.get('/submissions', validateQuery(submissionPageQuery),
 adminLocationRoutes.post('/submissions/:id/review',
   rateLimit({ name: 'location-submission-review', limit: 60, windowSeconds: 60, key: requestIdentity, failClosed: true }),
   validateParams(z.object({ id: z.string().uuid() })), validateBody(submissionReview),
-  asyncHandler(async (req, res) => res.json(await reviewSubmission(req.params.id, req.body))));
+  asyncHandler(async (req, res) => res.json(await reviewSubmission(req.params.id, req.body, req.user!.id))));
 adminLocationRoutes.use('/capture-drafts', captureDraftRoutes);
 const transferInput = z
   .object({

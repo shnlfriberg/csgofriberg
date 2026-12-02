@@ -1,3 +1,5 @@
+import { ensureTimelineSchema } from '../timeline-sort/schema';
+import { ensureNewsSchema } from '../timeline-news/schema';
 import { ensureCardSchema } from '../card-link/schema';
 import { Knex } from 'knex';
 import { ensureExternalSubmissionSchema } from './externalSubmissionSchema';
@@ -617,4 +619,6 @@ export async function ensureSchema(instance: Knex = db): Promise<void> {
     await instance.schema.alterTable('match_records', t => t.text('team_scores').nullable());
   await ensureLocationSchema(instance);
   await ensureCardSchema(instance);
+  await ensureTimelineSchema(instance);
+  await ensureNewsSchema(instance);
 }

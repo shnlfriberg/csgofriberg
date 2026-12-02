@@ -24,6 +24,7 @@ export interface PresenceModes {
   locationDaily: number;
   locationRandom: number;
   locationRooms: number;
+  timelinePractice:number; timelineDaily:number; timelineFriend:number;
   cardSingle: number;
   cardDaily: number;
   cardFriend: number;
@@ -66,15 +67,20 @@ async function readModes(): Promise<PresenceModes> {
     classicSingle: 0, classicDaily: 0, turtleSoup: 0,
     classicRooms: 0, relayRooms: 0, relay2v2Rooms: 0,
     locationDaily: 0, locationRandom: 0, locationRooms: 0,
+    timelinePractice:0,timelineDaily:0,timelineFriend:0,
     cardSingle: 0, cardDaily: 0, cardFriend: 0, cardRanked: 0,
   };
-  const [singles, rooms, locationRooms, cards] = await Promise.all([
+  const [singles, rooms, locationRooms, cards, timeline, timelineRooms] = await Promise.all([
     client.zRangeByScore(redisKey('presence:single'), now + 1, '+inf'),
     client.zRangeByScore(redisKey('presence:rooms'), now + 1, '+inf'),
     client.zRange(redisKey('location:rooms'), 0, -1),
     db('card_matches').whereIn('status', ['waiting', 'preparing', 'playing', 'roundOver'])
       .select('scene').count<Array<{ scene: string; count: number | string }>>({ count: '*' }).groupBy('scene'),
+    db('timeline_games').where({status:'playing'}).whereIn('scene',['practice','daily']).select('scene').count<Array<{scene:string;n:number|string}>>({n:'id'}).groupBy('scene'),
+    db('timeline_rooms').whereIn('status',['waiting','playing']).count({n:'id'}).first(),
   ]);
+  for(const r of timeline)counts[r.scene==='daily'?'timelineDaily':'timelinePractice']=Number(r.n);
+  counts.timelineFriend=Number(timelineRooms?.n??0);
   // Bounded batches over active indexes only. Never load historical matches or a
   // full card payload just to count it; share this snapshot across admins/instances.
   for (let offset = 0; offset < singles.length; offset += 100) {

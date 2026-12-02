@@ -9,8 +9,9 @@ export interface SubmissionPoint extends Guess { id: string; order: number; mapV
 type UploadInput = Guess & { id: string; pointId: string; mapVersion: number; note: string };
 export interface SubmissionImage {
   id: string; name: string; file?: File; pointId: string; note: string;
-  status: 'queued' | 'sending' | 'sent' | 'error'; error?: string; locked?: boolean;
+  status: 'queued' | 'sending' | 'sent' | 'accepted' | 'rejected' | 'error'; error?: string; locked?: boolean;
 }
+type SubmissionReceipt = { status: 'pending' | 'accepted' | 'rejected'; reason?: string };
 
 async function checkImage(file: File): Promise<void> {
   const url = URL.createObjectURL(file);
@@ -30,7 +31,7 @@ async function checkImage(file: File): Promise<void> {
   } finally { URL.revokeObjectURL(url); }
 }
 
-export function useSubmissionBatch(onSubmitted: () => void) {
+export function useSubmissionBatch(onSubmitted: () => void, allowed: boolean, userId: number | null) {
   const { t } = useTranslation();
   const [points, setPoints] = useState<SubmissionPoint[]>([]);
   const [images, setImages] = useState<SubmissionImage[]>([]);
@@ -44,12 +45,18 @@ export function useSubmissionBatch(onSubmitted: () => void) {
   const mounted = useRef(true);
   const running = useRef(false);
   const nextOrder = useRef(1);
-  const attempts = useRef(new Map<string, UploadInput>());
+  const attempts = useRef(new Map<string, { input: UploadInput; userId: number }>());
+  const permission = useRef({ allowed, userId });
+  permission.current = { allowed, userId };
   const controller = useRef<AbortController>();
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; controller.current?.abort(); };
   }, []);
+  useEffect(() => {
+    // An interrupted upload keeps its UUID and original owner for a safe retry.
+    return () => { if (running.current) controller.current?.abort(); };
+  }, [allowed, userId]);
   useEffect(() => {
     if (!images.some(row => row.file)) return;
     const preventLoss = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
@@ -58,7 +65,7 @@ export function useSubmissionBatch(onSubmitted: () => void) {
   }, [images]);
   const selected = points.find(point => point.id === selectedId);
   const selectedImage = images.find(row => row.id === imageId);
-  const pointLocked = (id: string) => images.some(row => row.pointId === id && (row.locked || row.status === 'sent'));
+  const pointLocked = (id: string) => images.some(row => row.pointId === id && (row.locked || ['sent', 'accepted', 'rejected'].includes(row.status)));
   const selectPoint = (id: string) => { if (!running.current) { setSelectedId(id); setMarking(false); } };
   const place = (guess: Guess, map: MapDefinition) => {
     if (running.current) return;
@@ -107,12 +114,18 @@ export function useSubmissionBatch(onSubmitted: () => void) {
   const remaining = images.filter(row => row.file);
   const canSubmit = remaining.length > 0 && remaining.every(row => points.some(point => point.id === row.pointId));
   const submit = async () => {
-    if (running.current || !canSubmit) return;
+    if (running.current || !canSubmit || !permission.current.allowed || permission.current.userId === null) return;
+    const submittingUser = permission.current.userId;
+    if (remaining.some(row => { const attempt = attempts.current.get(row.id); return attempt && attempt.userId !== submittingUser; })) {
+      setError(t('location.submissionAccountChanged')); return;
+    }
     running.current = true; setBusy(true); setError(''); setNotice('');
     controller.current = new AbortController();
     let sent = 0;
+    let rejected = 0;
     try {
       for (let index = 0; index < remaining.length && mounted.current; index++) {
+        if (!permission.current.allowed || permission.current.userId !== submittingUser || controller.current.signal.aborted) break;
         const row = remaining[index]; const file = row.file!;
         const point = points.find(point => point.id === row.pointId)!;
         const patch = (value: Partial<SubmissionImage>) => {
@@ -122,18 +135,26 @@ export function useSubmissionBatch(onSubmitted: () => void) {
         patch({ status: 'sending', error: undefined });
         try {
           await checkImage(file);
-          if (!mounted.current) break;
-          const input = attempts.current.get(row.id) || { id: row.id, pointId: point.id, mapId: point.mapId,
+          if (!mounted.current || !permission.current.allowed || permission.current.userId !== submittingUser || controller.current.signal.aborted) break;
+          const input = attempts.current.get(row.id)?.input || { id: row.id, pointId: point.id, mapId: point.mapId,
             floorId: point.floorId, u: point.u, v: point.v, mapVersion: point.mapVersion, note: row.note.trim() };
-          attempts.current.set(row.id, input); patch({ locked: true });
-          await api.post('/location/submissions', await file.arrayBuffer(), {
-            headers: { 'Content-Type': file.type }, params: input, signal: controller.current.signal, timeout: 60_000,
+          const metadata = encodeURIComponent(JSON.stringify(input));
+          if (metadata.length > 8192) throw new Error('LOCATION_SUBMISSION_METADATA_TOO_LARGE');
+          const bytes = await file.arrayBuffer();
+          if (!permission.current.allowed || permission.current.userId !== submittingUser || controller.current.signal.aborted) break;
+          attempts.current.set(row.id, { input, userId: submittingUser }); patch({ locked: true });
+          const response = await api.post<SubmissionReceipt>('/location/submissions', bytes, {
+            headers: { 'Content-Type': file.type, 'X-Location-Submission': metadata }, signal: controller.current.signal, timeout: 60_000,
             onUploadProgress: event => mounted.current && setProgress({ current: index + 1, total: remaining.length,
               percent: Math.min(99, Math.round(event.loaded / (event.total || file.size) * 100)) }),
           });
-          sent++; attempts.current.delete(row.id);
+          const status = response.data.status;
+          if (!['pending', 'accepted', 'rejected'].includes(status)) throw new Error('UNCONFIRMED_SUBMISSION');
+          if (status === 'rejected') rejected++; else sent++;
+          attempts.current.delete(row.id);
           // Release the original bitmap/file once the server has acknowledged it.
-          patch({ status: 'sent', file: undefined, locked: false });
+          patch({ status: status === 'pending' ? 'sent' : status, file: undefined, locked: false,
+            error: status === 'rejected' ? t('location.submissionRejectedRetry') : undefined });
         } catch (e) {
           if (!mounted.current) break;
           const status = (e as { response?: { status?: number } }).response?.status;
@@ -148,7 +169,8 @@ export function useSubmissionBatch(onSubmitted: () => void) {
     } finally {
       running.current = false;
       if (mounted.current) {
-        setBusy(false); setNotice(t('location.submissionBatchResult', { count: sent }));
+        setImages(items => items.map(row => row.status === 'sending' ? { ...row, status: 'queued' } : row));
+        setBusy(false); setNotice(t('location.submissionBatchResult', { count: sent }) + (rejected ? ' ' + t('location.submissionBatchRejected', { count: rejected }) : ''));
         onSubmitted();
       }
     }

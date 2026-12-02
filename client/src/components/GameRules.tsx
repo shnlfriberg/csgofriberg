@@ -17,6 +17,12 @@ import CardLinkIcon from './CardLinkIcon';
 import DifficultyRules from '../card-link/DifficultyRules';
 import ModalPortal from './ModalPortal';
 import { useTranslation } from 'react-i18next';
+import {
+  HANDS as TIMELINE_HANDS,
+  MODES as TIMELINE_MODES,
+  modeLabel as timelineModeLabel,
+  modeRuleLabel as timelineModeRuleLabel,
+} from '../timeline-sort/types';
 
 const regions = ['europe', 'cis', 'asia', 'oceania', 'northAmerica', 'southAmerica', 'africaIsrael'] as const;
 
@@ -246,6 +252,20 @@ export default function GameRules({ variant = 'all' }: { variant?: 'all' | 'turt
                   <SoupRulesContent />
                   <LocationRulesContent />
                   <CardLinkRulesContent />
+                  <article className="rule-panel" aria-label={t('timeline.title')}>
+                    <h3>{t('timeline.title')}</h3>
+                    <p>{t('timeline.intro')} {t('timeline.roundSizes')} {t('timeline.eventCards')}</p>
+                    {TIMELINE_HANDS.map((hand) => <section key={hand} aria-label={t('timeline.handSize', { size: hand })}>
+                      <h4>{t('timeline.handSize', { size: hand })}</h4>
+                      <div className="rule-field-grid">
+                        {TIMELINE_MODES.map((mode) => <div key={mode}>
+                          <strong>{t(timelineModeLabel(mode))}</strong>
+                          <span>{t(timelineModeRuleLabel(mode, hand))}</span>
+                        </div>)}
+                      </div>
+                    </section>)}
+                    <p>{t('timeline.sameDay')} {t('timeline.friendHint')}</p>
+                  </article>
                 </div>
                 </>}
               </div>

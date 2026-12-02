@@ -4,6 +4,7 @@ import type { MapDefinition } from './types';
 import catalog from './catalog.json';
 import { ensureLocationProjections } from './projections';
 import { ensurePointModels } from './pointStore';
+import { ensureSubmissionSchema, SUBMISSION_REQUIRED_COLUMNS } from './submissionSchema';
 
 export const STARTER_MAPS = catalog as MapDefinition[];
 // Readiness and local maintenance share this inventory. Schema tests verify it stays complete.
@@ -18,6 +19,7 @@ export const LOCATION_REQUIRED_COLUMNS: Record<string, string[]> = {
   location_daily_attempts: ['identity_key', 'date', 'difficulty', 'game_id'],
   location_submissions: ['id', 'identity_key', 'user_id', 'guest_key', 'name', 'image_hash', 'request_hash', 'created_at', 'payload'],
   location_contributions: ['id', 'identity_key', 'user_id', 'guest_key', 'name', 'question_id', 'request_hash', 'accepted_at'],
+  ...SUBMISSION_REQUIRED_COLUMNS,
   location_asset_tasks: ['url', 'attempts', 'due_at', 'last_error'],
   location_catalog_revision: ['id', 'revision'],
   location_result_outbox: ['game_id', 'payload', 'attempts', 'due_at', 'last_error'],
@@ -130,6 +132,7 @@ export async function ensureLocationSchema(instance: Knex = db): Promise<void> {
       t.string('game_id', 64).notNullable();
       t.primary(['identity_key', 'date', 'difficulty']);
     });
+  await ensureSubmissionSchema(instance);
   await ensureLocationProjections(instance);
   await ensurePointModels(instance);
   for (const map of STARTER_MAPS) {

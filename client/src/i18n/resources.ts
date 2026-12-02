@@ -1,3 +1,4 @@
+import { timelineMessages } from '../timeline-sort/messages';
 import { cardErrors } from '../card-link/errors';
 import { cardTranslations } from '../card-link/messages';
 import { turtleSoupTranslations, turtleSoupErrors } from './turtleSoup';
@@ -15,6 +16,7 @@ export const resources = {
       presence: presenceTranslations.zh,
       roomKernel: roomKernelTranslations.zh,
       location: locationTranslations.zh,
+      timeline: timelineMessages.zh,
       card: cardTranslations.zh,
       common: {
         brand: '弗一把',
@@ -308,6 +310,7 @@ export const resources = {
       presence: presenceTranslations.en,
       roomKernel: roomKernelTranslations.en,
       location: locationTranslations.en,
+      timeline: timelineMessages.en,
       card: cardTranslations.en,
       difficulty: {
         beginner: 'Beginner',
@@ -524,6 +527,7 @@ export const resources = {
       presence: presenceTranslations.ja,
       roomKernel: roomKernelTranslations.ja,
       location: locationTranslations.ja,
+      timeline: timelineMessages.ja,
       card: cardTranslations.ja,
       difficulty: {
         beginner: '入門',

@@ -61,13 +61,14 @@ describe("point-in-time career facts", () => {
     expect(members(rows, "2020-04-01")).toEqual([3]);
     expect(members(rows, "2020-06-01")).toEqual([2]);
   });
-  it("excludes conflicting employments and staff; verifies temporary players", () => {
+  it("includes trials and verified stand-ins while excluding staff and conflicting teams", () => {
     const rows = [player(1, [tenure("A")]),
       player(2, [tenure("A"), tenure("B")]), player(3, [tenure("A", undefined, undefined, "staff")]),
       player(4, [tenure("A", undefined, undefined, "standin")]),
-      player(5, [{ ...tenure("A", undefined, undefined, "trial"), verified: true }]),
-      player(6, [tenure("A"), tenure("A", undefined, undefined, "staff")])];
-    expect(members(rows, "2020-02-01")).toEqual([5, 6]);
+      player(5, [tenure("A", undefined, undefined, "trial")]),
+      player(6, [tenure("A"), tenure("A", undefined, undefined, "staff")]),
+      player(7, [{ ...tenure("A", undefined, undefined, "standin"), verified: true }])];
+    expect(members(rows, "2020-02-01")).toEqual([5, 6, 7]);
   });
   it("merges duplicate identities before conflict checks and never returns self", () => {
     const rows = [player(1, [tenure("A")], "self"), player(9, [tenure("A")], "self"),

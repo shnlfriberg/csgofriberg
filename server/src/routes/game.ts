@@ -22,6 +22,7 @@ import type { SingleGameOwner } from '../services/singleGame';
 import type { SoloContext, SoloVariantAdapter } from '../services/soloGames';
 import { soupMutationSchema, soupQuestionSchema } from '../services/turtleSoup';
 import { locationSoloAdapter } from '../location/soloGame';
+import { timelineSolo } from '../timeline-sort/games';
 import { cardSoloAdapter } from '../card-link/soloGame';
 
 /**
@@ -38,6 +39,7 @@ const router = Router();
 router.use(optionalAuth);
 
 const soloAdapters: Partial<Record<string, SoloVariantAdapter>> = {
+  'timeline-sort': timelineSolo,
   location: locationSoloAdapter,
   'card-link': cardSoloAdapter,
 };

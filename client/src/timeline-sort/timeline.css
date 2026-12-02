@@ -1,0 +1,170 @@
+.ts-page {
+  max-width: 58rem;
+  margin-inline: auto;
+}
+.ts-controls,
+.ts-actions,
+.ts-moves,
+.ts-members {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+}
+.ts-controls,
+.ts-actions {
+  margin: 1rem 0;
+}
+.ts-page [aria-pressed='true'],
+.ts-page .active {
+  border-color: var(--accent, #a38afa);
+}
+.ts-board {
+  margin: 1rem 0;
+}
+.ts-series {
+  margin: .9rem 0;
+  padding-inline-start: .8rem;
+  border-inline-start: 3px solid var(--accent, #a38afa);
+  font-variant-numeric: tabular-nums;
+}
+.ts-series p {
+  margin: .3rem 0;
+}
+.ts-cards {
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.65rem;
+}
+.ts-cards li,
+.ts-result,
+.ts-panel {
+  background: var(--surface, var(--panel));
+  border: 1px solid var(--border, #695d6880);
+  border-radius: 0.6rem;
+  padding: 1rem;
+}
+.ts-cards li {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+.ts-cards .ts-correct {
+  border-inline-start: 3px solid #63aa74;
+}
+.ts-number {
+  font: 600 1rem monospace;
+  opacity: 0.65;
+}
+.ts-copy {
+  display: grid;
+  gap: 0.35rem;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ts-copy small,
+.ts-submit small {
+  opacity: 0.76;
+}
+.ts-copy span,
+.ts-copy a {
+  font-size: 0.9rem;
+}
+.ts-copy svg {
+  vertical-align: middle;
+}
+.ts-copy strong {
+  font-size: 1.05rem;
+}
+.ts-moves {
+  flex-wrap: nowrap;
+  gap: 0.15rem;
+}
+.ts-moves button {
+  background: transparent;
+  color: inherit;
+  border: 0;
+  cursor: pointer;
+  min-width: 36px;
+  min-height: 40px;
+}
+.ts-moves [aria-disabled='true'] {
+  opacity: 0.32;
+}
+.ts-moves svg {
+  width: 18px;
+}
+.ts-handle {
+  touch-action: none;
+}
+.ts-submit {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  position: sticky;
+  bottom: 0.4rem;
+  background: var(--bg, #201b20);
+  color: var(--text);
+  padding: 0.7rem;
+  border-radius: 0.4rem;
+}
+.ts-result > strong {
+  font-size: 2rem;
+  margin-right: 0.6rem;
+}
+.ts-records {
+  display: grid;
+  gap: 0.5rem;
+}
+.ts-members {
+  padding: 0;
+  list-style: none;
+}
+.ts-members li {
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--border, #80708066);
+}
+.ts-result a {
+  overflow-wrap: anywhere;
+}
+.ts-page select,
+.ts-page input {
+  max-width: 100%;
+}
+.ts-page label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.ts-page .sr-only {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+@media (max-width: 600px) {
+  .ts-cards li {
+    gap: 0.5rem;
+    padding: 0.65rem;
+  }
+  .ts-moves {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .ts-moves .ts-handle {
+    grid-area: 1/2/3/3;
+  }
+  .ts-submit small {
+    max-width: 60%;
+  }
+  .ts-submit .btn {
+    white-space: nowrap;
+  }
+  .ts-page {
+    width: 100%;
+  }
+}

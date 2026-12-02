@@ -27,6 +27,7 @@ import {
 } from '../components/admin/nav';
 import '../styles/admin-console.css';
 
+const TimelineAdmin = lazy(() => import('../timeline-sort/Admin'));
 const AdminCardLink = lazy(() => import('../components/admin/AdminCardLink'));
 const RAIL_KEY = 'admin:sidebar-rail';
 
@@ -222,6 +223,7 @@ export default function Admin() {
           {section === 'player-changes' && <AdminPlayerChanges />}
           {section === 'announcements' && <AdminAnnouncements />}
           {section === 'api-tokens' && <AdminApiTokens />}
+          {section === 'timeline-sort' && <Suspense fallback={null}><TimelineAdmin/></Suspense>}
           {section === 'resources' && <AdminResourceVersion />}
           {(locationVisited || section === 'location') && (
             <div className="admin-keepalive" hidden={section !== 'location'}>

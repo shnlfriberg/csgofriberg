@@ -7,7 +7,9 @@ import { db } from '../../db/knex';
 import { assertDatabaseReady } from '../../db/ready';
 import { initRedis, redis, redisKey, closeRedis } from '../../redis';
 import { assetDirectory, assetPath } from '../assets';
+import { submissionAssetDirectory } from '../submissionAssets';
 import { locationDataCounts, resetLocationDatabase } from './reset';
+import { withArchivedLocationAssets } from './assetResetBackup';
 
 const workspace = path.resolve(__dirname, '../../../..');
 const databaseFile = path.resolve(workspace, 'server', config.dbUrl);
@@ -29,7 +31,7 @@ async function main() {
   const profile = JSON.parse(await fs.readFile(path.join(workspace, 'config/local-profile.json'), 'utf8'));
   const expectedDatabase = path.resolve(workspace, profile.database);
   const expectedAssets = path.resolve(workspace, profile.assets);
-  for (const target of [expectedDatabase, expectedAssets]) {
+  for (const target of [expectedDatabase, expectedAssets, submissionAssetDirectory]) {
     const relative = path.relative(workspace, target);
     if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) throw new Error('LOCAL_RESET_ONLY: profile paths must stay inside the workspace.');
   }
@@ -99,13 +101,6 @@ async function main() {
     '.local-data/backups',
     `location-reset-${new Date().toISOString().replace(/[:.]/g, '-')}-${randomUUID().slice(0, 8)}`
   );
-  // Both move targets are resolved, fixed workspace paths; never follow a configured external asset directory.
-  const assetStats = await fs.lstat(assetDirectory).catch((error) => {
-    if (error.code === 'ENOENT') return null;
-    throw error;
-  });
-  if (assetStats?.isSymbolicLink())
-    throw new Error('Refusing to move a linked asset directory.');
   // Keep uploaded radar assets referenced by any retained map version, not just the latest map.
   const preservedAssets = new Set<string>();
   if (preserveMaps) {
@@ -140,6 +135,8 @@ async function main() {
         before,
         databaseFile,
         assetDirectory,
+        submissionAssetDirectory,
+        assetArchives: { public: 'assets', privateSubmissions: 'submission-assets' },
         preserveMaps,
         preservedAssets: [...preservedAssets],
       },
@@ -147,20 +144,8 @@ async function main() {
       2
     )
   );
-  const archivedAssets = path.join(backup, 'assets');
-  if (assetStats) await fs.rename(assetDirectory, archivedAssets);
-  try {
-    await fs.mkdir(assetDirectory, { recursive: true });
-    for (const filename of preservedAssets)
-      await fs.copyFile(path.join(archivedAssets, filename), path.join(assetDirectory, filename));
-    await resetLocationDatabase(db, { preserveMaps });
-  } catch (error) {
-    // Keep any partially restored files for diagnosis before putting the original assets back.
-    if (await fs.lstat(assetDirectory).catch(() => null))
-      await fs.rename(assetDirectory, path.join(backup, 'failed-restored-assets'));
-    if (assetStats) await fs.rename(archivedAssets, assetDirectory);
-    throw error;
-  }
+  await withArchivedLocationAssets(workspace, assetDirectory, submissionAssetDirectory, backup,
+    [...preservedAssets], () => resetLocationDatabase(db, { preserveMaps }));
   if (keys.length) await client.del(keys);
   await fs.mkdir(assetDirectory, { recursive: true });
   console.log(

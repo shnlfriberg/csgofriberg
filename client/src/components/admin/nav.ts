@@ -38,6 +38,7 @@ export type AdminSection =
   | 'card-link'
   | 'announcements'
   | 'api-tokens'
+  | 'timeline-sort'
   | 'resources';
 
 /** Pending-work counters shown as sidebar badges and dashboard cards. */
@@ -121,6 +122,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       item('announcements', 'announcements', 'Announcements', Megaphone),
       item('api-tokens', 'api-tokens', 'ApiTokens', KeyRound),
+      item('timeline-sort', 'timeline-sort', 'Timeline', CalendarDays, { label: 'timeline.bank', description: 'timeline.choose' }),
       item('resources', 'resources', 'Resources', RadioTower),
     ],
   },

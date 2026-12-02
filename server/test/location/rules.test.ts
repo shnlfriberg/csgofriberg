@@ -22,6 +22,24 @@ describe('location rules and private views', () => {
     const pool = testPool(6); pool.forEach(q => q.question.capturePointId = 'same');
     expect(() => sample(pool, 'normal')).toThrow('LOCATION_POOL_INSUFFICIENT');
   });
+  it('does not give a point extra draw weight for many accepted photographs', () => {
+    const original = testPool(15);
+    const manyPhotos = [...original, ...Array.from({ length: 40 }, (_, i) => ({
+      ...original[0], question: { ...original[0].question, id: `extra-photo-${i}` },
+    }))];
+    const frequency = (pool: typeof original) => {
+      let seed = 1234567, selected = 0;
+      const pick = (max: number) => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return Math.floor(seed / 4294967296 * max); };
+      for (let i = 0; i < 1000; i++) {
+        const deck = sample(pool, 'normal', new Set(), pick as any);
+        if (deck.some(item => item.question.capturePointId === original[0].question.capturePointId)) selected++;
+      }
+      return selected;
+    };
+    const baseline = frequency(original), expanded = frequency(manyPhotos);
+    expect(baseline).toBeGreaterThan(330); expect(baseline).toBeLessThan(470);
+    expect(Math.abs(expanded - baseline)).toBeLessThan(70);
+  });
   it('uses intrinsic rectangular dimensions, tolerance and rounded floor penalty', () => {
     const snapshot = testPool()[0]; const map = snapshot.map;
     for (const [ratio, expected, wrongFloor] of [[.005, 5000, 1250], [.05, 3993, 998], [.1, 3109, 777], [.25, 1469, 367]]) {
