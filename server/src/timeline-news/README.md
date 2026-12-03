@@ -1,6 +1,14 @@
 # HLTV 新闻事件库维护
 
-管理员在「后台 → 时间线题库 → 新闻事件库」维护 HLTV 报道。新闻库按稳定的 HLTV 编号保存原文与编辑信息。时间线游戏仍从独立题库发题。
+管理员在「后台 → 时间线排序 → 候选事实审核 → 来源新闻」（`/admin/timeline-sort/news`）维护 HLTV 报道。进入页面即可检索，页首可导出当前库，「导入新闻」用于预检和发布，「新闻库版本」用于导出和回退历史版本。新闻库按稳定的 HLTV 编号保存原文与编辑信息。时间线游戏仍从独立题库发题。
+
+「候选事实审核」（`/admin/timeline-sort/facts`）默认按来源列出候选事实。展开一条报道可对照英文标题、证据、日期口径、原评级与复评理由，并可通过、退回待核或重置。审核状态可筛选，写在独立的 `server/data/timeline-fact-reviews.sqlite3`，可用 `TIMELINE_FACT_REVIEW_PATH` 指定路径。相同事实与证据可沿用决定；证据或评级变化后显示未审核。向正式题库发布由「管理时间线题库」完成。
+
+「候选题试玩」使用正式的五张、七张、四档难度及计分规则。审核和试玩读取同一份快照，成绩仅在本页展示。
+
+新加坡 Major 前全量版的快照由 `scripts/build-timeline-fact-snapshot.py` 从最终的 `release/news.jsonl`、`release/cards.json`、版本摘要和撤下清单重建，输出 `release/facts.sqlite3`。正式发布成功后再以 `--activate <发布回执.json>` 运行该脚本。它核对新闻、题库的文件哈希和业务库中两个当前版本，并原子切换 `output/hltv-news/pre-singapore-2026/active/facts.sqlite3`。每张发布题卡对应一条可审核事实，已撤下的新闻保留在该版本的 `withdrawals.jsonl` 中。
+
+首次启用前，后台沿用 `output/hltv-news/pre-singapore-2026/facts.sqlite3`。这份旧版编审基线及独立管理员决定库继续保留。`TIMELINE_FACT_CATALOG_PATH` 可覆盖默认读取位置。
 
 已发布新闻修订后，可从当前版本重新制作双语题卡。生成脚本、编辑稿、八种组合的配额及后台发布流程见[游戏题库维护说明](../timeline-sort/README.md#从新闻库制作下一版题卡)。
 
@@ -62,6 +70,15 @@ pnpm --filter server exec tsx src/timeline-news/importCli.ts publish <version>
 pnpm --filter server exec tsx src/timeline-news/importCli.ts publish-with-cards <version> F:/path/to/cards.json <题库当前修订号>
 pnpm --filter server exec tsx src/timeline-news/importCli.ts cancel <version>
 ~~~
+
+需要将完整新闻快照和正式题库一起切换时，可使用双库预检和发布命令。
+
+~~~powershell
+pnpm --filter server exec tsx src/timeline-news/importCli.ts preview-edition <完整新闻.jsonl> <题库.json> <当前新闻UUID> <当前新闻修订号> <当前题库修订号>
+pnpm --filter server exec tsx src/timeline-news/importCli.ts publish-edition <完整新闻.jsonl> <题库.json> <当前新闻UUID> <当前新闻修订号> <当前题库修订号> <预检receipt>
+~~~
+
+预检只读，返回两份输入的 SHA-256、新闻增改删数量、题卡与主来源数量、一篇多题的来源数，以及五张和七张各档能否组局。每张卡及每个关联报道都须能在替换后的新闻库找到对应编号。题库使用 `{"format":1,"cards":[…]}`。发布时重新核对输入与基准修订，分块暂存新闻，再在同一事务中切换新闻和题库版本。旧对局和已有每日题单仍按各自保存的题面展示。
 
 后台接口走站点管理员会话与 PoW。路径前缀为 `/api/admin/timeline-news`。
 

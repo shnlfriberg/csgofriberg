@@ -1,8 +1,9 @@
 import { MediaImport } from './MediaImport';
-import { NewsLibraryAdmin } from './NewsLibraryAdmin';
+import { Panel, Segmented } from '../components/admin/ui';
+import './news-library.css';
 import { PoolCounts } from './PoolCounts';
 import { HANDS, modeLabel, type Hand, type Importance, type Mode, type PoolSummary } from './types';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, errMsg } from '../api/client';
 interface Counts extends PoolSummary {
@@ -20,6 +21,7 @@ interface Catalog {
   releases: { version: string; summary: Counts; created_at: number | string }[];
 }
 interface Preview extends Counts {
+  revision: number;
   version: string;
   added: number;
   changed: number;
@@ -51,19 +53,40 @@ export default function TimelineAdmin() {
   const [catalog, setCatalog] = useState<Catalog | null>(null),
     [file, setFile] = useState<File | null>(null),
     [preview, setPreview] = useState<Preview | null>(null);
+  const [tool, setTool] = useState<'import' | 'history' | 'settings'>('import');
+  const [notice, setNotice] = useState('');
   const [importMode, setImportMode] = useState<'merge' | 'replace'>('merge');
-  const [busy, setBusy] = useState(false),
+  const [working, setWorking] = useState(false),
     [error, setError] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
+  const busy = working || refreshing;
+  const catalogRequest = useRef(0);
   async function refresh() {
-    setCatalog((await api.get('/admin/timeline-sort')).data);
+    const request = ++catalogRequest.current;
     setPreview(null);
+    setRefreshing(true);
+    try {
+      const response = await api.get('/admin/timeline-sort');
+      if (catalogRequest.current === request) setCatalog(response.data);
+    } catch (e) {
+      if (catalogRequest.current === request) {
+        setCatalog(null);
+        throw e;
+      }
+    } finally {
+      if (catalogRequest.current === request) setRefreshing(false);
+    }
   }
   useEffect(() => {
-    void refresh().catch((e) => setError(errMsg(e)));
+    const reload = () => { void refresh().catch((e) => setError(errMsg(e))); };
+    reload();
+    window.addEventListener('timeline-catalog-changed', reload);
+    return () => window.removeEventListener('timeline-catalog-changed', reload);
   }, []);
   async function run(action: () => Promise<void>) {
-    setBusy(true);
+    setWorking(true);
     setError('');
+    setNotice('');
     try {
       await action();
     } catch (e) {
@@ -98,11 +121,13 @@ export default function TimelineAdmin() {
         (e instanceof SyntaxError ? t('timeline.invalid') : errMsg(e)) + (context ? ' · ' + context : ''),
       );
     } finally {
-      setBusy(false);
+      setWorking(false);
     }
   }
   async function upload(publish: boolean) {
-    if (!file || !catalog) return;
+    if (!file || !catalog || (publish && preview?.revision !== catalog.current.revision)) return;
+    const request = catalogRequest.current;
+    const revision = catalog.current.revision;
     const raw = (await file.text()).trim();
     let manifest;
     try {
@@ -123,10 +148,13 @@ export default function TimelineAdmin() {
       manifest,
       importMode,
       publish,
-      revision: catalog.current.revision,
+      revision,
     });
-    setPreview(publish ? null : r.data);
-    if (publish) await refresh();
+    if (!publish && request === catalogRequest.current) setPreview({ ...r.data, revision });
+    if (publish) {
+      window.dispatchEvent(new Event('timeline-catalog-changed'));
+      setNotice(t('timeline.catalogPublished'));
+    }
   }
   async function download(version: string) {
     const r = await api.get('/admin/timeline-sort/export/' + version, { responseType: 'blob' });
@@ -137,118 +165,92 @@ export default function TimelineAdmin() {
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
+  const active = catalog?.releases.find(release => release.version === catalog.current.version);
+  const history = catalog?.releases.filter(release => release.version !== catalog.current.version) ?? [];
   return (
-    <section className="admin-panel">
-      <h2>{t('timeline.bank')}</h2>
-      <NewsLibraryAdmin />
-      <MediaImport />
-      {error && (
-        <p role="alert">
-          {error} <button onClick={() => void run(refresh)}>{t('timeline.retry')}</button>
-        </p>
+    <div className="admin-stack timeline-admin">
+      {error && <div className="admin-callout is-danger" role="alert">
+        {error} <button className="btn btn-sm" disabled={busy} onClick={() => void run(refresh)}>{t('timeline.retry')}</button>
+      </div>}
+      {notice && <p className="admin-callout" role="status">{notice}</p>}
+      {!catalog && !error && <p className="admin-loading" role="status">{t('common.loading')}</p>}
+      {catalog && active && (
+        <Panel title={t('timeline.current')}
+          description={<>{t('timeline.revisionLabel', { revision: catalog.current.revision })} · {new Date(Number(active.created_at)).toLocaleDateString()} · <code title={active.version}>{active.version.slice(0, 12)}</code></>}
+          actions={<button className="btn" disabled={busy} onClick={() => void run(() => download(active.version))}>{t('timeline.export')}</button>}>
+          <div className="timeline-catalog-counts"><CatalogCounts counts={catalog.activeSummary ?? active.summary} /></div>
+        </Panel>
       )}
-      {catalog && (
-        <div>
-          {(['entry', 'newGames'] as const).map((flag) => {
-            const settings = {
-              entry: !!catalog.current.entry_enabled,
-              newGames: !!catalog.current.games_enabled,
-            };
-            return (
-              <label key={flag}>
-                <input
-                  type="checkbox"
-                  disabled={busy}
-                  checked={settings[flag]}
-                  onChange={() =>
-                    void run(async () => {
-                      await api.post('/admin/timeline-sort/settings', {
-                        ...settings,
-                        [flag]: !settings[flag],
-                        revision: catalog.current.revision,
-                      });
-                      await refresh();
-                    })
-                  }
-                />
-                {t('timeline.' + flag)}
-              </label>
-            );
-          })}
-        </div>
+      <div className="timeline-tools">
+        <Segmented label={t('timeline.catalogTools')} value={tool} onChange={setTool}
+          options={[
+            { value: 'import', label: t('timeline.importCards') }, { value: 'history', label: t('timeline.versionHistory') },
+            { value: 'settings', label: t('timeline.mediaSettings') },
+          ]} />
+      </div>
+      <div hidden={tool !== 'import'}>
+        <Panel title={t('timeline.importCards')}>
+          <div className="timeline-import-fields">
+            <label className="admin-field">{t('timeline.choose')}
+              <input className="input" type="file" disabled={busy} accept=".json,.jsonl" onChange={e => {
+                setFile(e.target.files?.[0] ?? null); setPreview(null); setNotice('');
+              }} />
+            </label>
+            <label className="admin-field">{t('timeline.importMode')}
+              <select className="input" value={importMode} disabled={busy} onChange={e => {
+                setImportMode(e.target.value as 'merge' | 'replace'); setPreview(null); setNotice('');
+              }}>
+                <option value="merge">{t('timeline.merge')}</option>
+                <option value="replace">{t('timeline.replaceCatalog')}</option>
+              </select>
+            </label>
+            <button className="btn" disabled={busy || !file || !catalog} onClick={() => void run(() => upload(false))}>{t('timeline.preview')}</button>
+          </div>
+          {preview && <div className="admin-callout timeline-preview">
+            <strong role="status">{t('timeline.diff', { ...preview })}</strong>
+            <CatalogCounts counts={preview} />
+            <button className="btn primary" disabled={busy} onClick={() => void run(() => upload(true))}>{t('timeline.publish')}</button>
+          </div>}
+        </Panel>
+      </div>
+      {tool === 'history' && catalog && (
+        <Panel title={t('timeline.versionHistory')}>
+          {history.length === 0 && <p className="muted">{t('timeline.noHistory')}</p>}
+          {history.map(release => (
+            <article className="timeline-version" key={release.version}>
+              <details>
+                <summary>{new Date(Number(release.created_at)).toLocaleDateString()} · {t('timeline.counts', { total: release.summary.total })}</summary>
+                <code>{release.version}</code><CatalogCounts counts={release.summary} />
+              </details>
+              <div className="admin-panel-actions">
+                <button className="btn btn-sm" disabled={busy} onClick={() => void run(() => download(release.version))}>{t('timeline.export')}</button>
+                <button className="btn btn-sm" disabled={busy} onClick={() => void run(async () => {
+                  await api.post('/admin/timeline-sort/activate', { version: release.version, revision: catalog.current.revision });
+                  window.dispatchEvent(new Event('timeline-catalog-changed')); setNotice(t('timeline.versionActivated'));
+                })}>{t('timeline.activate')}</button>
+              </div>
+            </article>
+          ))}
+        </Panel>
       )}
-      <label>
-        {t('timeline.importMode')}{' '}
-        <select
-          disabled={busy}
-          value={importMode}
-          onChange={(e) => {
-            setImportMode(e.target.value as 'merge' | 'replace');
-            setPreview(null);
-          }}
-        >
-          <option value="merge">{t('timeline.merge')}</option>
-          <option value="replace">{t('timeline.replaceCatalog')}</option>
-        </select>
-      </label>
-      <label>
-        {t('timeline.choose')}{' '}
-        <input
-          type="file"
-          disabled={busy}
-          accept=".json,.jsonl"
-          onChange={(e) => {
-            setFile(e.target.files?.[0] ?? null);
-            setPreview(null);
-          }}
-        />
-      </label>
-      <button
-        className="btn"
-        disabled={busy || !file || !catalog}
-        onClick={() => void run(() => upload(false))}
-      >
-        {t('timeline.preview')}
-      </button>
-      {preview && (
-        <div>
-          <p>{t('timeline.diff', { ...preview })}</p>
-          <CatalogCounts counts={preview} />
-          <button className="btn primary" disabled={busy} onClick={() => void run(() => upload(true))}>
-            {t('timeline.publish')}
-          </button>
-        </div>
-      )}
-      {catalog?.releases.map((r) => (
-        <article key={r.version}>
-          <p>
-            {r.version === catalog.current.version ? t('timeline.current') : t('timeline.release')}{' '}
-            <code>{r.version.slice(0, 12)}</code> · {new Date(Number(r.created_at)).toLocaleDateString()}
-          </p>
-          <CatalogCounts counts={r.version === catalog.current.version ? (catalog.activeSummary ?? r.summary) : r.summary} />
-          <button className="btn" disabled={busy} onClick={() => void run(() => download(r.version))}>
-            {t('timeline.export')}
-          </button>
-          {r.version !== catalog.current.version && (
-            <button
-              className="btn"
-              disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  await api.post('/admin/timeline-sort/activate', {
-                    version: r.version,
-                    revision: catalog.current.revision,
-                  });
-                  setPreview(null);
-                  await refresh();
-                })
-              }
-            >
-              {t('timeline.activate')}
-            </button>
-          )}
-        </article>
-      ))}
-    </section>
+      <div hidden={tool !== 'settings'} className="admin-stack">
+        <Panel title={t('timeline.gameSettings')}>
+          {catalog && <div className="admin-switch-list">
+            {(['entry', 'newGames'] as const).map(flag => {
+              const settings = { entry: !!catalog.current.entry_enabled, newGames: !!catalog.current.games_enabled };
+              return <label key={flag} className="admin-switch-row">
+                <strong>{t('timeline.' + flag)}</strong>
+                <span className="admin-switch"><input type="checkbox" checked={settings[flag]} disabled={busy}
+                  onChange={() => void run(async () => {
+                    await api.post('/admin/timeline-sort/settings', { ...settings, [flag]: !settings[flag], revision: catalog.current.revision });
+                    window.dispatchEvent(new Event('timeline-catalog-changed'));
+                  })} /></span>
+              </label>;
+            })}
+          </div>}
+        </Panel>
+        <MediaImport />
+      </div>
+    </div>
   );
 }

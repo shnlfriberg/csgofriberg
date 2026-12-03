@@ -117,16 +117,36 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    id: 'timeline-sort',
+    label: 'timeline.title',
+    collapsible: true,
+    items: [
+      item('timeline-sort', 'timeline-sort', 'Timeline', CalendarDays, { tab: 'events' }),
+      item('timeline-sort/facts', 'timeline-sort', 'TimelineFacts', ListChecks, { tab: 'facts' }),
+    ],
+  },
+  {
     id: 'system',
     label: 'adminUi.groupSystem',
     items: [
       item('announcements', 'announcements', 'Announcements', Megaphone),
       item('api-tokens', 'api-tokens', 'ApiTokens', KeyRound),
-      item('timeline-sort', 'timeline-sort', 'Timeline', CalendarDays, { label: 'timeline.bank', description: 'timeline.choose' }),
       item('resources', 'resources', 'Resources', RadioTower),
     ],
   },
 ];
+
+export const timelineTools = {
+  catalog: [
+    { value: 'events', label: 'adminUi.timelineEvents' },
+    { value: 'catalog', label: 'adminUi.timelineVersions' },
+  ],
+  review: [
+    { value: 'facts', label: 'adminUi.timelineFacts' },
+    { value: 'news', label: 'adminUi.timelineNews' },
+    { value: 'test', label: 'adminUi.navTimelineTest' },
+  ],
+};
 
 export const NAV_ITEMS = NAV_GROUPS.flatMap((group) => group.items);
 
@@ -153,7 +173,13 @@ export function resolveAdminRoute(rest: string): AdminRoute | null {
     const found = NAV_ITEMS.find((candidate) => candidate.id === id);
     return found ? { section: head, tab, item: found, group: NAV_GROUPS.find((group) => group.items.includes(found)) } : null;
   }
-  if (tab) return null;
-  const found = NAV_ITEMS.find((candidate) => candidate.id === head);
-  return found ? { section: found.section, item: found, group: NAV_GROUPS.find((group) => group.items.includes(found)) } : null;
+  if (head === 'timeline-sort') {
+    const tool = tab ?? 'events';
+    const group = NAV_GROUPS.find(entry => entry.id === head)!;
+    const parent = timelineTools.catalog.some(option => option.value === tool)
+      ? group.items[0] : timelineTools.review.some(option => option.value === tool) ? group.items[1] : null;
+    return parent ? { section: head, tab: tool, item: parent, group } : null;
+  }
+  const found = NAV_ITEMS.find((candidate) => candidate.id === parts.join('/'));
+  return found ? { section: found.section, tab: found.tab, item: found, group: NAV_GROUPS.find((group) => group.items.includes(found)) } : null;
 }

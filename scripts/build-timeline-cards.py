@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 import sqlite3
 from urllib.parse import urlsplit
+from timeline_full_quality import LABELLED_NUMBER
 
 TIERS = ("historical", "important", "general", "routine", "reference")
 YEAR = re.compile(r"(?<!\d)(?:19|20)\d{2}(?!\d)")
@@ -508,7 +509,7 @@ def assert_card(card):
         raise ValueError(f"Missing classification for {card['id']}")
     for field in ("text_cn", "text_en"):
         text = card[field]
-        if not 0 < len(text) <= 600 or YEAR.search(text) or CALENDAR_DATE.search(text) or MOJIBAKE.search(text):
+        if not 0 < len(text) <= 600 or YEAR.search(LABELLED_NUMBER.sub(" ",text)) or CALENDAR_DATE.search(text) or MOJIBAKE.search(text):
             raise ValueError(f"Invalid prompt for {card['id']} ({field}): {text}")
 
 
@@ -533,7 +534,7 @@ def legacy_fact(old, row):
             en = "cajunb joins Berlin G33KZ as Nico departs"
         else:
             return None
-    if YEAR.search(zh) or YEAR.search(en) or CALENDAR_DATE.search(zh) or CALENDAR_DATE.search(en):
+    if any(YEAR.search(LABELLED_NUMBER.sub(" ",v)) or CALENDAR_DATE.search(v) for v in (zh,en)):
         return None
     return Fact(old["category"], zh, en, tuple(old["entities"]), tuple(old.get("subject_names", ())))
 

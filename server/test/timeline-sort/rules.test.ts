@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { inspectManifest } from '../../src/timeline-sort/catalog';
 import starter from '../../src/timeline-sort/starter.json';
 import {
-  canDraw, difficulties, draw, grade, handSize, handSizes, manifest, rules, rulesByHand, submission,
+  canDraw, cardSchema, difficulties, draw, grade, handSize, handSizes, manifest, rules, rulesByHand, submission,
   type Deck, type HandSize, type Mode, type SourceCard,
 } from '../../src/timeline-sort/rules';
 
@@ -80,6 +80,14 @@ function hasValidDeck(cards: SourceCard[], mode: Mode, hand: HandSize) {
 }
 
 describe('timeline rule 2', () => {
+  it('accepts a labelled tournament edition but rejects an additional bare answer year', () => {
+    const zh = 'G2 晋级 IEM 卡托维兹（2017 届）半决赛';
+    const en = 'G2 reach the semifinals of IEM Katowice (2017 edition)';
+    expect(cardSchema.shape.text_cn.safeParse(zh).success).toBe(true);
+    expect(cardSchema.shape.text_en.safeParse(en).success).toBe(true);
+    expect(cardSchema.shape.text_cn.safeParse(zh + '，时间为 2017 年').success).toBe(false);
+    expect(cardSchema.shape.text_en.safeParse('2017: ' + en).success).toBe(false);
+  });
   it.each(handSizes)('draws %i correctly spaced and graded cards in every difficulty', (hand) => {
     const { cards } = manifest.parse(starter);
     const byId = new Map(cards.map((card) => [card.id, card]));

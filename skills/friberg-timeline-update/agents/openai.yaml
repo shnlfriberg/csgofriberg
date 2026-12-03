@@ -1,0 +1,4 @@
+interface:
+  display_name: "添加和爬取新的词条并制作最新版本数据库"
+  short_description: "从本地归档和新增 HLTV 新闻提炼双语事实，更新弗一把时间线题库并验证版本。"
+  default_prompt: "使用 $friberg-timeline-update 整理最新新闻，制作时间线题库新版，并在本机测试游戏中验证。"

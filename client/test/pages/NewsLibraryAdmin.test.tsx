@@ -37,14 +37,12 @@ it('opens the admin library, filters reports, previews a UTF-8 file and publishe
   });
 
   render(<NewsLibraryAdmin />);
-  expect(api.get).not.toHaveBeenCalled();
-  const details = screen.getByText('新闻事件库').closest('details')!;
-  details.open = true;
-  fireEvent(details, new Event('toggle'));
   const article = await screen.findByRole('link', { name: '#46 中文标题' });
   expect(article).toHaveAttribute('href', row.url);
+  fireEvent.click(screen.getByText('报道详情'));
   expect(screen.getByText(row.original_title)).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('搜索'), { target: { value: 'event-key' } });
+  fireEvent.click(screen.getByRole('button', { name: '更多筛选' }));
   expect(screen.getByRole('option', { name: '采访等废旧资料' })).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('重要度'), { target: { value: 'historical' } });
   fireEvent.click(screen.getByRole('button', { name: '筛选' }));
@@ -52,6 +50,7 @@ it('opens the admin library, filters reports, previews a UTF-8 file and publishe
     params: { version: 'active-version', q: 'event-key', importance: 'historical', dateField: 'published', page: 1 },
   }));
 
+  fireEvent.click(screen.getByRole('button', { name: '导入新闻' }));
   const bytes = new TextEncoder().encode(JSON.stringify(row) + '\n');
   const file = new File([], 'import.jsonl', { type: 'application/x-ndjson' });
   Object.defineProperty(file, 'stream', { value: () => new ReadableStream<Uint8Array>({

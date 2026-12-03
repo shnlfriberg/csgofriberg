@@ -24,12 +24,15 @@ export const categories = [
   'retirement',
 ] as const;
 const text = z.string().trim().min(1).max(600);
+// A named tournament edition and the player handle 1962 can contain four digits.
+const labelledNumber = /(?:选手\s*|\bplayer\s+)1962\b|(?<=[\p{L}\p{N}])\s*(?:（(?:19|20)\d{2} 届）|\((?:19|20)\d{2} edition\))/giu;
+const prompt = text.refine(v => !/(?:^|\D)(?:19|20)\d{2}(?!\d)/.test(v.replace(labelledNumber, ' ')));
 const isoDate = z.iso.date();
 export const cardSchema = z
   .object({
     id: z.string().min(1).max(200),
-    text_cn: text.refine((v) => !/(?:^|\D)(?:19|20)\d{2}(?!\d)/.test(v)),
-    text_en: text.refine((v) => !/(?:^|\D)(?:19|20)\d{2}(?!\d)/.test(v)),
+    text_cn: prompt,
+    text_en: prompt,
     date: isoDate,
     category: z.enum(categories),
     band: legacyDifficulty,
@@ -50,7 +53,9 @@ export const cardSchema = z
   })
   .passthrough();
 export type SourceCard = z.infer<typeof cardSchema>;
-export const manifest = z.object({ format: z.literal(1), cards: z.array(cardSchema).min(7).max(5000) });
+export const catalogMaxCards = 100_000;
+export const catalogImportBytes = 64 * 1024 * 1024;
+export const manifest = z.object({ format: z.literal(1), cards: z.array(cardSchema).min(7).max(catalogMaxCards) });
 export const submission = z
   .object({ order: z.array(z.string().uuid()).min(5).max(7), requestId: z.string().uuid() })
   .strict();
@@ -197,7 +202,12 @@ function randomDeck(pool: Candidate[], rule: Rule, random: RandomIndex) {
   for (let attempt = 0; attempt < 4; attempt++) {
     const selected: Candidate[] = [];
     const counts = emptyCounts();
-    for (const candidate of shuffle(pool.slice(), random)) {
+    const remaining = pool.slice();
+    while (remaining.length) {
+      const index = random(remaining.length);
+      const candidate = remaining[index];
+      remaining[index] = remaining[remaining.length - 1];
+      remaining.pop();
       if (!canPick(candidate.tier, counts, rule.size - selected.length, rule.importance)) continue;
       if (selected.some((prior) =>
         prior.event === candidate.event ||
@@ -303,7 +313,7 @@ export function draw(
 ): CurrentDeck {
   const rule = rulesByHand[hand][mode];
   const pool = candidates(cards, mode, rule.gap);
-  const preferred = pool.filter((c) => !recent.has(c.card.id));
+  const preferred = recent.size ? pool.filter((c) => !recent.has(c.card.id)) : pool;
   for (const choice of preferred.length < pool.length ? [preferred, pool] : [pool]) {
     if (choice.length < rule.size) continue;
     const picked = randomDeck(choice, rule, random) ?? findDeck(choice, rule);

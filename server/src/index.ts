@@ -1,5 +1,6 @@
 import { setupTimelineSocket } from './timeline-sort/socket';
 import { timelineAdmin, timelineRoutes } from './timeline-sort/routes';
+import { catalogImportBytes } from './timeline-sort/rules';
 import { timelineNewsAdmin } from './timeline-news/routes';
 import cardRoutes, { adminCardRoutes } from './card-link/routes';
 import { setupCardSocket } from './card-link/socket';
@@ -201,7 +202,9 @@ async function main() {
   app.use('/api/admin/location', adminLocationRoutes);
   // Screenshot bodies must be handled before the generic 64 KiB JSON/body gate.
   app.use('/api/location/submissions', locationSubmissionRoutes);
-  const adminDataPaths = ['/api/admin/players/import', '/api/admin/card-link/careers', '/api/admin/timeline-sort/import','/api/admin/timeline-sort/media'];
+  app.post('/api/admin/timeline-sort/import', requireAuth, requireAdmin,
+    rejectOversizedBody(catalogImportBytes), parseJsonOnce(`${catalogImportBytes}b`));
+  const adminDataPaths = ['/api/admin/players/import', '/api/admin/card-link/careers','/api/admin/timeline-sort/media'];
   app.use(adminDataPaths, requireAuth, requireAdmin);
   app.use(
     adminDataPaths,
