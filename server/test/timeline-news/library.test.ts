@@ -114,6 +114,13 @@ describe('versioned timeline news', () => {
 
   it('protects the library and validates bounded, retryable, owner-bound staging', async () => {
     expect((await req('', 'GET', undefined, '')).status).toBe(401);
+    expect((await req('/facts', 'GET', undefined, '')).status).toBe(401);
+    expect((await req('/facts', 'GET', undefined, user)).status).toBe(403);
+    expect((await req('/facts?page=-1')).status).toBe(400);
+    expect((await req('/facts?manual=INVALID')).status).toBe(400);
+    expect((await req('/facts/review', 'PUT', {}, '')).status).toBe(401);
+    expect((await req('/facts/review', 'PUT', {}, user)).status).toBe(403);
+    expect((await req('/facts/review', 'PUT', {})).status).toBe(400);
     expect((await req('/imports', 'POST', { revision: 0 }, user)).status).toBe(403);
     expect(await json('')).toEqual({ version: EMPTY_NEWS_VERSION, revision: 0, total: 0, important: 0,
       tiers: { historical: 0, important: 0, general: 0, routine: 0, reference: 0 } });

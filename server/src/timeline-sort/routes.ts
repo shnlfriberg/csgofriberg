@@ -9,6 +9,7 @@ import { db } from '../db/knex';
 import { storeThumbnail, checkReferences } from './media';
 import { availability } from './features';
 import { career } from './career';
+import { adminEvents } from './adminEvents';
 import { activeCatalogSummary, catalogInfo, changeCatalog, inspectManifest, mergeManifest } from './catalog';
 import { difficulty, handSize, ruleVersion, submission } from './rules';
 import { gameView, owned, start, submitIn, today } from './games';
@@ -151,6 +152,7 @@ timelineStats.get(
 
 export const timelineAdmin = Router();
 timelineAdmin.use(requireAuth, requireAdmin);
+timelineAdmin.use('/events', adminEvents);
 timelineAdmin.post(
   '/media',
   validateBody(z.object({ content: z.base64().min(4).max(2800000) })),
@@ -210,14 +212,15 @@ timelineAdmin.post(
     const entry = inspectManifest(
       req.body.importMode === 'merge' ? mergeManifest(previousCards, req.body.manifest) : req.body.manifest,
     );
-    await checkReferences(JSON.parse(entry.payload).cards);
+    const importedCards = JSON.parse(entry.payload).cards;
+    await checkReferences(importedCards);
     const version = entry.version;
     const old = new Map<string, string>(
       previousCards.map((c: { id: string }) => [c.id, JSON.stringify(c)]),
     );
     let added = 0,
       changed = 0;
-    for (const c of JSON.parse(entry.payload).cards) {
+    for (const c of importedCards) {
       if (!old.has(c.id)) added++;
       else if (old.get(c.id) !== JSON.stringify(c)) changed++;
       old.delete(c.id);

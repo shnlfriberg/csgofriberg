@@ -1,3 +1,4 @@
+import { Panel } from '../components/admin/ui';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, errMsg } from '../api/client';
@@ -27,10 +28,10 @@ export function MediaImport() {
     }
   }
   return (
-    <details>
-      <summary>{t('timeline.media')}</summary>
-      <p>{t('timeline.mediaHelp')}</p>
+    <Panel title={t('timeline.media')} description={t('timeline.mediaHelp')}>
       <input
+        className="input"
+        aria-label={t('timeline.media')}
         type="file"
         accept="image/jpeg,image/png,image/webp"
         disabled={busy}
@@ -43,6 +44,6 @@ export function MediaImport() {
         </p>
       )}
       {error && <p role="alert">{error}</p>}
-    </details>
+    </Panel>
   );
 }

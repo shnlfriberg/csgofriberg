@@ -6,7 +6,7 @@ import { HttpError } from '../middleware/common';
 import { lockRow, transaction } from '../card-link/transaction';
 import { z } from 'zod';
 import {
-  canDraw, cardDateKind, cardSchema, difficulties, draw, handSizes, legacyPlayable, manifest, playable,
+  canDraw, cardDateKind, cardSchema, catalogMaxCards, difficulties, draw, handSizes, legacyPlayable, manifest, playable,
   rules, rulesByHand, ruleVersion, type HandSize, type SourceCard, type Mode,
 } from './rules';
 
@@ -88,7 +88,7 @@ export function inspectManifest(input: unknown, { requirePlayable = true } = {})
   return { payload, version, summary };
 }
 // Incremental imports contain complete cards. Omitted IDs retain their current content.
-const updates = z.object({ format: z.literal(1), cards: z.array(cardSchema).min(1).max(5000) });
+const updates = z.object({ format: z.literal(1), cards: z.array(cardSchema).min(1).max(catalogMaxCards) });
 export function mergeManifest(current: SourceCard[], input: unknown) {
   const parsed = updates.safeParse(input);
   if (!parsed.success)
@@ -174,7 +174,7 @@ export async function changeCatalogIn(
 }
 let cached: { version: string; cards: SourceCard[]; summary?: CatalogSummary } | undefined;
 
-async function loadRelease(k: Knex, version: string) {
+export async function loadRelease(k: Knex, version: string) {
   if (cached?.version === version) return cached;
   const row = await k('timeline_releases').where({ version }).first('payload');
   if (!row) throw new HttpError(404, 'NOT_FOUND');

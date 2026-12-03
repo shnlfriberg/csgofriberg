@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { Link, Navigate, useLocation, useParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ChevronDown, Home, Menu, PanelLeftClose, PanelLeftOpen, Wrench, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import ThemeToggle from '../components/ThemeToggle';
@@ -21,13 +21,23 @@ import {
   NAV_GROUPS,
   adminPath,
   resolveAdminRoute,
+  timelineTools,
   type CardTab,
   type LocationTab,
   type NavGroup,
 } from '../components/admin/nav';
+import { Segmented } from '../components/admin/ui';
 import '../styles/admin-console.css';
 
 const TimelineAdmin = lazy(() => import('../timeline-sort/Admin'));
+const TimelineNewsAdmin = lazy(() => import('../timeline-sort/NewsLibraryAdmin').then(module => ({ default: module.NewsLibraryAdmin })));
+const timelinePages = {
+  catalog: TimelineAdmin,
+  events: lazy(() => import('../timeline-sort/EventManager')),
+  news: TimelineNewsAdmin,
+  facts: lazy(() => import('../timeline-sort/FactCatalogAdmin').then(module => ({ default: module.FactCatalogAdmin }))),
+  test: lazy(() => import('../timeline-sort/FactPlaytest')),
+};
 const AdminCardLink = lazy(() => import('../components/admin/AdminCardLink'));
 const RAIL_KEY = 'admin:sidebar-rail';
 
@@ -61,6 +71,7 @@ export default function Admin() {
   const { t } = useTranslation();
   const rest = useParams()['*'] ?? '';
   const { pathname } = useLocation();
+  const navigate = useNavigate();
   const route = resolveAdminRoute(rest);
   const presence = usePresence();
   const { counts, loading: countsLoading, refresh } = useAdminCounts();
@@ -68,6 +79,7 @@ export default function Admin() {
   const [cardTab, setCardTab] = useAdminTab<CardTab>('card-link', CARD_TABS, 'careers');
   const [locationVisited, setLocationVisited] = useState(false);
   const [cardVisited, setCardVisited] = useState(false);
+  const [timelineVisited, setTimelineVisited] = useState<ReadonlySet<string>>(() => new Set());
   const [navOpen, setNavOpen] = useState(false);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   // Desktop only: fold the sidebar to an icon rail. Phones use the drawer instead.
@@ -83,6 +95,10 @@ export default function Admin() {
 
   // Keep the heavy workspaces mounted after the first visit so unsaved capture queues survive navigation.
   useEffect(() => {
+    if (section === 'timeline-sort') {
+      const key = tab ?? 'events';
+      setTimelineVisited(previous => previous.has(key) ? previous : new Set([...previous, key]));
+    }
     if (section === 'location' && tab) {
       setLocationVisited(true);
       setLocationTab(tab as LocationTab);
@@ -223,7 +239,20 @@ export default function Admin() {
           {section === 'player-changes' && <AdminPlayerChanges />}
           {section === 'announcements' && <AdminAnnouncements />}
           {section === 'api-tokens' && <AdminApiTokens />}
-          {section === 'timeline-sort' && <Suspense fallback={null}><TimelineAdmin/></Suspense>}
+          {section === 'timeline-sort' && tab && <div className="timeline-workspace-tools">
+            <Segmented label={pageTitle} value={tab}
+              options={timelineTools[item?.tab === 'facts' ? 'review' : 'catalog'].map(option => ({
+                value: option.value, label: t(option.label),
+              }))}
+              onChange={next => navigate(adminPath(next === 'events' ? 'timeline-sort' : `timeline-sort/${next}`))} />
+          </div>}
+          {Object.entries(timelinePages).map(([key, Workspace]) => {
+            const visible = section === 'timeline-sort' && tab === key;
+            if (!visible && !timelineVisited.has(key)) return null;
+            return <div key={key} className="admin-keepalive" hidden={!visible}>
+              <Suspense fallback={<p role="status">{t('common.loading')}</p>}><Workspace /></Suspense>
+            </div>;
+          })}
           {section === 'resources' && <AdminResourceVersion />}
           {(locationVisited || section === 'location') && (
             <div className="admin-keepalive" hidden={section !== 'location'}>

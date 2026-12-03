@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { isAxiosError } from 'axios';
 import { api, errMsg } from '../api/client';
 import { ensurePow } from '../api/pow';
+import { Panel, Segmented, SimplePager } from '../components/admin/ui';
 import './news-library.css';
 
 const PATH = '/admin/timeline-news';
@@ -128,8 +129,10 @@ async function download(version: string) {
   link.click();
 }
 
-function NewsWorkspace() {
+export function NewsLibraryAdmin() {
   const { t } = useTranslation();
+  const [tool, setTool] = useState<'browse' | 'import' | 'history'>('browse');
+  const [expandedFilters, setExpandedFilters] = useState(false);
   const [current, setCurrent] = useState<State | null>(null);
   const [entries, setEntries] = useState<List>({ items: [], hasMore: false });
   const [history, setHistory] = useState<History>({ versions: [], hasMore: false });
@@ -228,6 +231,7 @@ function NewsWorkspace() {
   async function activate(version: string) {
     if (!current || !window.confirm('启用这个历史版本？当前版本仍会保留，可随时启用。')) return;
     await api.post(PATH + '/activate', { version, revision: current.revision });
+    clearPreview();
     setNotice('已启用历史版本。');
     await refresh();
   }
@@ -245,139 +249,136 @@ function NewsWorkspace() {
   }
 
   return (
-    <div className="admin-panel-body admin-form-stack" aria-busy={busy}>
-      {error && <p role="alert">{error}</p>}
-      {notice && <p role="status">{notice}</p>}
-      <div className="admin-toolbar-filters">
-        {current && <p>共 {number(current.total)} 篇 · {distribution(current.tiers)}</p>}
-        <button className="btn" type="button" disabled={busy} onClick={() => void run(() => refresh())}>刷新</button>
-        <button className="btn" type="button" disabled={busy || !current}
-          onClick={() => void run(() => browse({ scope: 'playable', bodyReview: 'pending' }, 1))}>可玩题卡待核正文</button>
-        <button className="btn" type="button" disabled={busy || !current}
-          onClick={() => current && void run(() => download(current.version))}>导出全库 JSONL</button>
-      </div>
-      <div className="admin-toolbar-filters">
-        <label className="admin-field">导入方式
-          <select value={mode} disabled={busy} onChange={(event) => {
-            clearPreview();
-            setMode(event.currentTarget.value);
-          }}>
-            <option value="merge">增量更新</option>
-            <option value="replace">完整替换</option>
-          </select>
-        </label>
-        <label className="admin-field">选择待导入的 UTF-8 JSONL
-          <input type="file" accept=".jsonl,.ndjson" disabled={busy}
-            onChange={(event) => {
-              setFile(event.currentTarget.files?.[0] ?? null);
-              clearPreview();
-            }} />
-        </label>
-        <button className="btn" type="button" disabled={busy || !current || !file}
-          onClick={() => void run(importPreview)}>导入预检</button>
-        {busy && progress > 0 && <span role="status">已上传 {number(progress)} 篇</span>}
-      </div>
-      {preview && (
-        <div className="admin-toolbar-filters">
-          <p role="status">新增 {number(preview.added)} 篇 · 更新 {number(preview.changed)} 篇 · 移除 {number(preview.removed)} 篇 ·
-            发布后 {number(preview.total)} 篇 · {distribution(preview.tiers)}</p>
-          <button className="btn primary" type="button" disabled={busy}
-            onClick={() => void run(publish)}>发布此版本</button>
-        </div>
-      )}
-      <form className="admin-toolbar-filters" key={JSON.stringify(filter)} onSubmit={search}>
-        <label className="admin-field">搜索<input className="input" name="q" type="search" defaultValue={filter.q} maxLength={100}
-          placeholder="标题、事件或新闻编号" /></label>
-        <label className="admin-field">检索范围<select className="input" name="scope" defaultValue={filter.scope}>
-          <option value="">全库（含资料）</option><option value="events">仅事件新闻</option><option value="playable">当前可玩题卡</option>
-        </select></label>
-        <label className="admin-field">重要度<select className="input" name="importance" defaultValue={filter.importance}>
-          <option value="">全部</option>
-          {tierNames.map(tier => <option value={tier} key={tier}>{importanceLabels[tier]}</option>)}
-        </select></label>
-        <label className="admin-field">正文核对<select className="input" name="bodyReview" defaultValue={filter.bodyReview}>
-          <option value="">全部</option><option value="pending">待核正文</option>
-          <option value="verified">已核正文</option><option value="not_requested">未列入本轮核对</option>
-        </select></label>
-        <label className="admin-field">日期类型<select className="input" name="dateField" defaultValue={filter.dateField}>
-          <option value="published">报道日期</option><option value="event">事件日期</option>
-        </select></label>
-        <label className="admin-field">开始日期<input className="input" name="from" type="date" defaultValue={filter.from} /></label>
-        <label className="admin-field">结束日期<input className="input" name="to" type="date" defaultValue={filter.to} /></label>
-        <button className="btn" disabled={busy || !current}>筛选</button>
-      </form>
-      {entries.items.length > 0 ? (
-        <div className="admin-table news-library-table" role="region" aria-label="新闻检索结果" tabIndex={0}>
-          <table>
-            <thead><tr><th>新闻</th><th>报道日期</th><th>事件</th><th>事件日期</th><th>重要度</th><th>审核</th></tr></thead>
-            <tbody>
-              {entries.items.map((row) => (
-                <tr key={row.news_id}>
-                  <td><a href={row.url} target="_blank" rel="noreferrer">#{row.news_id} {row.title_zh || row.original_title}</a>
-                    {row.title_zh && <div>{row.original_title}</div>}</td>
-                  <td>{row.published_date}</td>
-                  <td>{row.event_zh || '—'}
-                    {row.cards?.map(card => <div key={card.prompt}><strong>{card.prompt}</strong>
-                      <div>题面日期 · {t('timeline.date_' + card.kind)} · {card.date}</div></div>)}
-                    {row.occurrence_number && <div>{row.occurrence_scope} · 第 {row.occurrence_number} 次</div>}
-                    {row.related_news_ids && <div>关联报道 {row.related_news_ids.map(id => <button key={id} type="button"
-                      className="btn" disabled={busy} onClick={() => void run(() => browse({q: String(id)}, 1))}>#{id}</button>)}</div>}
-                    <div><small>{row.kind} · {row.event_key} · {row.origin}</small></div></td>
-                  <td>{row.event_date ?? '—'}</td>
-                  <td>{importanceLabels[row.importance]}
-                    {row.importance_reason && <div>{row.importance_reason}</div>}</td>
-                  <td>{row.review_status === 'reviewed' ? '已审' : '草稿'}
-                    {row.body_review === 'pending' && <div>待核正文 · {row.body_review_reason}</div>}
-                    {row.body_evidence && <details><summary>正文核对依据</summary>
-                      <small>{row.body_verified_at}</small><div>{row.body_evidence}</div></details>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : current && <p>没有符合条件的新闻。</p>}
-      {current && <div className="admin-toolbar-filters" aria-label="新闻分页">
-        <button className="btn" type="button" disabled={busy || page === 1}
-          onClick={() => void run(() => browse(filter, page - 1))}>上一页</button>
-        <span>第 {page} 页</span>
-        <button className="btn" type="button" disabled={busy || !entries.hasMore}
-          onClick={() => void run(() => browse(filter, page + 1))}>下一页</button>
-      </div>}
-      <details>
-        <summary>新闻库版本</summary>
-        {history.versions.map((version) => (
-          <div className="admin-toolbar-filters" key={version.version}>
-            <p>{version.version === current?.version ? '当前 · ' : ''}
-              {version.publishedAt ? new Date(version.publishedAt).toLocaleString() : '初始空库'} · {number(version.total)} 篇</p>
-            <code title={version.actor}>{version.version.slice(0, 8)}</code>
-            <button className="btn" type="button" disabled={busy}
-              onClick={() => void run(() => download(version.version))}>导出</button>
-            {current && version.version !== current.version && (
-              <button className="btn" type="button" disabled={busy}
-                onClick={() => void run(() => activate(version.version))}>启用此版本</button>
-            )}
-          </div>
-        ))}
-        <div className="admin-toolbar-filters" aria-label="版本分页">
-          <button className="btn" type="button" disabled={busy || historyPage === 1}
-            onClick={() => void run(() => loadHistory(historyPage - 1))}>上一页</button>
-          <span>第 {historyPage} 页</span>
-          <button className="btn" type="button" disabled={busy || !history.hasMore}
-            onClick={() => void run(() => loadHistory(historyPage + 1))}>下一页</button>
-        </div>
-      </details>
-    </div>
-  );
-}
+    <div className="admin-stack timeline-admin" aria-busy={busy}>
+      {error && <p className="admin-callout is-danger" role="alert">{error}</p>}
+      {notice && <p className="admin-callout" role="status">{notice}</p>}
+      <Panel title={t('timeline.current')} description={current && t('timeline.revisionLabel', { revision: current.revision })}
+        actions={<>
+          <button className="btn" disabled={busy} onClick={() => void run(() => refresh())}>刷新</button>
+          <button className="btn" disabled={busy || !current}
+            onClick={() => current && void run(() => download(current.version))}>导出全库 JSONL</button>
+        </>}>
+        {current ? <div className="timeline-catalog-counts"><strong>共 {number(current.total)} 篇</strong><p>{distribution(current.tiers)}</p></div>
+          : <p role="status">{busy ? t('common.loading') : '新闻库暂不可用'}</p>}
+      </Panel>
+      <div className="timeline-tools"><Segmented label="新闻库管理" value={tool} onChange={setTool}
+        options={[{ value: 'browse', label: '检索新闻' }, { value: 'import', label: '导入新闻' }, { value: 'history', label: '新闻库版本' }]} /></div>
 
-export function NewsLibraryAdmin() {
-  const [opened, setOpened] = useState(false);
-  return (
-    <details className="admin-panel news-library" onToggle={(event) => {
-      if (event.currentTarget.open) setOpened(true);
-    }}>
-      <summary className="admin-panel-body">新闻事件库</summary>
-      {opened && <NewsWorkspace />}
-    </details>
+      <div hidden={tool !== 'browse'}>
+        <Panel title="新闻检索" actions={<button className="btn btn-sm" disabled={busy || !current}
+            onClick={() => void run(async () => { await browse({ scope: 'playable', bodyReview: 'pending' }, 1); setExpandedFilters(true); })}>可玩题卡待核正文</button>}>
+          <form key={JSON.stringify(filter)} className="admin-form-stack" onSubmit={search}>
+            <div className="timeline-search-fields">
+              <label className="admin-field">搜索<input className="input" name="q" type="search" defaultValue={filter.q} maxLength={100}
+                placeholder="标题、事件或新闻编号" /></label>
+              <label className="admin-field">检索范围<select className="input" name="scope" defaultValue={filter.scope}>
+                <option value="">全库（含资料）</option><option value="events">仅事件新闻</option><option value="playable">当前可玩题卡</option>
+              </select></label>
+              <button className="btn primary" disabled={busy || !current}>筛选</button>
+            </div>
+            <div className="admin-panel-actions">
+              <button type="button" className="admin-action" aria-expanded={expandedFilters} aria-controls="timeline-news-filters"
+                onClick={() => setExpandedFilters(!expandedFilters)}>更多筛选</button>
+              {Object.entries(filter).some(([key, value]) => key !== 'dateField' || value === 'event') &&
+                <button type="button" className="admin-action" disabled={busy} onClick={() => void run(() => browse({}, 1))}>清除筛选</button>}
+            </div>
+            <div id="timeline-news-filters" className="timeline-extra-filters" hidden={!expandedFilters}>
+              <label className="admin-field">重要度<select className="input" name="importance" defaultValue={filter.importance}>
+                <option value="">全部</option>
+                {tierNames.map(tier => <option value={tier} key={tier}>{importanceLabels[tier]}</option>)}
+              </select></label>
+              <label className="admin-field">正文核对<select className="input" name="bodyReview" defaultValue={filter.bodyReview}>
+                <option value="">全部</option><option value="pending">待核正文</option>
+                <option value="verified">已核正文</option><option value="not_requested">未列入本轮核对</option>
+              </select></label>
+              <label className="admin-field">日期类型<select className="input" name="dateField" defaultValue={filter.dateField}>
+                <option value="published">报道日期</option><option value="event">事件日期</option>
+              </select></label>
+              <label className="admin-field">开始日期<input className="input" name="from" type="date" defaultValue={filter.from} /></label>
+              <label className="admin-field">结束日期<input className="input" name="to" type="date" defaultValue={filter.to} /></label>
+            </div>
+          </form>
+          {entries.items.length > 0 ? (
+            <ul className="timeline-news-results" aria-label="新闻检索结果">
+              {entries.items.map(row => <li key={row.news_id}>
+                <div className="timeline-news-heading">
+                  <a href={row.url} target="_blank" rel="noreferrer">#{row.news_id} {row.title_zh || row.original_title}</a>
+                  <time dateTime={row.published_date}>{row.published_date}</time>
+                </div>
+                {row.event_zh && row.event_zh.trim() !== (row.title_zh || row.original_title).trim() && <p>{row.event_zh}</p>}
+                <div className="timeline-news-meta">
+                  <span>{importanceLabels[row.importance]}</span>
+                  <span>{row.review_status === 'reviewed' ? '已审' : '草稿'}</span>
+                  {row.body_review === 'pending' && <span className="timeline-pending">待核正文</span>}
+                  {row.event_date && <span>事件日期 · {row.event_date}</span>}
+                </div>
+                <details><summary>报道详情</summary>
+                  <div className="timeline-news-detail">
+                    {row.title_zh && <p>{row.original_title}</p>}
+                    {row.importance_reason && <p>{row.importance_reason}</p>}
+                    {row.cards?.map(card => <p key={card.prompt}><strong>{card.prompt}</strong><br />
+                      题面日期 · {t('timeline.date_' + card.kind)} · {card.date}</p>)}
+                    {row.occurrence_number && <p>{row.occurrence_scope} · 第 {row.occurrence_number} 次</p>}
+                    {row.related_news_ids?.length ? <div>关联报道 {row.related_news_ids.map(id => <button key={id} type="button"
+                      className="admin-action" disabled={busy} onClick={() => void run(() => browse({ q: String(id) }, 1))}>#{id}</button>)}</div> : null}
+                    {row.body_review === 'pending' && row.body_review_reason && <p>待核正文 · {row.body_review_reason}</p>}
+                    {row.body_evidence && <p><strong>正文核对依据</strong> · {row.body_verified_at}<br />{row.body_evidence}</p>}
+                    <small>{row.kind} · {row.event_key} · {row.origin}</small>
+                  </div>
+                </details>
+              </li>)}
+            </ul>
+          ) : current && <p className="admin-empty">没有符合条件的新闻。</p>}
+          {current && <SimplePager page={page} hasNext={entries.hasMore} loading={busy} onPage={next => void run(() => browse(filter, next))} />}
+        </Panel>
+      </div>
+      <div hidden={tool !== 'import'}>
+        <Panel title="导入新闻">
+          <div className="timeline-import-fields">
+            <label className="admin-field">选择待导入的 UTF-8 JSONL
+              <input className="input" type="file" accept=".jsonl,.ndjson" disabled={busy}
+                onChange={(event) => {
+                  setFile(event.currentTarget.files?.[0] ?? null);
+                  clearPreview();
+                }} />
+            </label>
+            <label className="admin-field">导入方式
+              <select className="input" value={mode} disabled={busy} onChange={(event) => {
+                clearPreview();
+                setMode(event.currentTarget.value);
+              }}>
+                <option value="merge">增量更新</option>
+                <option value="replace">完整替换</option>
+              </select>
+            </label>
+            <button className="btn" type="button" disabled={busy || !current || !file}
+              onClick={() => void run(importPreview)}>导入预检</button>
+            {busy && progress > 0 && <span role="status">已上传 {number(progress)} 篇</span>}
+          </div>
+          {preview && <div className="admin-callout timeline-preview">
+            <strong role="status">新增 {number(preview.added)} 篇 · 更新 {number(preview.changed)} 篇 · 移除 {number(preview.removed)} 篇 · 发布后 {number(preview.total)} 篇</strong>
+            <p>{distribution(preview.tiers)}</p>
+            <button className="btn primary" disabled={busy} onClick={() => void run(publish)}>发布此版本</button>
+          </div>}
+        </Panel>
+      </div>
+      {tool === 'history' && <Panel title="新闻库版本">
+        {history.versions.map(version => (
+          <article className="timeline-version" key={version.version}>
+            <div>
+              <strong>{version.version === current?.version ? '当前 · ' : ''}
+                {version.publishedAt ? new Date(version.publishedAt).toLocaleString() : '初始空库'} · {number(version.total)} 篇</strong>
+              <div><code title={version.actor}>{version.version.slice(0, 8)}</code></div>
+            </div>
+            <div className="admin-panel-actions">
+              <button className="btn btn-sm" disabled={busy} onClick={() => void run(() => download(version.version))}>导出</button>
+              {current && version.version !== current.version && <button className="btn btn-sm" disabled={busy}
+                onClick={() => void run(() => activate(version.version))}>启用此版本</button>}
+            </div>
+          </article>
+        ))}
+        <SimplePager page={historyPage} hasNext={history.hasMore} loading={busy} onPage={next => void run(() => loadHistory(next))} />
+      </Panel>}
+    </div>
   );
 }

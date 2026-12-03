@@ -43,3 +43,17 @@ docs/*.md
 
 # Release content snapshots (ZIP/SQLite archives) are distributed outside Git.
 release-data/
+
+# The content repository supplies the historical editorial sources and decisions.
+/scripts/timeline_*.jsonl
+/scripts/timeline_quality_edits.json
+/scripts/classify-timeline-news.py
+/scripts/prepare-timeline-edition.py
+/scripts/timeline_event_edits.py
+/scripts/timeline_fact_announcements.py
+/scripts/timeline_fact_competitions.py
+/scripts/timeline_fact_priority.py
+/scripts/timeline_fact_review.py
+/scripts/timeline_interview_facts.py
+/scripts/timeline_prompt_match_audit.py
+/scripts/timeline_prompt_notice_audit.py
