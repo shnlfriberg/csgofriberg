@@ -126,7 +126,7 @@ export function setupTimelineSocket(io: Server) {
     handle('create', z.object({ id: uid, mode: difficulty, hand: handSize.default(5), bestOf: bestOf.default(1) }), async (a) =>
       watch(await createRoom(owner(), a.mode, a.id, a.hand, a.bestOf)),
     );
-    handle('join', z.object({ code: z.string().regex(/^[0-9a-f]{10}$/i) }), async (a) => {
+    handle('join', z.object({ code: z.string().trim().length(5) }), async (a) => {
       const id = await joinRoom(owner(), a.code);
       const v = await watch(id);
       notify(id);

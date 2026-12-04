@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { useLayoutEffect, useRef, useSyncExternalStore, type MutableRefObject } from "react";
 import { getMotionEnabled, subscribeMotion } from "../store/motion";
 
 type Snapshot = { rect: DOMRect; node: HTMLElement; area: string };
@@ -14,8 +14,10 @@ const subscribeReduced = (listener: () => void) => {
 
 /** Visual-only FLIP transitions. Server state commits immediately; no animation
  * completion callback advances a turn or releases an input lock. */
-export function useCardMotion(roundKey: string, layoutKey: string) {
-  const root = useRef<HTMLDivElement>(null);
+export function useCardMotion<T extends HTMLElement = HTMLDivElement>(
+  roundKey: string, layoutKey: string, moveOrigins?: MutableRefObject<Map<string, DOMRect> | null>,
+) {
+  const root = useRef<T>(null);
   const previous = useRef(new Map<string, Snapshot>());
   const previousRound = useRef(roundKey);
   const active = useRef(new Set<Animation>());
@@ -42,6 +44,8 @@ export function useCardMotion(roundKey: string, layoutKey: string) {
     const container = root.current;
     if (!container) return;
     cancel();
+    const origins = moveOrigins?.current;
+    if (moveOrigins) moveOrigins.current = null;
     // Animations off: skip measuring every card (forced layout) on each render.
     if (!enabled || reduced) {
       previous.current = new Map();
@@ -95,14 +99,15 @@ export function useCardMotion(roundKey: string, layoutKey: string) {
         const old = before.get(id);
         if (card.area === "fixed" || card.area === "search") continue;
         if (old) {
-          const dx = old.rect.left - card.rect.left,
-            dy = old.rect.top - card.rect.top;
+          const origin = origins?.get(id) ?? old.rect;
+          const dx = origin.left - card.rect.left,
+            dy = origin.top - card.rect.top;
           if (Math.abs(dx) + Math.abs(dy) > 1)
             play(
               card.node,
               [
                 {
-                  transform: `translate(${dx}px,${dy}px) scale(${old.rect.width / card.rect.width})`,
+                  transform: `translate(${dx}px,${dy}px) scale(${origin.width / (card.rect.width || 1)})`,
                 },
                 { transform: "translate(0,0) scale(1)" },
               ],
@@ -168,7 +173,7 @@ export function useCardMotion(roundKey: string, layoutKey: string) {
     }
     previous.current = fresh;
     previousRound.current = roundKey;
-  }, [roundKey, layoutKey, enabled, reduced]);
+  }, [roundKey, layoutKey, enabled, reduced, moveOrigins]);
 
   useLayoutEffect(
     () => () => {

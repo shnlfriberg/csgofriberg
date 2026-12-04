@@ -57,6 +57,11 @@ const legacyHard: Game = {
   result: { score: 7, pairs: 21, totalPairs: 21, order: hardOrder, correct: hardOrder, mistake: null },
 };
 
+const modeNames = { easy: '简单', normal: '普通', hard: '困难', historian: '史官' } as const;
+function choice(group: string, name: string) {
+  return within(screen.getByRole('group', { name: group })).getByRole('button', { name });
+}
+
 beforeEach(() => {
   get.mockReset().mockResolvedValue({ data: { total: 8 } });
   post.mockReset();
@@ -251,10 +256,10 @@ describe('timeline difficulty entry points', () => {
   ] as const)('starts the selected mode in %s', async (scene, mode, url, options) => {
     post.mockResolvedValue({ data: { ...game, mode, scene, rule: 2, gap: mode === 'easy' ? 6 : 1 } });
     renderAtRoute(<TimelineSort />, { route: '/?scene=' + scene });
-    const select = screen.getByRole('combobox', { name: '难度' });
-    expect(within(select).getAllByRole('option').map((option) => option.textContent))
+    const select = screen.getByRole('group', { name: '难度' });
+    expect(within(select).getAllByRole('button').map((option) => option.textContent))
       .toEqual(['简单', '普通', '困难', '史官']);
-    fireEvent.change(select, { target: { value: mode } });
+    fireEvent.click(choice('难度', modeNames[mode]));
     fireEvent.click(screen.getByRole('button', { name: '开始或继续' }));
     expect(await screen.findByText(/本局间隔下限/)).toHaveTextContent('5 张');
     expect(post).toHaveBeenCalledWith(url, { mode, hand: 5, ...options });
@@ -272,13 +277,13 @@ describe('timeline difficulty entry points', () => {
     });
     const route = '/?scene=' + scene;
     const view = renderAtRoute(<TimelineSort />, { route });
-    const selector = () => screen.getByRole('combobox', { name: '题数' });
+    const handChoice = (n: number) => choice('题数', n + ' 张');
     const play = () => fireEvent.click(screen.getByRole('button', { name: '开始或继续' }));
-    expect(selector()).toHaveValue('5');
+    expect(handChoice(5)).toHaveAttribute('aria-pressed', 'true');
     play();
     expect(await screen.findByText(/本局间隔下限 6 月 · 5 张/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('link', { name: '返回大厅' }));
-    fireEvent.change(selector(), { target: { value: '7' } });
+    fireEvent.click(handChoice(7));
     play();
     expect(await screen.findByText(/本局间隔下限 6 月 · 7 张/)).toBeInTheDocument();
     expect(post.mock.calls.map(([url, body]) => [url, body.mode, body.hand])).toEqual([
@@ -290,8 +295,8 @@ describe('timeline difficulty entry points', () => {
     renderAtRoute(<TimelineSort />, { route: route + '&play=1' });
     expect(await screen.findByText(/本局间隔下限 6 月 · 7 张/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('link', { name: '返回大厅' }));
-    expect(selector()).toHaveValue('7');
-    fireEvent.change(selector(), { target: { value: '5' } });
+    expect(handChoice(7)).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(handChoice(5));
     await waitFor(() => expect(screen.getByRole('button', { name: '开始或继续' })).toBeEnabled());
     play();
     expect(await screen.findByText(/本局间隔下限 6 月 · 5 张/)).toBeInTheDocument();
@@ -308,10 +313,10 @@ describe('timeline difficulty entry points', () => {
     expect(screen.getByRole('link', { name: /每日同题/ })).toHaveAttribute('href', '/?scene=daily');
     expect(screen.getByRole('link', { name: /好友对战/ })).toHaveAttribute('href', '/?scene=friend');
     fireEvent.click(screen.getByRole('link', { name: /单人游戏/ }));
-    fireEvent.change(screen.getByRole('combobox', { name: '难度' }), { target: { value: 'hard' } });
+    fireEvent.click(choice('难度', '困难'));
     expect(screen.getByRole('button', { name: '开始或继续' })).toBeEnabled();
     expect(get).not.toHaveBeenCalledWith('/game/' + legacyHard.gameId + '/state');
-    fireEvent.change(screen.getByRole('combobox', { name: '题数' }), { target: { value: '7' } });
+    fireEvent.click(choice('题数', '7 张'));
     await waitFor(() => expect(screen.getByRole('button', { name: '开始或继续' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: '开始或继续' }));
     expect(await screen.findByText('困难（旧规则） · 本局间隔下限 1 月 · 7 张')).toBeInTheDocument();
@@ -319,10 +324,44 @@ describe('timeline difficulty entry points', () => {
     expect(post).not.toHaveBeenCalled();
   });
 
-  it('creates a historian friend room and displays its locked difficulty', async () => {
+  it('opens the catalog in a modal, retries a failed request and restores focus', async () => {
+    HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
+    HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
+    get.mockRejectedValueOnce(Error('offline')).mockResolvedValueOnce({ data: { total: 8, easy: 2, normal: 4, hard: 6, historian: 8 } });
+    renderAtRoute(<TimelineSort />);
+    const trigger = screen.getByRole('button', { name: '题库概览' });
+    trigger.focus();
+    fireEvent.click(trigger);
+    const dialog = screen.getByRole('dialog', { name: '题库概览' });
+    fireEvent.click(await within(dialog).findByRole('button', { name: '重新读取' }));
+    expect(await within(dialog).findByText(/史官 8/)).toBeInTheDocument();
+    fireEvent(dialog, new Event('cancel', { cancelable: true }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(trigger).toHaveFocus();
+  });
+
+  it('rejects a pasted ten-character invite without joining its five-character prefix', () => {
+    renderAtRoute(<TimelineSort />, { route: '/?scene=friend' });
+    const input = screen.getByRole('textbox', { name: '房间码' });
+    expect(input).toHaveAttribute('maxLength', '5');
+    const paste = (text: string) => fireEvent.paste(input, { clipboardData: { getData: () => text } });
+    paste('abcde12345');
+    expect(input).toHaveValue('');
+    expect(screen.getByRole('button', { name: '加入' })).toBeDisabled();
+    paste(' dun44 ');
+    expect(input).toHaveValue('DUN44');
+    expect(screen.getByRole('button', { name: '加入' })).toBeEnabled();
+    expect(roomAction).not.toHaveBeenCalled();
+  });
+
+  it('creates a historian friend room and displays its locked difficulty', async ({ onTestFinished }) => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const descriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    onTestFinished(() => { if (descriptor) Object.defineProperty(navigator, 'clipboard', descriptor); else Reflect.deleteProperty(navigator, 'clipboard'); });
     const room = {
       id: 'friend-id',
-      code: 'ABCDE12345',
+      code: 'DUN44', host: true,
       mode: 'historian',
       hand: 7,
       phase: 'waiting',
@@ -332,16 +371,21 @@ describe('timeline difficulty entry points', () => {
     };
     roomAction.mockResolvedValue(room);
     renderAtRoute(<TimelineSort />, { route: '/?scene=friend' });
-    fireEvent.change(screen.getByRole('combobox', { name: '对战赛制' }), { target: { value: '5' } });
-    fireEvent.change(screen.getByRole('combobox', { name: '题数' }), { target: { value: '7' } });
-    fireEvent.change(screen.getByRole('combobox', { name: '难度' }), { target: { value: 'historian' } });
+    fireEvent.click(choice('对战赛制', 'BO5'));
+    fireEvent.click(choice('题数', '7 张'));
+    fireEvent.click(choice('难度', '史官'));
     fireEvent.click(screen.getByRole('button', { name: '创建房间' }));
-    expect(await screen.findByText('史官 · 等待开局 · 7 张 · BO5')).toBeInTheDocument();
+    expect(await screen.findByText('史官 · 7 张 · BO5')).toBeInTheDocument();
+    expect(screen.getByText('DUN44')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '复制房间码' }));
+    expect(await screen.findByRole('button', { name: '已复制' })).toBeEnabled();
+    expect(writeText).toHaveBeenCalledWith('DUN44');
     expect(roomAction).toHaveBeenCalledWith('timeline:create', { id: expect.any(String), mode: 'historian', hand: 7, bestOf: 5 });
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
     roomAction.mockResolvedValue(null);
     fireEvent.click(screen.getByRole('button', { name: '退出游戏' }));
-    expect(await screen.findByRole('combobox', { name: '题数' })).toHaveValue('7');
+    await screen.findByRole('group', { name: '题数' });
+    expect(choice('题数', '7 张')).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('shows a tied round exactly as 本轮平局 and the winning series score after overtime', () => {
@@ -362,15 +406,14 @@ describe('timeline difficulty entry points', () => {
         : [],
     }));
     render(<TimelineLeaderboard />);
-    const select = screen.getByRole('combobox', { name: '难度' });
-    for (const mode of ['easy', 'historian', 'hard']) {
-      fireEvent.change(select, { target: { value: mode } });
+    for (const mode of ['easy', 'historian', 'hard'] as const) {
+      fireEvent.click(choice('难度', modeNames[mode]));
       await waitFor(() => expect(get).toHaveBeenLastCalledWith('/timeline-sort/daily/board', {
         params: { mode, day: expect.any(String), hand: 5 },
       }));
     }
     expect(screen.queryByText('Old player · 6/7')).not.toBeInTheDocument();
-    fireEvent.change(screen.getByRole('combobox', { name: '题数' }), { target: { value: '7' } });
+    fireEvent.click(choice('题数', '7 张'));
     expect(await screen.findByText('Old player · 6/7')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /旧规则/ })).toBeInTheDocument();
   });
@@ -404,8 +447,9 @@ describe('timeline difficulty entry points', () => {
       return { data: legacyHard };
     });
     renderAtRoute(<TimelineStats />);
-    expect(await screen.findByText('单人游戏 · 困难（旧规则） · 7 张')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '查看复盘' }));
+    const history = within(await screen.findByRole('table'));
+    expect(history.getByText('单人游戏 · 困难（旧规则） · 7 张')).toBeInTheDocument();
+    fireEvent.click(history.getByRole('button', { name: '查看复盘' }));
     fireEvent.click(await screen.findByRole('button', { name: '重新读取' }));
     expect(get.mock.calls.filter(([url]) => url === '/stats/replays')).toHaveLength(1);
     expect(await screen.findByText('先后关系 · 21 / 21')).toBeInTheDocument();
@@ -413,11 +457,11 @@ describe('timeline difficulty entry points', () => {
     expect(screen.getByText('困难（旧规则） · 本局间隔下限 1 月 · 7 张')).toBeInTheDocument();
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /关闭/ }));
 
-    const select = screen.getByRole('combobox', { name: '难度' });
-    expect(within(select).getAllByRole('option').map((option) => option.textContent))
+    const select = screen.getByRole('group', { name: '难度' });
+    expect(within(select).getAllByRole('button').map((option) => option.textContent))
       .toEqual(['全部', '简单', '普通', '困难', '史官']);
-    fireEvent.change(select, { target: { value: 'historian' } });
-    fireEvent.change(screen.getByRole('combobox', { name: '题数' }), { target: { value: '7' } });
+    fireEvent.click(choice('难度', '史官'));
+    fireEvent.click(choice('题数', '7 张'));
     await waitFor(() => expect(get).toHaveBeenCalledWith('/stats/replays', {
       params: { variant: 'timeline-sort', mode: 'historian', scene: undefined, hand: 7, page: 1 },
     }));

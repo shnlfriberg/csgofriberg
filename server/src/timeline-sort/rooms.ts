@@ -1,4 +1,6 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { upgradeRoomCode } from './roomCodes';
+import { randomRoomCode, ROOM_CODE_PATTERN } from '../rooms/kernel/codes';
 import type { Knex } from 'knex';
 import { db } from '../db/knex';
 import { HttpError } from '../middleware/common';
@@ -111,6 +113,8 @@ async function withRoom<T>(id: string, action: (trx: Knex.Transaction, r: Room) 
       const row = await lockRow(trx, 'timeline_rooms', { id });
       if (!row) throw new HttpError(404, 'GAME_NOT_FOUND');
       const room: Room = JSON.parse(row.payload);
+      // A retiring instance can still create rooms during a rolling update.
+      await upgradeRoomCode(trx, row, room);
       if (room.phase !== 'closed' && room.deadline <= Date.now()) {
         await expire(trx, room);
         return { transitioned: true } as const;
@@ -175,23 +179,27 @@ export async function createRoom(owner: Owner, mode: Mode, id: string, hand: Han
       round: randomUUID(),
       revision: 1,
       deadline: Date.now() + 15 * 60000,
-      code: randomBytes(5).toString('hex').toUpperCase(),
+      code: randomRoomCode(),
       seats: [member(owner)],
     };
-    await trx('timeline_rooms').insert({
-      id,
-      code: r.code,
-      status: r.phase,
-      deadline: r.deadline,
-      payload: JSON.stringify(r),
-    });
+    // Reserve the invite in SQL: two processes may pick the same short code.
+    for (let attempt = 0; ; attempt++) {
+      const inserted = await trx('timeline_rooms').insert({
+        id, code: r.code, status: r.phase, deadline: r.deadline, payload: JSON.stringify(r),
+      }).onConflict('code').ignore().returning('id');
+      if (inserted.length) break;
+      if (attempt >= 49) throw new HttpError(503, 'ROOM_ID_EXHAUSTED');
+      r.code = randomRoomCode();
+    }
     await claim(trx, id, owner.key);
     return id;
   });
 }
-export async function joinRoom(owner: Owner, code: string) {
+export async function joinRoom(owner: Owner, input: string) {
+  const code = input.trim().toUpperCase();
+  if (!ROOM_CODE_PATTERN.test(code)) throw new HttpError(400, 'VALIDATION_FAILED');
   await resolveOccupancy(owner.key);
-  const row = await db('timeline_rooms').where({ code: code.trim().toUpperCase() }).first('id');
+  const row = await db('timeline_rooms').where({ code }).first('id');
   if (!row) throw new HttpError(404, 'GAME_NOT_FOUND');
   return withRoom(row.id, async (trx, r) => {
     if (r.phase === 'closed') throw new HttpError(404, 'GAME_NOT_FOUND');

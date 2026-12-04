@@ -18,7 +18,7 @@ export default function TimelineLeaderboard() {
         <label>
           {t('timeline.daily')}{' '}
           <input
-            type="date"
+            className="input" type="date"
             value={day}
             max={today}
             onChange={(e) => {

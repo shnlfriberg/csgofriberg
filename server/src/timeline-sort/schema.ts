@@ -1,5 +1,6 @@
 import type { Knex } from 'knex';
 import { SINGLE_GAME_TTL_SECONDS } from '../services/singleGameStore';
+import { upgradeTimelineRoomCodes } from './roomCodes';
 import { seedCatalog } from './catalog';
 export const TIMELINE_COLUMNS: Record<string, string[]> = {
   timeline_media: ['hash', 'bytes', 'actor', 'created_at'],
@@ -59,12 +60,13 @@ export async function ensureTimelineSchema(k: Knex) {
   });
   await create('timeline_rooms', (t) => {
     t.string('id', 36).primary();
-    t.string('code', 12).notNullable().unique();
+    t.string('code', 5).notNullable().unique();
     t.string('status').notNullable();
     t.bigInteger('deadline').notNullable();
     t.text('payload').notNullable();
     t.index(['status', 'deadline']);
   });
+  await upgradeTimelineRoomCodes(k);
   await create('timeline_games', (t) => {
     t.string('id', 36).primary();
     t.string('owner').notNullable();
