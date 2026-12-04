@@ -1,6 +1,8 @@
+import RoomCodeShare from '../components/RoomCodeShare';
+import OptionGroup from '../components/OptionGroup';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { DoorOpen, House, LogOut, RotateCcw } from 'lucide-react';
+import { Check, DoorOpen, House, LogOut, RotateCcw } from 'lucide-react';
 import { useConfirm } from '../components/ConfirmDialog';
 import { roomAction, occupiedOf, occupiedPath } from '../api/roomKernel';
 import { getSocket } from '../api/socket';
@@ -9,6 +11,7 @@ import { FriendBoard } from './FriendBoard';
 import { DifficultySelect } from './DifficultySelect';
 import { HandSelect } from './HandSelect';
 import { BEST_OF, read, write, roomKey, modeLabel, modeRuleLabel, type BestOf, type Hand, type Mode, type Room } from './types';
+import { requestId } from './requestId';
 import { SeriesScore } from './SeriesScore';
 
 export function Friend({
@@ -37,7 +40,7 @@ export function Friend({
     current = useRef(id),
     locked = useRef(false);
   const [bestOf, setBestOf] = useState<BestOf>(1);
-  const createId = useRef(crypto.randomUUID()),
+  const createId = useRef<string | null>(null),
     mounted = useRef(true);
   const remember = useCallback(
     (value: string | null) => {
@@ -136,12 +139,12 @@ export function Friend({
     run(async () => {
       const v = await roomAction<Room>(
         'timeline:' + event,
-        event === 'create' ? { id: createId.current, mode, hand, bestOf } : { code: code.trim() },
+        event === 'create' ? { id: createId.current ??= requestId(), mode, hand, bestOf } : { code: code.trim() },
       );
       if (mounted.current) {
         remember(v.id);
         accept(v);
-        createId.current = crypto.randomUUID();
+        createId.current = null;
       }
     });
   const act = (action: string, data: Record<string, unknown> = {}) =>
@@ -157,6 +160,7 @@ export function Friend({
       if (v) accept(v);
       else remember(null);
     });
+  const validCode = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{5}$/.test(code);
   const me = room?.players.find((s) => s.me);
   const roomHand = room?.hand ?? (room?.game ? (room.game.cards.length === 7 ? 7 : 5) : hand);
   async function leave() {
@@ -171,7 +175,7 @@ export function Friend({
   const roomPanel = room && (
     <div className="ts-room-info">
       <div className="ts-gamebar">
-        <strong>{t('timeline.code')} <code>{room.code}</code></strong>
+        {room.phase === 'waiting' ? <strong>{phase}</strong> : <strong>{t('timeline.code')} <code>{room.code}</code></strong>}
         {room.game && <span>{phase}</span>}
         <div className="ts-game-actions">
           {room.phase === 'finished' && room.series?.status !== 'forfeit' && room.players.filter(p => !p.left).length >= 2 && (
@@ -185,7 +189,7 @@ export function Friend({
         </div>
       </div>
       {!room.game && <p>
-        {t(modeLabel(room.mode))} · {phase}· {t('timeline.handSize', {size: roomHand})}
+        {t(modeLabel(room.mode))} · {t('timeline.handSize', { size: roomHand })}
         {room.series && ' · BO' + room.series.bestOf}
       </p>}
       {room.phase === 'waiting' && (
@@ -229,31 +233,31 @@ export function Friend({
           <section className="card ts-setup">
             <h3><House size={17} />{t('timeline.create')}</h3>
             <div className="ts-controls">
-              <label>{t('timeline.seriesFormat')}{' '}
-                <select value={bestOf} onChange={(e) => setBestOf(Number(e.target.value) as BestOf)} disabled={busy}>
-                  {BEST_OF.map((bo) => <option key={bo} value={bo}>{t('timeline.seriesChoice', { bo, wins: (bo + 1) / 2 })}</option>)}
-                </select>
-              </label>
+              <OptionGroup label={t('timeline.seriesFormat')} options={BEST_OF} value={bestOf}
+                onChange={setBestOf} disabled={busy} format={bo => 'BO' + bo} />
               <HandSelect hand={hand} onChange={onHandChange} disabled={busy} />
               <DifficultySelect mode={mode} onChange={onModeChange} disabled={busy} />
             </div>
-            <p className="muted">{t(modeRuleLabel(mode, hand))}</p>
+            <p className="muted">{t('timeline.seriesChoice', { bo: bestOf, wins: (bestOf + 1) / 2 })} · {t(modeRuleLabel(mode, hand))}</p>
             <p className="muted">{t('timeline.friendHint')}</p>
             <button className="btn btn-green" disabled={busy} onClick={() => void enter('create')}>{t('timeline.create')}</button>
           </section>
           <section className="card ts-setup">
             <h3><DoorOpen size={17} />{t('timeline.joinRoom')}</h3>
-            <label>
-              {t('timeline.code')}{' '}
-              <input className="input" maxLength={10} value={code} onChange={(e) => setCode(e.target.value.trim().toUpperCase())} />
-            </label>
-            <button
-              className="btn"
-              disabled={busy || !/^[0-9A-F]{10}$/.test(code)}
-              onClick={() => void enter('join')}
-            >
-              {t('timeline.join')}
-            </button>
+            <form className="ts-join-form" onSubmit={event => { event.preventDefault(); if (validCode && !busy) void enter('join'); }}>
+              <label>
+                {t('timeline.code')}
+                <input className="input" maxLength={5} placeholder={t('multi.roomCodePlaceholder')} autoCapitalize="characters" autoComplete="off"
+                  onPaste={event => {
+                    // Reject a long invitation as a whole instead of joining its five-character prefix.
+                    event.preventDefault();
+                    const pasted = event.clipboardData.getData('text').trim().toUpperCase();
+                    setCode(pasted.length === 5 ? pasted : '');
+                  }}
+                  spellCheck={false} value={code} onChange={event => setCode(event.target.value.trim().toUpperCase())} />
+              </label>
+              <button className="btn" type="submit" disabled={busy || !validCode}>{t('timeline.join')}</button>
+            </form>
           </section>
         </div>
       ) : !room ? (
@@ -275,32 +279,36 @@ export function Friend({
             >
               {roomPanel}
             </FriendBoard>
-          ) : roomPanel}
-          {room.phase === 'waiting' && (
-            <div className="ts-actions">
-              {room.host ? (
-                <button
-                  className="btn"
-                  disabled={
-                    busy ||
-                    room.players.filter((s) => !s.left).length < 2 ||
-                    room.players.some((s) => !s.left && !s.me && (!s.ready || !s.online))
-                  }
-                  onClick={() => void act('start')}
-                >
-                  {t('timeline.begin')}
-                </button>
-              ) : (
-                <button
-                  className="btn"
-                  disabled={busy}
-                  onClick={() => void act('ready', { wanted: !me?.ready })}
-                >
-                  {t(me?.ready ? 'timeline.cancel' : 'timeline.ready')}
-                </button>
-              )}
-            </div>
-          )}
+          ) : <div className="card multi-lobby-created-card ts-waiting-room">
+            <h3><Check size={16} />{t(room.host ? 'multi.roomCreated' : 'timeline.joinRoom')}</h3>
+            <RoomCodeShare key={room.code} code={room.code} />
+            {roomPanel}
+            {room.phase === 'waiting' && (
+              <div className="ts-actions ts-room-ready">
+                {room.host ? (
+                  <button
+                    className="btn"
+                    disabled={
+                      busy ||
+                      room.players.filter((s) => !s.left).length < 2 ||
+                      room.players.some((s) => !s.left && !s.me && (!s.ready || !s.online))
+                    }
+                    onClick={() => void act('start')}
+                  >
+                    {t('timeline.begin')}
+                  </button>
+                ) : (
+                  <button
+                    className="btn"
+                    disabled={busy}
+                    onClick={() => void act('ready', { wanted: !me?.ready })}
+                  >
+                    {t(me?.ready ? 'timeline.cancel' : 'timeline.ready')}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>}
         </>
       )}
     </section>

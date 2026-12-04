@@ -5,6 +5,7 @@ import { kernelKey, kernelRedis } from './state';
  * (卡牌连接 keeps its historical 8-hex SQL codes, validated separately.)
  */
 export const ROOM_ID_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+export const ROOM_CODE_PATTERN = new RegExp('^[' + ROOM_ID_CHARS + ']{5}$');
 const CODE_RESERVATION_SECONDS = 60;
 
 export interface CodeNamespace {
@@ -23,7 +24,7 @@ export function registerCodeNamespace(name: string, namespace: CodeNamespace): (
   };
 }
 
-function randomCode(): string {
+export function randomRoomCode(): string {
   return Array.from({ length: 5 }, () => ROOM_ID_CHARS[Math.floor(Math.random() * ROOM_ID_CHARS.length)]).join('');
 }
 
@@ -34,7 +35,7 @@ function randomCode(): string {
 export async function allocateRoomCode(owner: string): Promise<string> {
   const client = kernelRedis();
   for (let attempt = 0; attempt < 50; attempt++) {
-    const id = randomCode();
+    const id = randomRoomCode();
     if (!client) {
       let taken = false;
       for (const namespace of namespaces.values()) if (await namespace.localExists(id)) taken = true;

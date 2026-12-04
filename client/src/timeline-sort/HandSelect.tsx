@@ -1,3 +1,4 @@
+import OptionGroup from '../components/OptionGroup';
 import { useTranslation } from 'react-i18next';
 import { HANDS, type Hand } from './types';
 
@@ -11,14 +12,6 @@ export function HandSelect({
   disabled?: boolean;
 }) {
   const { t } = useTranslation();
-  return (
-    <label>
-      {t('timeline.hand')}{' '}
-      <select value={hand} disabled={disabled} onChange={(e) => onChange(Number(e.target.value) as Hand)}>
-        {HANDS.map((option) => (
-          <option key={option} value={option}>{t('timeline.handSize', { size: option })}</option>
-        ))}
-      </select>
-    </label>
-  );
+  return <OptionGroup label={t('timeline.hand')} options={HANDS} value={hand}
+    onChange={onChange} disabled={disabled} format={option => t('timeline.handSize', { size: option })} />;
 }

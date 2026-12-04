@@ -14,7 +14,11 @@
 }
 .ts-setup > :is(h3, p, .ts-controls) { margin: 0; }
 .ts-setup h3, .ts-game-actions { display: flex; align-items: center; gap: .55rem; }
-.ts-setup select { padding: .35rem .5rem; }
+.ts-setup .ts-controls { display: grid; gap: .65rem; }
+.ts-controls .option-row { margin: 0; }
+.ts-join-form { display: grid; gap: .9rem; justify-items: start; }
+.ts-join-form label { flex-wrap: wrap; }
+.ts-join-form input { width: 13ch; text-transform: uppercase; letter-spacing: .1em; }
 .ts-friend-lobby { display: grid; grid-template-columns: 3fr 2fr; gap: 1rem; align-items: start; }
 .ts-friend-lobby .ts-setup { width: 100%; min-width: 0; }
 .ts-menu-footer, .ts-gamebar {
@@ -23,9 +27,7 @@
   align-items: center;
   flex-wrap: wrap;
 }
-.ts-menu-footer { justify-content: center; align-items: baseline; margin-top: 1.2rem; }
-.ts-menu-footer details { min-width: 0; }
-.ts-menu-footer summary { cursor: pointer; }
+.ts-menu-footer { justify-content: center; align-items: center; margin-top: 1.2rem; }
 .ts-gamebar {
   justify-content: space-between;
   border-bottom: 1px solid var(--border);
@@ -47,10 +49,6 @@
 .ts-controls,
 .ts-actions {
   margin: 1rem 0;
-}
-.ts-page [aria-pressed='true'],
-.ts-page .active {
-  border-color: var(--accent, #a38afa);
 }
 .ts-board {
   display: grid;
@@ -206,7 +204,7 @@
   z-index: 1;
   margin-top: .5rem;
 }
-.ts-submit .btn { pointer-events: auto; }
+.ts-submit .btn { pointer-events: auto; touch-action: manipulation; }
 .ts-scores { display: flex; gap: .2rem .8rem; align-items: baseline; flex-wrap: wrap; }
 .ts-scores strong { font-size: 1.8rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .ts-records {
@@ -320,6 +318,20 @@
   }
 }
 
+dialog.ts-bank-dialog, dialog.ts-replay { inset: 0; margin: auto; }
 dialog.ts-replay { color: var(--text); width: min(82rem, calc(100% - 1rem)); padding: 0; }
 dialog.ts-replay::backdrop { background: rgb(0 0 0 / .6); }
 .ts-replay .ts-page { width: 100%; box-sizing: border-box; }
+
+dialog.ts-bank-dialog { width: min(38rem, calc(100% - 1.5rem)); color: var(--text); padding: 0; }
+dialog.ts-bank-dialog::backdrop { background: rgb(0 0 0 / .6); }
+.ts-bank-dialog p { margin-block: 0 .8rem; }
+.ts-history-overview { margin-bottom: 1rem; }
+.ts-history-filters { display: grid; gap: .65rem; }
+.ts-history-filters .option-row { margin: 0; gap: .35rem; }
+.ts-history-filters .opt-label { flex-basis: 100%; }
+.ts-history-filters .opt-btn { padding-inline: .75rem; }
+.ts-waiting-room .ts-room-info { width: 100%; }
+.ts-waiting-room .ts-room-info > p { margin-inline: auto; }
+.ts-waiting-room .ts-members, .ts-room-ready { justify-content: center; }
+.ts-waiting-room .ts-gamebar { margin-top: 1rem; }

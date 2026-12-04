@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -21,6 +21,8 @@ import {
 import { useTranslation } from 'react-i18next';
 import { modeLabel, read, write, timelineDraftKey, type Card, type Game } from './types';
 import { usePointerCardDrag } from '../hooks/usePointerCardDrag';
+import { useCardMotion } from '../card-link/useCardMotion';
+import { requestId } from './requestId';
 import { getMotionEnabled } from '../store/motion';
 import './timeline.css';
 
@@ -78,13 +80,13 @@ export function Board({
   const [correct, setCorrect] = useState(false),
     [bilingual, setBilingual] = useState(false),
     [announcement, announce] = useState('');
-  const list = useRef<HTMLOListElement>(null);
-  const beforeMove = useRef<Map<Element, DOMRect> | null>(null);
+  const beforeMove = useRef<Map<string, DOMRect> | null>(null);
   const pending = useRef<{ order: string; id: string } | null>(null);
   const editable = game.status === 'playing' && !!onSubmit;
   const writable = editable && !busy;
   const result = game.result;
   const shown = result ? (correct ? result.correct : result.order) : (game.submittedOrder ?? order);
+  const list = useCardMotion<HTMLOListElement>(game.gameId, shown.join(','), beforeMove);
   const cards = new Map(game.cards.map((c) => [c.key, c]));
   const label = (c: Card) => (i18n.language === 'zh' ? c.cn : c.en);
   const mistake = result?.mistake;
@@ -111,20 +113,6 @@ export function Board({
     },
     drop: move,
   });
-  useLayoutEffect(() => {
-    const positions = beforeMove.current;
-    beforeMove.current = null;
-    if (!positions) return;
-    const animations: Animation[] = [];
-    for (const [node, old] of positions) {
-      const rect = node.getBoundingClientRect();
-      const dx = old.left - rect.left, dy = old.top - rect.top;
-      if (dx || dy) animations.push(node.animate([
-        { transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' },
-      ], { duration: 180, easing: 'cubic-bezier(.2,.75,.25,1)' }));
-    }
-    return () => animations.forEach(animation => animation.cancel());
-  }, [order]);
   useEffect(() => {
     if (draft) return;
     if (game.status === 'playing') write(key, JSON.stringify(order));
@@ -136,7 +124,7 @@ export function Board({
     if (!writable || to < 0 || to >= old.length || from === to || from < 0) return;
     if (list.current?.animate && getMotionEnabled() && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       beforeMove.current = new Map(Array.from(list.current.children, node =>
-        [node, preview && (node as HTMLElement).dataset.key === id ? preview : node.getBoundingClientRect()]));
+        [(node as HTMLElement).dataset.key!, preview && (node as HTMLElement).dataset.key === id ? preview : node.getBoundingClientRect()]));
     }
     const next = old.slice();
     next.splice(from, 1);
@@ -150,7 +138,7 @@ export function Board({
     if (!onSubmit || !writable) return;
     const signature = order.join(',');
     if (pending.current?.order !== signature)
-      pending.current = { order: signature, id: crypto.randomUUID() };
+      pending.current = { order: signature, id: requestId() };
     await onSubmit(order, pending.current.id);
   }
   return (
@@ -216,6 +204,8 @@ export function Board({
             <li
               key={id}
               data-key={id}
+              data-cl-card={id}
+              data-cl-area="timeline"
               className={'ts-entry' + (result ? (misplaced ? ' ts-incorrect' : ' ts-correct') : '')}
               data-draggable={writable || undefined}
               data-selected={drag.touchSelected === id || undefined}

@@ -15,6 +15,8 @@ afterAll(() => {
 });
 import { db } from '../../src/db/knex';
 import { ensureSchema } from '../../src/db/schema';
+import * as roomCodes from '../../src/rooms/kernel/codes';
+import { upgradeTimelineRoomCodes } from '../../src/timeline-sort/roomCodes';
 import { config } from '../../src/config';
 import { browserFingerprint } from '../../src/services/pow';
 import { replay, replays, summary } from '../../src/timeline-sort/stats';
@@ -113,6 +115,37 @@ describe('timeline friends across two Socket.IO servers', () => {
     await send(s, 'action', { id: next.id, round: next.round, action: 'leave' });
     s.disconnect();
   });
+  it('upgrades stored invitations once and only accepts the new five-character code', async () => {
+    const a = await connect(ports[0], 0), b = await connect(ports[1], 1);
+    const id = randomUUID(), code = '0FA1B2C3D4';
+    await send(a, 'create', { id, mode: 'easy' });
+    const row = await db('timeline_rooms').where({ id }).first('payload');
+    await db('timeline_rooms').where({ id }).update({ code, payload: JSON.stringify({ ...JSON.parse(row.payload), code }) });
+    await expect(send(b, 'join', { code })).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+    const reservedId = randomUUID(), reservedCode = JSON.parse(row.payload).code;
+    await db('timeline_rooms').insert({ id: reservedId, code: reservedCode, status: 'closed', deadline: 0,
+      payload: JSON.stringify({ ...JSON.parse(row.payload), id: reservedId, code: reservedCode, phase: 'closed' }) });
+    const randomCode = vi.spyOn(roomCodes, 'randomRoomCode').mockReturnValueOnce(reservedCode);
+    try { await upgradeTimelineRoomCodes(db); } finally { randomCode.mockRestore(); }
+    const saved = await db('timeline_rooms').where({ id }).first('code', 'payload');
+    expect(saved.code).toMatch(/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{5}$/);
+    const before = JSON.parse(row.payload);
+    expect(JSON.parse(saved.payload)).toEqual({ ...before, code: saved.code, revision: before.revision + 1 });
+    await upgradeTimelineRoomCodes(db);
+    expect(await db('timeline_rooms').where({ id }).first('code', 'payload')).toEqual(saved);
+    expect(saved.code).not.toBe(reservedCode);
+    expect((await send(a, 'state', { id })).code).toBe(saved.code);
+    // An old server may issue another long code during the deployment overlap.
+    await db('timeline_rooms').where({ id }).update({ code, payload: JSON.stringify({ ...JSON.parse(saved.payload), code }) });
+    const restored = await send(a, 'state', { id });
+    expect(restored.code).toMatch(/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{5}$/);
+    const joined = await send(b, 'join', { code: restored.code.toLowerCase() });
+    expect(joined.id).toBe(id);
+    await send(b, 'action', { id, round: joined.round, action: 'leave' });
+    await send(a, 'action', { id, round: joined.round, action: 'leave' });
+    a.disconnect();
+    b.disconnect();
+  });
   it('hides submitted scores, resumes on the other process and rematches only after agreement', async () => {
     const a = await connect(ports[0], 0),
       b = await connect(ports[1], 1),
@@ -120,7 +153,8 @@ describe('timeline friends across two Socket.IO servers', () => {
     const id = randomUUID(),
       r = await send(a, 'create', { id, mode: 'historian', hand: 7, bestOf: 3 });
     await expect(send(outsider, 'state', { id })).rejects.toMatchObject({ code: 'GAME_NOT_FOUND' });
-    await send(b, 'join', { code: r.code });
+    expect(r.code).toMatch(/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{5}$/);
+    await send(b, 'join', { code: r.code.toLowerCase() });
     await expect(send(outsider, 'join', { code: r.code })).rejects.toMatchObject({ code: 'ROOM_FULL' });
     await send(b, 'action', { id, round: r.round, action: 'ready', wanted: true });
     const first = await send(a, 'action', { id, round: r.round, action: 'start' }),

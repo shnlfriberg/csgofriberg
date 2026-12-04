@@ -1,3 +1,5 @@
+import RoomCodeShare from '../components/RoomCodeShare';
+import OptionGroup from '../components/OptionGroup';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -5,7 +7,6 @@ import {
   House,
   Dices,
   DoorOpen,
-  Copy,
   Check,
   Zap,
   Rocket,
@@ -53,35 +54,6 @@ function parseNumberDraft(draft: string): number | null {
   if (!draft.trim()) return null;
   const value = Number(draft);
   return Number.isFinite(value) ? value : null;
-}
-
-function OptionGroup<T extends string | number>({
-  label,
-  options,
-  value,
-  onChange,
-  format,
-}: {
-  label: string;
-  options: T[];
-  value: T;
-  onChange: (v: T) => void;
-  format: (v: T) => string;
-}) {
-  return (
-    <div className="option-row">
-      <span className="opt-label">{label}</span>
-      {options.map((opt) => (
-        <button
-          key={String(opt)}
-          className={`opt-btn ${opt === value ? 'active' : ''}`}
-          onClick={() => onChange(opt)}
-        >
-          {format(opt)}
-        </button>
-      ))}
-    </div>
-  );
 }
 
 export default function MultiLobby() {
@@ -134,7 +106,6 @@ export default function MultiLobby() {
   const [createdRoom, setCreatedRoom] = useState<RoomState | null>(null);
   const [currentRoom, setCurrentRoom] = useState<RoomState | null>(null);
   const [currentRole, setCurrentRole] = useState<'player' | 'spectator'>('player');
-  const [copied, setCopied] = useState(false);
   const [searching, setSearching] = useState(false);
   const [creating, setCreating] = useState(false);
   const [matchCooldownDeadline, setMatchCooldownDeadline] = useState<number | null>(null);
@@ -550,17 +521,6 @@ export default function MultiLobby() {
     });
   };
 
-  const copyCode = async () => {
-    if (!createdRoom) return;
-    try {
-      await navigator.clipboard.writeText(createdRoom.id);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      toast.error(t('multi.copyFailed'));
-    }
-  };
-
   return (
     <Page title={t('multi.title')} icon={<Globe size={17} />}>
       {occupiedDialog}
@@ -606,12 +566,7 @@ export default function MultiLobby() {
             <Check size={16} color="var(--success)" />
             {t('multi.roomCreated')}
           </h3>
-          <p className="muted">{t('multi.shareCode')}</p>
-          <div className="room-code-display">{createdRoom.id}</div>
-          <button className="btn btn-accent" onClick={() => void copyCode()}>
-            {copied ? <Check size={15} /> : <Copy size={15} />}
-            {copied ? t('multi.copied') : t('multi.copyCode')}
-          </button>
+          <RoomCodeShare code={createdRoom.id} />
           <p className="muted multi-lobby-created-meta">
             {t('multi.database', { type: difficultyLabel(t, createdRoom.dbType) })} · {createdRoom.gameMode === 'relay' ? t('multi.relayRounds', { rounds: createdRoom.totalRounds ?? 3 }) : t('multi.format', { bo: createdRoom.boType })} · {t('multi.roomCapacity', { current: createdRoom.players.length, max: createdRoom.maxPlayers ?? 2 })} · {createdRoom.allowSpectators ? t('multi.allowSpectating') : t('multi.denySpectating')} · {createdRoom.verifiedOnly ? t('multi.verifiedRoomOnly') : t('multi.anyoneCanJoin')}
             {' · '}{createdRoom.anonymous ? t('multi.anonymousRoom') : t('multi.showNames')}

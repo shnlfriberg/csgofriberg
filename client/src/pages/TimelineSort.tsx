@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, CalendarDays, Gamepad2, History, ListOrdered, LogOut, Play as PlayIcon, RotateCcw, Users } from 'lucide-react';
+import { ArrowLeft, CalendarDays, Database, Gamepad2, History, ListOrdered, LogOut, Play as PlayIcon, RotateCcw, Users } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import Page from '../components/Page';
 import GameRules from '../components/GameRules';
@@ -15,6 +15,7 @@ import { Friend } from '../timeline-sort/Friend';
 import { DailyBoard } from '../timeline-sort/DailyBoard';
 import { DifficultySelect } from '../timeline-sort/DifficultySelect';
 import { HandSelect } from '../timeline-sort/HandSelect';
+import { TimelineDialog } from '../timeline-sort/TimelineReplay';
 import { PoolCounts } from '../timeline-sort/PoolCounts';
 import { MODES, modeRuleLabel, read, write, timelineDraftKey, type Draft, type Game, type Hand, type Mode, type PoolSummary, type Scene } from '../timeline-sort/types';
 import '../timeline-sort/timeline.css';
@@ -288,6 +289,9 @@ export default function TimelineSort() {
   const inSoloGame = scene !== 'friend' && params.get('play') === '1';
   const backLabel = t(!scene ? 'location.entertainment' : inSoloGame ? 'card.back' : 'timeline.title');
   const backTo = !scene ? '/entertainment' : inSoloGame ? '?scene=' + scene : '?';
+  const [bankOpen, setBankOpen] = useState(false);
+  const [bankFailed, setBankFailed] = useState(false);
+  const [bankRetry, setBankRetry] = useState(0);
   const [info, setInfo] = useState<(PoolSummary & {
     total: number;
     first?: string;
@@ -297,16 +301,17 @@ export default function TimelineSort() {
   useEffect(() => {
     let active = true;
     // A first visit must establish one guest cookie before the HTTP pool request and room socket use it.
+    setBankFailed(false);
     prepareIdentity()
       .then(() => active ? api.get('/timeline-sort/info') : undefined)
       .then((r) => {
         if (active && r) setInfo(r.data);
       })
-      .catch(() => {});
+      .catch(() => { if (active) setBankFailed(true); });
     return () => {
       active = false;
     };
-  }, []);
+  }, [bankRetry]);
   return (
     <Page
       title={scene ? t('timeline.title') + ' · ' + t('timeline.' + scene) : t('timeline.title')}
@@ -330,9 +335,11 @@ export default function TimelineSort() {
             <Link className="btn btn-ghost btn-sm" to="/stats?variant=timeline-sort">
               <History size={16} />{t('timeline.history')}
             </Link>
-            {info && (
-              <details>
-                <summary>{t('timeline.bankInfo')}</summary>
+            <button type="button" className="btn btn-ghost btn-sm" aria-haspopup="dialog" onClick={() => setBankOpen(true)}>
+              <Database size={16} />{t('timeline.bankInfo')}
+            </button>
+            {bankOpen && <TimelineDialog title={t('timeline.bankInfo')} close={() => setBankOpen(false)}>
+              {info ? <>
                 {info.first && <p className="muted">{t('timeline.catalogMeta', { ...info })}</p>}
                 <PoolCounts counts={info} />
                 {info.categories && (
@@ -347,8 +354,9 @@ export default function TimelineSort() {
                       ))}
                   </dl>
                 )}
-              </details>
-            )}
+              </> : bankFailed ? <p role="alert">{t('stats.loadFailed')} <button className="btn btn-ghost btn-sm" onClick={() => setBankRetry(n => n + 1)}>{t('timeline.retry')}</button></p>
+                : <p role="status">{t('common.loading')}</p>}
+            </TimelineDialog>}
           </div>
         </>}
       </div>
