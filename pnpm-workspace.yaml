@@ -8,7 +8,7 @@ allowBuilds:
   sharp: true
 overrides:
   # Socket.IO and its adapters still request older WebSocket transports.
-  'engine.io@>=6.0.0 <6.6.12': 6.6.12
+  'engine.io@>=6.0.0 <6.6.13': 6.6.13
   'ws@>=8.0.0 <8.23.0': 8.23.0
   # concurrently 9 pins an older release; 1.11 fixes command quoting injection.
   shell-quote: 1.11.0
