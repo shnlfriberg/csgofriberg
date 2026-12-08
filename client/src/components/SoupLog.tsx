@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp } from 'lucide-react';
 import type { SoupEvent } from '../turtleSoup';
 import { countryLabel } from '../utils/playerGeography';
 import { playerRoleLabel } from '../utils/playerRoles';
+import { teamLabel } from '../utils/playerTeam';
 
 export default function SoupLog({ events, newestFirst = false }: { events: SoupEvent[]; newestFirst?: boolean }) {
   const { t } = useTranslation();
@@ -16,7 +17,8 @@ export default function SoupLog({ events, newestFirst = false }: { events: SoupE
         const value = event.field === 'nationality' ? countryLabel(t, String(event.value))
           : event.field === 'role' ? playerRoleLabel(String(event.value))
           : event.field === 'isActive' ? t(event.value ? 'soup.active' : 'soup.retired')
-          : event.field === 'team' && event.value === '' ? t('soup.noTeam') : String(event.value);
+          : event.field === 'team' ? teamLabel(t, String(event.value)) || t('soup.noTeam')
+          : String(event.value);
         question = t('soup.question', { field: t(`soup.${event.field}`), value });
       }
       return <li key={event.requestId} className={`soup-event soup-${level}`}>

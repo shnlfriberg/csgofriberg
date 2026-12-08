@@ -7,6 +7,7 @@ import {
   MultiplayerGuessFeedback,
 } from '../types';
 import { playerRoleLabel } from '../utils/playerRoles';
+import { teamLabel } from '../utils/playerTeam';
 import { countryLabel } from '../utils/playerGeography';
 import { useTranslation } from 'react-i18next';
 
@@ -104,7 +105,7 @@ function GuessBoard({
                   )}
                   {'hidden' in g ? null : g.nickname}
                 </td>
-                <Cell attr={g.attributes.team} label={columns[1]} />
+                <Cell attr={g.attributes.team} label={columns[1]} format={(value) => teamLabel(t, value)} />
                 <Cell
                   attr={g.attributes.nationality}
                   label={columns[2]}

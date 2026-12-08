@@ -15,6 +15,7 @@ import { AVAILABLE_DIFFICULTIES } from '../config/difficulties';
 import { difficultyLabel } from '../utils/difficulty';
 import { countryLabel, geographySearchText, regionLabel } from '../utils/playerGeography';
 import { playerRoleLabel } from '../utils/playerRoles';
+import { teamLabel } from '../utils/playerTeam';
 import { SOUP_FIELDS, SOUP_MAX_ATTEMPTS, type SoupField } from '../turtleSoup';
 
 export default function TurtleSoupGame() {
@@ -62,7 +63,7 @@ function SoupGamePage({ mode }: { mode: string }) {
   };
   const disabled = busy || expired || Boolean(error) || Boolean(pending) || game?.status !== 'playing';
   const questionDisabled = disabled || !options || !game?.remainingQuestions;
-  const teamOptions = useMemo(() => options?.teams.map((team) => ({ value: team, label: team || t('soup.noTeam') })) ?? [], [options, t]);
+  const teamOptions = useMemo(() => options?.teams.map((team) => ({ value: team, label: teamLabel(t, team) || t('soup.noTeam') })) ?? [], [options, t]);
   const countryOptions = useMemo(() => options?.countries.map((country) => ({
     value: country.nationality,
     label: countryLabel(t, country.nationality),

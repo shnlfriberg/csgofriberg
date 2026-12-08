@@ -1,6 +1,7 @@
 import { ReactNode, useEffect } from 'react';
 import { Globe, Crosshair, Calendar, Shield, Trophy, Layers3 } from 'lucide-react';
 import { playerRoleLabel } from '../utils/playerRoles';
+import { teamLabel } from '../utils/playerTeam';
 import { countryLabel, regionLabel } from '../utils/playerGeography';
 import ModalPortal from './ModalPortal';
 import { useTranslation } from 'react-i18next';
@@ -25,7 +26,7 @@ export function PlayerInfoTable({ answer }: { answer: AnswerInfo }) {
     ? `${nationality} (${regionLabel(t, answer.region)})`
     : nationality;
   const rows: [ReactNode, string, ReactNode][] = [
-    [<Shield size={14} key="i" />, t('player.team'), answer.team || '-'],
+    [<Shield size={14} key="i" />, t('player.team'), teamLabel(t, answer.team) || '-'],
     [<Globe size={14} key="i" />, t('player.nationality'), geography],
     [<Crosshair size={14} key="i" />, t('player.role'), answer.role ? playerRoleLabel(answer.role) : '-'],
     [<Trophy size={14} key="i" />, t('player.majorChampionships'), answer.majorChampionships ?? 0],
