@@ -63,8 +63,10 @@ const stats: PlayerPerformanceStats = {
 };
 
 describe('ReplayDialog', () => {
-  it('updates team labels in saved guesses and the answer when switching languages', async () => {
-    const team = '未签约/已下放';
+  it.each([
+    ['未签约/已下放', 'free agent/benched'],
+    ['退役', 'retired'],
+  ])('updates the saved team %s in guesses and the answer when switching languages', async (team, label) => {
     render(<ReplayDialog onClose={vi.fn()} replay={{
       type: 'single', id: 1, mode: 'easy', status: 'won', guessCount: 2, createdAt: '', finishedAt: '',
       answer: { ...replay.rounds[0].answer, team },
@@ -72,7 +74,7 @@ describe('ReplayDialog', () => {
     }} />);
     expect(screen.getAllByRole('cell', { name: team })).toHaveLength(2);
     await act(async () => { await i18n.changeLanguage('en'); });
-    expect(screen.getAllByRole('cell', { name: 'free agent/benched' })).toHaveLength(2);
+    expect(screen.getAllByRole('cell', { name: label, exact: true })).toHaveLength(2);
     expect(screen.getByRole('cell', { name: 'NIP' })).toHaveClass('wrong');
   });
 
