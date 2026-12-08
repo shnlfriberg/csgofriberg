@@ -20,7 +20,7 @@ const key = 'csgofriberg_soup_session_guest_beginner';
 const base: SoupGame = { gameId: 'soup1', mode: 'beginner', variant: 'turtle-soup', version: 0,
   status: 'playing', maxQuestions: 24, remainingQuestions: 24, questionCount: 0, guessCount: 0, guessUnlocked: true, events: [] };
 const answer = { id: 2, nickname: 'Snapshot Answer', team: 'Team', nationality: 'CN', region: 'Asia', age: 25, role: 'Rifler', isActive: true, majorChampionships: 1, majorAppearances: 5 };
-const options = { teams: ['Team', 'Team Two', 'Other', ''], countries: [
+const options = { teams: ['Team', 'Team Two', 'Other', '未签约/已下放', ''], countries: [
   { nationality: '中国', region: '亚洲' }, { nationality: '丹麦', region: '欧洲' },
 ] };
 let state: SoupGame;
@@ -87,6 +87,24 @@ describe('Turtle Soup interactions', () => {
     await user.click(button);
     await ready();
     expect(post.mock.calls.at(-1)![1].value).toBe('');
+  });
+
+  it('shows the English team label in suggestions and history and submits the saved team value', async () => {
+    const team = '未签约/已下放';
+    await i18n.changeLanguage('en');
+    renderGame();
+    const input = await screen.findByPlaceholderText('Search teams');
+    await waitFor(() => expect(input).toBeEnabled());
+    const user = userEvent.setup();
+    await user.type(input, 'benched');
+    state = { ...base, version: 1, questionCount: 1, remainingQuestions: 23, events: [
+      { type: 'question', field: 'team', value: team, level: 'correct', requestId: 'q1', elapsedMs: 1 },
+    ] };
+    await user.click(screen.getByRole('option', { name: 'free agent/benched' }));
+    expect(post).toHaveBeenLastCalledWith('/game/soup1/question', {
+      field: 'team', value: team, version: 0, requestId: expect.any(String),
+    });
+    expect(await screen.findByRole('listitem')).toHaveTextContent('free agent/benched');
   });
 
   it.each([['zh', '中'], ['zh', 'zhongguo'], ['zh', 'zg'], ['en', 'Chi'], ['ja', '中']])('searches translated countries and submits the snapshot value (%s: %s)', async (language, query) => {

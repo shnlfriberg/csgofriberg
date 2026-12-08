@@ -166,6 +166,7 @@ export const resources = {
         team: '战队', nationality: '国家或地区', age: '年龄', role: '位置',
         majorChampionships: 'Major 冠军数', majorAppearances: 'Major 次数', difficulties: '所属难度', status: '状态', nickname: '昵称',
         roles: { rifler: '步枪手', awper: '狙击手', coach: '教练' },
+        freeAgentOrBenched: '未签约/已下放',
       },
       guess: {
         placeholder: '输入选手昵称...', submit: '提交猜测', submitting: '提交中...',
@@ -392,6 +393,7 @@ export const resources = {
       player: {
         team: 'Team', nationality: 'Country or region', age: 'Age', role: 'Role', majorChampionships: 'Major titles', majorAppearances: 'Major appearances', difficulties: 'Difficulties', status: 'Status', nickname: 'Nickname',
         roles: { rifler: 'Rifler', awper: 'AWPer', coach: 'Coach' },
+        freeAgentOrBenched: 'free agent/benched',
       },
       guess: {
         placeholder: 'Enter a player nickname...', submit: 'Submit guess', submitting: 'Submitting...',
@@ -608,6 +610,7 @@ export const resources = {
       player: {
         team: 'チーム', nationality: '国・地域', age: '年齢', role: '役割', majorChampionships: 'Major 優勝数', majorAppearances: 'Major 出場数', difficulties: '所属難易度', status: '状態', nickname: 'ニックネーム',
         roles: { rifler: 'ライフラー', awper: 'AWPer', coach: 'コーチ' },
+        freeAgentOrBenched: 'フリーエージェント/ベンチ',
       },
       guess: {
         placeholder: '選手のニックネームを入力...', submit: '予想を送信', submitting: '送信中...',

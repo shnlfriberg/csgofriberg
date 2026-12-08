@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import ReplayDialog, { type MultiReplay } from '../../src/components/ReplayDialog';
@@ -11,7 +11,7 @@ const guess = {
   correct: false,
   attributes: {
     nationality: { value: 'CN', level: 'wrong' as const },
-    team: { value: 'Team', level: 'wrong' as const },
+    team: { value: 'NIP', level: 'wrong' as const },
     age: { value: 20, level: 'wrong' as const },
     role: { value: 'Rifler', level: 'wrong' as const },
     majorChampionships: { value: 0, level: 'wrong' as const },
@@ -63,6 +63,19 @@ const stats: PlayerPerformanceStats = {
 };
 
 describe('ReplayDialog', () => {
+  it('updates team labels in saved guesses and the answer when switching languages', async () => {
+    const team = '未签约/已下放';
+    render(<ReplayDialog onClose={vi.fn()} replay={{
+      type: 'single', id: 1, mode: 'easy', status: 'won', guessCount: 2, createdAt: '', finishedAt: '',
+      answer: { ...replay.rounds[0].answer, team },
+      guesses: [guess, { ...guess, attributes: { ...guess.attributes, team: { value: team, level: 'correct' } } }],
+    }} />);
+    expect(screen.getAllByRole('cell', { name: team })).toHaveLength(2);
+    await act(async () => { await i18n.changeLanguage('en'); });
+    expect(screen.getAllByRole('cell', { name: 'free agent/benched' })).toHaveLength(2);
+    expect(screen.getByRole('cell', { name: 'NIP' })).toHaveClass('wrong');
+  });
+
   it.each([
     ['zh', '海龟汤回放', '接近'],
     ['en', 'Turtle Soup replay', 'Close'],
