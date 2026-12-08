@@ -74,7 +74,7 @@ describe('ReplayDialog', () => {
     }} />);
     expect(screen.getAllByRole('cell', { name: team })).toHaveLength(2);
     await act(async () => { await i18n.changeLanguage('en'); });
-    expect(screen.getAllByRole('cell', { name: label, exact: true })).toHaveLength(2);
+    expect(screen.getAllByRole('cell', { name: label })).toHaveLength(2);
     expect(screen.getByRole('cell', { name: 'NIP' })).toHaveClass('wrong');
   });
 

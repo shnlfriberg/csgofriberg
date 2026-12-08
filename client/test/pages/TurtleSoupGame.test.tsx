@@ -102,7 +102,7 @@ describe('Turtle Soup interactions', () => {
     state = { ...base, version: 1, questionCount: 1, remainingQuestions: 23, events: [
       { type: 'question', field: 'team', value: team, level: 'correct', requestId: 'q1', elapsedMs: 1 },
     ] };
-    await user.click(screen.getByRole('option', { name: label, exact: true }));
+    await user.click(screen.getByRole('option', { name: label }));
     expect(post).toHaveBeenLastCalledWith('/game/soup1/question', {
       field: 'team', value: team, version: 0, requestId: expect.any(String),
     });
