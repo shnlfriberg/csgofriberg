@@ -129,6 +129,59 @@ describe('CS chain authoritative games', () => {
       clock.mockRestore();
     }
   });
+  it.each(['solo', 'friend', 'match'] as const)('settles the fifth miss once in %s and preserves the final score', async scene => {
+    const owners = scene === 'solo' ? [guest().owner] : [guest().owner, guest().owner];
+    const id = await transaction(k => createGame(k, scene, owners, null));
+    const read = (side: number) => transaction(k => gameState(k, id, owners[side].key));
+    let state = await read(0);
+    expect(state.seats.map(s => s.lives)).toEqual(owners.map(() => 5));
+    const guess = (side: number, playerId: number, turn: number, requestId = randomUUID()) =>
+      transaction(k => gameState(k, id, owners[side].key, { playerId, turn, requestId }));
+    const first = state.active;
+    state = await guess(first, 1200, 0);
+    const side = state.active;
+    // The alias of the accepted player is a repeat for either participant.
+    const request = randomUUID();
+    const retries = await Promise.all([guess(side, 1230, 1, request), guess(side, 1230, 1, request)]);
+    expect(retries.map(r => [r.feedback, r.seats[side].lives])).toEqual([['repeat', 4], ['repeat', 4]]);
+    expect((await guess(side, 1233, 1)).seats[side].lives).toBe(4);
+    const other = owners.length === 2 ? 1 - side : side;
+    if (other !== side) {
+      const peer = await read(other);
+      expect(peer.seats[side].lives).toBe(4);
+      expect(peer.moves.map(m => m.verdict)).toEqual(['correct']);
+    }
+    for (let left = 3; left >= 0; left--) {
+      state = await guess(side, 1231, 1);
+      expect(state.seats[side].lives).toBe(left);
+      expect(state.finished).toBe(left === 0);
+    }
+    expect(state.end).toBe('outOfLives');
+    expect(state.seats[first].score).toBe(1);
+    expect(state.seats[side].outcome).toBe(scene === 'solo' ? 'outOfLives' : 'loss');
+    if (other !== side) expect((await read(other)).seats[other]).toMatchObject({ outcome: 'win', lives: 5 });
+    expect((await guess(side, 1201, 1)).seats).toEqual(state.seats);
+    expect(await db('chain_moves').where({ game_id: id })).toHaveLength(6);
+    const stats = await career(owners[other].key);
+    expect(stats[scene].played).toBe(1);
+    if (scene !== 'solo') expect(stats[scene].win).toBe(1);
+    const next = await transaction(k => createGame(k, scene, owners, null, state));
+    expect((await transaction(k => gameState(k, next, owners[side].key))).seats.map(s => s.lives)).toEqual(owners.map(() => 5));
+  });
+  it('keeps games started under the original clock-only rules playable and replayable', async () => {
+    const owner = guest().owner;
+    const id = await transaction(k => createGame(k, 'solo', [owner], null));
+    const row = await db('chain_games').where({ id }).first();
+    const position = JSON.parse(row.payload);
+    delete position.startingLives;
+    await db('chain_games').where({ id }).update({ payload: JSON.stringify(position) });
+    for (let i = 0; i < 5; i++) {
+      const state = await transaction(k => gameState(k, id, owner.key, { playerId: 1231, turn: 0, requestId: randomUUID() }));
+      expect(state).toMatchObject({ finished: false, maxLives: null, seats: [{ lives: null }] });
+    }
+    await db('chain_games').where({ id }).update({ deadline: Date.now() });
+    expect((await transaction(k => gameState(k, id, owner.key))).end).toBe('timeout');
+  });
   it('applies simultaneous retries once and rejects a stale hand in a race', async () => {
     const owners = [guest().owner, guest().owner];
     const id = await transaction((k) => createGame(k, 'friend', owners, randomUUID()));

@@ -28,7 +28,8 @@ interface Position {
   active: number;
   first: number;
   clocks: number[];
-  end: 'timeout' | 'full' | null;
+  startingLives?: number;
+  end: 'timeout' | 'full' | 'outOfLives' | null;
 }
 export const guessSchema = z
   .object({
@@ -105,6 +106,7 @@ export async function createGame(
     active: first,
     first,
     clocks,
+    startingLives: 5,
     turn: 0,
     end: null,
   };
@@ -147,6 +149,13 @@ export async function gameState(k: Knex.Transaction, id: string, owner: string |
   const people = new Set(roster.map((r) => r.person)),
     answers = new Set(p.answers.filter((a) => people.has(a)));
   const moves = await k('chain_moves').where({ game_id: id }).orderBy('at').orderBy('turn');
+  // The opening snapshot defines the rules. Older games and replays have no life limit.
+  const maxLives = p.startingLives ?? null;
+  function remainingLives(side: number) {
+    if (maxLives === null) return null;
+    const misses = moves.filter((m) => m.side === side && (m.verdict === 'wrong' || m.verdict === 'repeat'));
+    return Math.max(0, maxLives - misses.length);
+  }
   const accepted = new Set<string>(moves.filter((m) => m.accepted).map((m) => m.accepted));
   const full = () => [...answers].every((a) => accepted.has(a));
   const now = Date.now();
@@ -200,6 +209,9 @@ export async function gameState(k: Knex.Transaction, id: string, owner: string |
             p.active = 1 - p.active;
             deadline = now + p.clocks[p.active];
           }
+        } else if (remainingLives(mine.side) === 0) {
+          p.clocks[p.active] = deadline - now;
+          p.end = 'outOfLives';
         }
       }
     }
@@ -235,6 +247,7 @@ export async function gameState(k: Knex.Transaction, id: string, owner: string |
     serverTime: now,
     finished: !!p.end,
     end: p.end,
+    maxLives,
     feedback: prior?.verdict ?? feedback,
     me: mine?.side ?? -1,
     seats: seats.map((s) => ({
@@ -243,6 +256,7 @@ export async function gameState(k: Knex.Transaction, id: string, owner: string |
       side: s.side,
       outcome: s.outcome,
       remaining: p.clocks[s.side],
+      lives: remainingLives(s.side),
     })),
     roster: p.end ? [] : roster.map(({ id, nickname }) => ({ id, nickname })),
     moves: moves

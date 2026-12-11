@@ -246,7 +246,8 @@ export async function act(o: Owner, a: z.infer<typeof actionSchema>) {
     if (a.action === 'guess') {
       if (!r.gameId || a.gameId !== r.gameId || !a.guess) throw stale();
       const g = await gameState(k, r.gameId, o.key, a.guess);
-      if (r.phase === 'playing' && (g.finished || g.feedback === 'correct')) {
+      const lostLife = g.maxLives !== null && (g.feedback === 'wrong' || g.feedback === 'repeat');
+      if (r.phase === 'playing' && (g.finished || g.feedback === 'correct' || lostLife)) {
         if (g.finished) r.phase = 'finished';
         r.until = g.finished ? Date.now() + RESULT : g.deadline;
         await save(k, r);
