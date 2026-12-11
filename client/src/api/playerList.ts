@@ -10,6 +10,19 @@ interface CachedPlayerList {
   players: PlayerSuggestion[];
 }
 
+export interface GamePlayer extends PlayerSuggestion {
+  hasPhoto?: boolean;
+}
+
+export function getGamePlayerList(scope: 'gridRoster' | 'chainGame', key: string) {
+  return api.get<{ players: GamePlayer[] }>('/players/list', { params: { [scope]: key } })
+    .then(response => response.data.players);
+}
+
+export function playerPhotoUrl(id: number, gridRoster?: string) {
+  return '/api/players/' + id + '/photo' + (gridRoster ? '?gridRoster=' + encodeURIComponent(gridRoster) : '');
+}
+
 const STORAGE_KEY = 'player-list-v1';
 const REVALIDATE_INTERVAL_MS = 30_000;
 const LEET_EQUIVALENTS: Record<string, string> = {

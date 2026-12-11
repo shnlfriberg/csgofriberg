@@ -130,6 +130,27 @@ export async function createGame(
   return id;
 }
 
+async function eligibleRoster(k: Knex, position: Position) {
+  const enabled = await eligibility(k);
+  return position.roster.filter(r => enabled.get(r.id) === r.generation);
+}
+
+export async function chainPlayerList(k: Knex, id: string, owner: string) {
+  const row = await k('chain_games as g').join('chain_seats as s', 's.game_id', 'g.id')
+    .where('g.id', id)
+    .where(function () {
+      this.where(function () {
+        this.where('g.scene', 'solo').orWhere('g.finished', true);
+      }).where('s.career_owner', owner).orWhere(function () {
+        this.whereNot('g.scene', 'solo').where('g.finished', false).where('s.owner', owner);
+      });
+    })
+    .first('g.payload', 'g.finished');
+  if (!row) throw missing();
+  const roster = row.finished ? [] : await eligibleRoster(k, JSON.parse(row.payload));
+  return { version: id + '-' + roster.length, players: roster.map(({ id, nickname }) => ({ id, nickname })) };
+}
+
 export async function gameState(k: Knex.Transaction, id: string, owner: string | null, guess?: Guess) {
   const g = await lockRow(k, 'chain_games', { id });
   if (!g) throw missing();
@@ -144,8 +165,7 @@ export async function gameState(k: Knex.Transaction, id: string, owner: string |
     await k('players').where({ id: guess.playerId }).forShare().first('id');
     await k('grid_player_access').where({id:guess.playerId}).forShare().first('id');
   }
-  const enabled = await eligibility(k);
-  const roster = p.roster.filter((r) => enabled.get(r.id) === r.generation);
+  const roster = await eligibleRoster(k, p);
   const people = new Set(roster.map((r) => r.person)),
     answers = new Set(p.answers.filter((a) => people.has(a)));
   const moves = await k('chain_moves').where({ game_id: id }).orderBy('at').orderBy('turn');
@@ -258,7 +278,7 @@ export async function gameState(k: Knex.Transaction, id: string, owner: string |
       remaining: p.clocks[s.side],
       lives: remainingLives(s.side),
     })),
-    roster: p.end ? [] : roster.map(({ id, nickname }) => ({ id, nickname })),
+    eligibleCount: p.end ? 0 : roster.length,
     moves: moves
       .filter((m) => m.accepted || m.side === mine?.side)
       .map((m) => ({

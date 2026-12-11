@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { db } from '../../src/db/knex';
+import { gridPlayerList, playerPhoto } from '../../src/grid/playerList';
 import { ensureSchema } from '../../src/db/schema';
 import { assertDatabaseReady } from '../../src/db/ready';
 import { transaction } from '../../src/card-link/transaction';
@@ -39,7 +40,7 @@ type View = {
   finished: boolean;
   guessCount: number;
   version: number;
-  people: { id: number }[];
+  rosterVersion: string;
   expiresAt: number | null;
   answers?: number[][];
 };
@@ -108,7 +109,8 @@ describe('Grid single-player games', () => {
       const games = [];
       for (const difficulty of ['beginner', 'normal'] as const) {
         const g = (await gridSolo.start(ctx, mode, { difficulty })) as View;
-        expect(g.people.map((p) => p.id).sort()).toEqual(
+        expect(g).not.toHaveProperty('people');
+        expect((await gridPlayerList(g.rosterVersion)).players.map((p) => p.id).sort()).toEqual(
           getDifficultyPlayers(difficulty)
             .map((p) => p.id)
             .sort(),
@@ -149,7 +151,7 @@ describe('Grid single-player games', () => {
     expect(g.answers).toBeUndefined();
     await expect(detail(who.owner.key, 0, { id: g.gameId })).rejects.toThrow('GAME_NOT_FINISHED');
     await expect(gridSolo.state(guest(), g.gameId)).rejects.toThrow('GAME_NOT_FOUND');
-    const miss = g.people.find((v) => !p.answers[0].includes(v.id))!.id,
+    const miss = (await gridPlayerList(g.rosterVersion)).players.find((v) => !p.answers[0].includes(v.id))!.id,
       req = randomUUID();
     const wrong = await submit(who, g, 0, miss, req);
     expect(wrong).toMatchObject({ guessCount: 1, score: 0 });
@@ -173,7 +175,7 @@ describe('Grid single-player games', () => {
     const repeats = p.answers.flat().filter((id, i, a) => a.indexOf(id) !== i);
     for (let cell = 0; cell < 7; cell++)
       g = await submit(w, g, cell, p.answers[cell].find((id) => repeats.includes(id)) ?? p.answers[cell][0]);
-    const miss = g.people.find(person => !p.answers[7].includes(person.id))!;
+    const miss = (await gridPlayerList(g.rosterVersion)).players.find(person => !p.answers[7].includes(person.id))!;
     for (let count = 8; count <= 18; count++) {
       g = await submit(w, g, 7, miss.id);
       expect(g).toMatchObject({ finished: false, score: 7, guessCount: count });
@@ -195,7 +197,7 @@ describe('Grid single-player games', () => {
   it('counts scored boards across difficulties and keeps paged history and replays scoped to their owner', async () => {
     const who = guest(), owner = who.owner.key;
     const active = await start(who), board = await puzzle(active.gameId);
-    const miss = active.people.find(p => !board.answers[0].includes(p.id))!.id, hit = board.answers[0][0];
+    const miss = (await gridPlayerList(active.rosterVersion)).players.find(p => !board.answers[0].includes(p.id))!.id, hit = board.answers[0][0];
     const wrong = await submit(who, active, 0, miss);
     const correct = await submit(who, wrong, 0, hit);
     expect(correct).not.toHaveProperty('guesses');
@@ -332,7 +334,10 @@ describe('Grid single-player games', () => {
     };
     const result = await transaction((k) => change(k, patch, 0, true, true, 'test'));
     const restored = (await gridSolo.state(owner, oldGame.gameId)) as View;
-    expect(restored.people.find((p) => p.id === 1000)).toMatchObject({ portrait });
+    expect(restored).not.toHaveProperty('people');
+    expect((await gridPlayerList(restored.rosterVersion)).players.find(p => p.id === 1000))
+      .toEqual({ id: 1000, nickname: 'GridPlayer0', hasPhoto: true });
+    expect(await playerPhoto(1000, restored.rosterVersion)).toBe(portrait);
     expect(restored.guessCount).toBe(oldGame.guessCount);
     expect(await puzzle(oldGame.gameId)).toEqual(frozen);
     const conflicting = { ...patch, players: [{ ...patch.players[0], facts: [{ ...f, value: 0 }] }] };

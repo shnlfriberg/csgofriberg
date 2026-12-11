@@ -1,5 +1,4 @@
 export type Header = { kind: string; value: string; image?: string };
-export type Person = { id: number; nickname: string; portrait?: string };
 export type Game = {
   variant: 'grid';
   gameId: string;
@@ -8,7 +7,7 @@ export type Game = {
   day: string | null;
   headers: Header[];
   version: number;
-  people: Person[];
+  rosterVersion: string;
   guessCount: number;
   score: number;
   finished: boolean;

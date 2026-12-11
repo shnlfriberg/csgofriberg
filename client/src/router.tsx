@@ -65,8 +65,8 @@ export const router = createBrowserRouter([
       { path: '/entertainment', element: <Entertainment /> },
       { path: '/entertainment/location', element: <LocationMenu /> },
       { path: '/entertainment/timeline-sort', element: <TimelineSort /> },
-      { path: '/entertainment/cs-chain', element: <ChainPage /> },
-      { path: '/entertainment/grid', element: <GridPage /> },
+      { path: '/entertainment/cs-chain/:scene?', element: <ChainPage /> },
+      { path: '/entertainment/grid/:scene?', element: <GridPage /> },
       { path: '/entertainment/card-link', element: <CardLink /> },
       // The page pauses uploads when unavailable, without discarding its local queue.
       { path: '/entertainment/location/submit', element: <LocationSubmission /> },

@@ -3,7 +3,10 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, Check, EyeOff, Grid3X3, Home, Lightbulb, LogOut, Plus, RotateCcw, Share2, X } from 'lucide-react';
 import { api, errMsg } from '../api/client';
+import { playerPhotoUrl } from '../api/playerList';
+import { useGamePlayerList } from '../api/useGamePlayerList';
 import { ensureGuestSession, hasAuthHint } from '../api/session';
+import { useAuth } from '../store/auth';
 import Page from '../components/Page';
 import { useConfirm } from '../components/ConfirmDialog';
 import type { Difficulty } from './Difficulty';
@@ -118,7 +121,8 @@ export default function Board({
   const { t } = useTranslation(),
     confirm = useConfirm(),
     navigate = useNavigate();
-  const setup = '?scene=' + scene + '&difficulty=' + difficulty;
+  const setup = '/entertainment/grid/' + scene;
+  const owner = useAuth(s => s.user?.id ?? 'guest');
   const [g, setGame] = useState<Game>(),
     [err, setErr] = useState(''),
     [busy, setBusy] = useState(false),
@@ -213,7 +217,7 @@ export default function Board({
   async function act(action: 'guess' | 'giveup' | 'restart' | 'exit', playerId?: number, destination = setup) {
     if (sending.current) return;
     if (!g || !gameId || (action === 'exit' && (g.finished || g.mode === 'daily'))) {
-      if (action === 'exit') navigate(destination);
+      if (action === 'exit') navigate(destination, { state: destination === setup ? { difficulty } : null });
       return;
     }
     sending.current = true;
@@ -229,10 +233,10 @@ export default function Board({
       }
       if (action === 'exit') {
         await api.post(base + '/exit');
-        if (alive.current) navigate(destination);
+        if (alive.current) navigate(destination, { state: destination === setup ? { difficulty } : null });
       } else if (action === 'restart') {
         const { data } = await api.post<Game>(base + '/command', { action, version: g.version });
-        if (alive.current) navigate(setup + '&play=' + data.gameId, { replace: true });
+        if (alive.current) navigate(setup, { replace: true, state: { owner, difficulty, play: data.gameId } });
       } else {
         const { data } = await api.post<Game>(base + '/' + action, {
           version: g.version, requestId: requestId(), ...(action === 'guess' ? { cell, playerId } : {}),
@@ -284,7 +288,11 @@ export default function Board({
       setErr(text);
     }
   }
-  const name = (id: number) => g?.people.find((p) => p.id === id)?.nickname ?? String(id);
+  const roster = useGamePlayerList('gridRoster', g?.rosterVersion);
+  const rosterError = roster.error && (
+    <p role="alert">{roster.error} <button className="btn btn-ghost btn-sm" onClick={roster.retry}>{t('grid.retry')}</button></p>
+  );
+  const name = (id: number) => roster.players.find(p => p.id === id)?.nickname ?? String(id);
   const activeHeader = cell !== null && g ? [g.headers[3 + Math.floor(cell / 3)], g.headers[cell % 3]] : [];
   return (
     <Page title={t('grid.title') + ' · ' + t('grid.' + (day || replay ? 'replay' : scene))} className="ent-page grid-page" icon={<Grid3X3 />}
@@ -298,13 +306,16 @@ export default function Board({
           onClick={() => void act('exit')}><LogOut size={15} /><span className="btn-text">{t('timeline.exit')}</span></button>
         <button className="btn btn-ghost btn-sm" aria-label={t('common.home')} disabled={busy}
           onClick={() => void act('exit', undefined, '/')}><Home size={15} /><span className="btn-text">{t('common.home')}</span></button>
-      </> : <Link className="btn btn-ghost btn-sm" aria-label={t(replay ? 'grid.career' : 'card.back')} to={backTo ?? (replay ? '/stats?variant=grid&difficulty=' + difficulty : setup)}>
+      </> : <Link className="btn btn-ghost btn-sm" aria-label={t(replay ? 'grid.career' : 'card.back')}
+        to={backTo ?? (replay ? '/stats?variant=grid&difficulty=' + difficulty : setup)}
+        state={backTo || replay ? null : { difficulty }}>
         <ArrowLeft size={16} /><span className="btn-text">{t(replay ? 'grid.career' : 'card.back')}</span></Link>}>
       <div className="grid-wrap">
+        {cell === null && rosterError}
         {err && (
           <p role="alert">
             {err}{' '}
-            {closed ? <Link className="btn" to={setup} replace>{t('card.back')}</Link>
+            {closed ? <Link className="btn" to={setup} state={{ difficulty }} replace>{t('card.back')}</Link>
               : <button className="btn" onClick={() => setRequest((v) => v + 1)}>{t('grid.retry')}</button>}
           </p>
         )}
@@ -347,7 +358,7 @@ export default function Board({
                       m = g.cells[i],
                       answer = g.answers?.[i],
                       showId = g.finished && !m?.correct ? answer?.[0] : m?.playerId;
-                    const p = g.people.find((p) => p.id === showId);
+                    const p = roster.players.find(p => p.id === showId);
                     return (
                       <button
                         key={col}
@@ -364,8 +375,8 @@ export default function Board({
                           setCell(i);
                         }}
                       >
-                        {!hide && p?.portrait && (
-                          <img className="grid-face" alt="" src={'/api/grid/media/' + p.portrait} />
+                        {!hide && p?.hasPhoto && (
+                          <img className="grid-face" alt="" src={playerPhotoUrl(p.id, g.rosterVersion)} />
                         )}
                         {m ? (
                           <span className="grid-mark">
@@ -426,6 +437,7 @@ export default function Board({
           )}
           {g.finished ? (
             <>
+              {rosterError}
               <h3>{t('grid.answers')}</h3>
               {detailErr && (
                 <p role="alert">
@@ -468,8 +480,8 @@ export default function Board({
                 </div>
               ))}
             </>
-          ) : (
-            <PlayerPicker people={g.people} busy={busy} onPick={(id) => void act('guess', id)} />
+          ) : roster.loading ? <p>{t('grid.loading')}</p> : rosterError || (
+            <PlayerPicker people={roster.players} rosterVersion={g.rosterVersion} busy={busy} onPick={(id) => void act('guess', id)} />
           )}
         </Popup>
       )}

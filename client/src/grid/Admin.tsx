@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, errMsg } from '../api/client';
+import { playerPhotoUrl } from '../api/playerList';
 import { FilterSelect, Panel, SearchBox, Segmented } from '../components/admin/ui';
 import { clue } from './Clue';
 import type { Header } from './types';
@@ -312,7 +313,7 @@ export default function Admin() {
         {!person && <p role="status" className="muted">{L('noPlayers')}</p>}
         {person && (
           <>
-            {profile?.portrait && <img className="grid-admin-portrait" src={'/api/grid/media/' + profile.portrait} alt={person.nickname} />}
+            {profile?.portrait && <img key={profile.portrait} className="grid-admin-portrait" src={playerPhotoUrl(person.id)} alt={person.nickname} />}
             <div className="grid-admin-facts">
               {profile?.facts.map((x) => (
                 <button className="btn btn-sm" key={x.key} title={x.evidence} onClick={() => setF({ ...x })}>

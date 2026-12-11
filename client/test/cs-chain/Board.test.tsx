@@ -3,6 +3,10 @@ import { describe, expect, it, vi } from 'vitest';
 import '../../src/i18n';
 import Board, { countdown } from '../../src/cs-chain/Board';
 import type { Game } from '../../src/cs-chain/types';
+const get = vi.hoisted(() => vi.fn(async () => ({ data: { players: [
+  { id: 1, nickname: 's1mple' }, { id: 2, nickname: 'NiKo' },
+] } })));
+vi.mock('../../src/api/client', () => ({ api: { get }, errMsg: String }));
 
 function fixture(): Game {
   const now = Date.now();
@@ -20,10 +24,7 @@ function fixture(): Game {
     maxLives: 5,
     feedback: null,
     seats: ['A', 'B'].map((name, side) => ({ name, side, score: 0, outcome: null, remaining: 60000, lives: 5 })),
-    roster: [
-      { id: 1, nickname: 's1mple' },
-      { id: 2, nickname: 'NiKo' },
-    ],
+    eligibleCount: 2,
     moves: [],
   };
 }
@@ -43,13 +44,13 @@ describe('chain board', () => {
     board.rerender(<Board game={{ ...g, maxLives: null }} />);
     expect(screen.queryByRole('img')).toBeNull();
   });
-  it('searches every eligible nickname, ignores IME confirmation and clears the field on handoff', () => {
+  it('searches every eligible nickname, ignores IME confirmation and clears the field on handoff', async () => {
     const pick = vi.fn(),
       g = fixture(),
       v = render(<Board game={g} onPick={pick} />);
     const input = screen.getByRole('combobox');
     fireEvent.change(input, { target: { value: 'ＳＩｍ' } });
-    expect(screen.getByRole('option', { name: 's1mple' })).toBeInTheDocument();
+    expect(await screen.findByRole('option', { name: 's1mple' })).toBeInTheDocument();
     fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 });
     expect(pick).not.toHaveBeenCalled();
     fireEvent.keyDown(input, { key: 'Enter' });

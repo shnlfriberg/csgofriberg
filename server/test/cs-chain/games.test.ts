@@ -6,7 +6,7 @@ import { assertDatabaseReady } from '../../src/db/ready';
 import { fingerprint, transaction } from '../../src/card-link/transaction';
 import { activateEdition, buildRoster, type Edition } from '../../src/grid/catalog';
 import { buildCatalog, defaults, publish } from '../../src/cs-chain/catalog';
-import { chainSolo, createGame, gameState, claimChain, expireSolo } from '../../src/cs-chain/games';
+import { chainPlayerList, chainSolo, createGame, gameState, claimChain, expireSolo } from '../../src/cs-chain/games';
 import { createRoom, joinRoom, checkDeadline, isMember, act } from '../../src/cs-chain/rooms';
 import { lookupOccupancy } from '../../src/rooms/kernel/occupancy';
 import { career } from '../../src/cs-chain/stats';
@@ -72,8 +72,11 @@ describe('CS chain authoritative games', () => {
       open = () => chainSolo.start(ctx, 'practice', {}) as ReturnType<typeof gameState>;
     const g = await open();
     expect((await open()).gameId).toBe(g.gameId);
-    expect(g.roster.some((p) => p.id === 1232)).toBe(false);
-    expect(g.roster.some((p) => p.id === 1233)).toBe(false);
+    expect(g).not.toHaveProperty('roster');
+    const roster = (await chainPlayerList(db, g.gameId, ctx.owner.key)).players;
+    expect(roster).toHaveLength(g.eligibleCount);
+    expect(roster.some(p => p.id === 1232 || p.id === 1233)).toBe(false);
+    await expect(chainPlayerList(db, g.gameId, guest().owner.key)).rejects.toThrow('GAME_NOT_FOUND');
     const move = (id: number, turn: number, requestId = randomUUID()) =>
       transaction((k) => gameState(k, g.gameId, ctx.owner.key, { playerId: id, turn, requestId }));
     const rid = randomUUID();
@@ -85,12 +88,13 @@ describe('CS chain authoritative games', () => {
     await expect(chainSolo.start(guest(), 'practice', {})).rejects.toMatchObject({ code: 'CHAIN_NO_TOPIC' });
     await db('players').where({ id: 1229 }).update({ is_enabled: true });
     expect((await move(1229, 1)).feedback).toBe('unavailable');
+    expect((await chainPlayerList(db, g.gameId, ctx.owner.key)).players.some(p => p.id === 1229)).toBe(false);
     let v = g;
     for (let n = 1; n < 29; n++) v = await move(1200 + n, n);
     expect(v.end).toBe('full');
     expect(v.seats[0].score).toBe(29);
     const fresh = await open();
-    expect(fresh.roster.some((p) => p.id === 1229)).toBe(true);
+    expect((await chainPlayerList(db, fresh.gameId, ctx.owner.key)).players.some(p => p.id === 1229)).toBe(true);
     await db('chain_games').where({ id: fresh.gameId }).update({ deadline: Date.now() });
     await expireSolo();
     await claimChain(ctx.owner.guestKey, 444);

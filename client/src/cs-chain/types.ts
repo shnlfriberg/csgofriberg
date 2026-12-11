@@ -18,7 +18,7 @@ export interface Game {
   maxLives: number | null;
   feedback: string | null;
   seats: { name: string; side: number; score: number; outcome: Outcome | null; remaining: number; lives: number | null }[];
-  roster: { id: number; nickname: string }[];
+  eligibleCount: number;
   moves: { side: number; nickname: string; at: number; remaining: number; verdict: string }[];
 }
 export interface Room {
