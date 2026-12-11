@@ -32,7 +32,7 @@ export function decodeOccupancy(value: string | null | undefined): OccupancyRef 
   if (separator < 0) return { game: 'classic', roomId: value };
   const game = value.slice(0, separator) as GameId;
   const roomId = value.slice(separator + 1);
-  if (!roomId || (game !== 'location' && game !== 'card-link' && game !== 'timeline-sort')) return null;
+  if (!roomId || (game !== 'location' && game !== 'card-link' && game !== 'timeline-sort' && game !== 'cs-chain')) return null;
   return { game, roomId };
 }
 

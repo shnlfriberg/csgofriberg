@@ -83,7 +83,8 @@ describe("admin career inspection", () => {
 
   it("loads approved data, keeps drafts on player switching and never rebases a stale edit on refresh", async () => {
     const rows = [{ playerId: 1, nickname: "First", enabled: true, revision: 1, career }, { playerId: 2, nickname: "Second", enabled: true, revision: 1, career: null }];
-    vi.mocked(api.get).mockImplementation(async (url) => ({ data: url.includes("reviews") ? [] : rows }));
+    vi.mocked(api.get).mockImplementation(async (url) => url.includes("reviews")
+      ? { data: [], headers: { 'x-review-page': '0', 'x-total-count': '0' } } : { data: rows });
     vi.mocked(api.post).mockResolvedValue({ data: {} });
     const view = renderWithProviders(<AdminCardLink />);
     fireEvent.click(await screen.findByRole("button", { name: /First #1/ }));

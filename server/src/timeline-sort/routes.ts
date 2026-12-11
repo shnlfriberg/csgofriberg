@@ -10,7 +10,7 @@ import { storeThumbnail, checkReferences } from './media';
 import { availability } from './features';
 import { career } from './career';
 import { adminEvents } from './adminEvents';
-import { activeCatalogSummary, catalogInfo, changeCatalog, inspectManifest, mergeManifest } from './catalog';
+import { activeCatalogSummary, catalogInfo, changeCatalog, inspectPlayerManifest, mergeManifest } from './catalog';
 import { difficulty, handSize, ruleVersion, submission } from './rules';
 import { gameView, owned, start, submitIn, today } from './games';
 import { dailyBoard, replay, replays, summary } from './stats';
@@ -209,7 +209,7 @@ timelineAdmin.post(
     if (Number(current.revision) !== req.body.revision) throw new HttpError(409, 'STALE_ROUND');
     const previous = await db('timeline_releases').where({ version: current.version }).first('payload');
     const previousCards = JSON.parse(previous.payload).cards;
-    const entry = inspectManifest(
+    const entry = await inspectPlayerManifest(db,
       req.body.importMode === 'merge' ? mergeManifest(previousCards, req.body.manifest) : req.body.manifest,
     );
     const importedCards = JSON.parse(entry.payload).cards;

@@ -2,6 +2,7 @@ import type { Knex } from 'knex';
 import { createHash } from 'node:crypto';
 import seed from './starter.json';
 import { db } from '../db/knex';
+import { bindRelease } from './playerBindings';
 import { HttpError } from '../middleware/common';
 import { lockRow, transaction } from '../card-link/transaction';
 import { z } from 'zod';
@@ -63,7 +64,15 @@ function requireAllModes(summary: CatalogSummary) {
     });
 }
 
+export async function inspectPlayerManifest(k: Knex, input: unknown) {
+  return describeManifest((await bindRelease(k, parseManifest(input))).map(card => cardSchema.parse(card)), true);
+}
+
 export function inspectManifest(input: unknown, { requirePlayable = true } = {}) {
+  return describeManifest(parseManifest(input), requirePlayable);
+}
+
+function parseManifest(input: unknown) {
   const parsed = manifest.safeParse(input);
   if (!parsed.success)
     throw new HttpError(400, 'VALIDATION_FAILED', {
@@ -72,6 +81,10 @@ export function inspectManifest(input: unknown, { requirePlayable = true } = {})
   const cards = parsed.data.cards.sort((a, b) => a.id.localeCompare(b.id, 'en'));
   if (new Set(cards.map((c) => c.id)).size !== cards.length)
     throw new HttpError(400, 'VALIDATION_FAILED', { reason: 'duplicate-id' });
+  return cards;
+}
+
+function describeManifest(cards: SourceCard[], requirePlayable: boolean) {
   const summary = summarize(cards);
   if (requirePlayable) requireAllModes(summary);
   // A JSON export with reordered object fields represents the same revision. Array order is meaningful.

@@ -29,6 +29,8 @@ import {
 import { Segmented } from '../components/admin/ui';
 import '../styles/admin-console.css';
 
+const ChainAdmin = lazy(() => import('../cs-chain/Admin'));
+const GridAdmin = lazy(() => import('../grid/Admin'));
 const TimelineAdmin = lazy(() => import('../timeline-sort/Admin'));
 const TimelineNewsAdmin = lazy(() => import('../timeline-sort/NewsLibraryAdmin').then(module => ({ default: module.NewsLibraryAdmin })));
 const timelinePages = {
@@ -79,6 +81,7 @@ export default function Admin() {
   const [cardTab, setCardTab] = useAdminTab<CardTab>('card-link', CARD_TABS, 'careers');
   const [locationVisited, setLocationVisited] = useState(false);
   const [cardVisited, setCardVisited] = useState(false);
+  const [reviewQueue, setReviewQueue] = useState<'players' | 'careers'>('players');
   const [timelineVisited, setTimelineVisited] = useState<ReadonlySet<string>>(() => new Set());
   const [navOpen, setNavOpen] = useState(false);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -236,9 +239,18 @@ export default function Admin() {
           {section === 'guests' && <AdminGuests />}
           {section === 'reports' && <AdminReports />}
           {section === 'players' && <AdminPlayers />}
-          {section === 'player-changes' && <AdminPlayerChanges />}
+          {section === 'player-changes' && <>
+            <Segmented label={pageTitle} value={reviewQueue} onChange={setReviewQueue} options={[
+              { value: 'players', label: t('adminUi.reviewPlayerFields') },
+              { value: 'careers', label: t('adminUi.reviewCardCareers') },
+            ]} />
+            {reviewQueue === 'players' ? <AdminPlayerChanges /> :
+              <Suspense fallback={<p role="status">{t('common.loading')}</p>}><AdminCardLink tab="reviews" /></Suspense>}
+          </>}
           {section === 'announcements' && <AdminAnnouncements />}
           {section === 'api-tokens' && <AdminApiTokens />}
+          {section === 'cs-chain' && <Suspense><ChainAdmin/></Suspense>}
+          {section === 'grid' && <Suspense><GridAdmin/></Suspense>}
           {section === 'timeline-sort' && tab && <div className="timeline-workspace-tools">
             <Segmented label={pageTitle} value={tab}
               options={timelineTools[item?.tab === 'facts' ? 'review' : 'catalog'].map(option => ({

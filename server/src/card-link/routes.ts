@@ -1,4 +1,5 @@
 import { reviewPreview } from "./reviewPreview";
+import { careerFileSchema, importCareerFile } from './careerFiles';
 import { cardDirectory } from './directory';
 import { dailyLeaderboard } from "./leaderboard";
 import { config } from "../config";
@@ -30,7 +31,9 @@ import { queueMatch, cancelQueue, heartbeatQueue, QUEUE_LEASE_MS } from "./match
 import { activeReservation } from './reservations';
 import {
   careerSubmissionSchema,
+  careerSchema,
   exportCareers,
+  approveCareerBatch,
   submitCareer,
   reviewCareer,
 } from "./careers";
@@ -54,7 +57,10 @@ export function ownerOf(req: Request): Owner {
   };
 }
 const router = Router();
-const pageQuery = z.object({ page: z.coerce.number().int().min(0).max(100000).default(0) }).strict();
+const pageQuery = z.object({
+  page: z.coerce.number().int().min(0).max(100000).default(0),
+  status: z.enum(['pending', 'conflict']).optional(),
+}).strict();
 const leaderboardQuery = z.object({ variant: variantSchema.default('unlimited') }).strict();
 const dailyLeaderboardQuery = leaderboardQuery.extend({ day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() });
 router.use(optionalAuth);
@@ -232,6 +238,13 @@ router.get(
 export default router;
 export const adminCardRoutes = Router();
 adminCardRoutes.use(requireAuth, requireAdmin);
+adminCardRoutes.get('/careers/export', asyncHandler(async (_req, res) => {
+  const players = await exportCareers();
+  res.attachment('card-link-careers.json').json(players.map(({ playerId, nickname, revision, career }) =>
+    ({ playerId, nickname, career_revision: revision, career })));
+}));
+adminCardRoutes.post('/careers/import', validateBody(careerFileSchema), asyncHandler(async (req, res) =>
+  res.json(await importCareerFile(req.body, req.user!.id))));
 adminCardRoutes.get(
   "/careers",
   asyncHandler(async (_req, res) => res.json(await exportCareers())),
@@ -248,14 +261,22 @@ adminCardRoutes.get(
   "/reviews",
   validateQuery(pageQuery),
   asyncHandler(async (req, res) => {
-    const page = Number(req.query.page);
-    res.json(
-      await db("card_career_reviews")
-        .whereIn("status", ["pending", "conflict"])
-        .orderBy("created_at")
-        .limit(50)
-        .offset(page * 50),
-    );
+    let page = Number(req.query.page);
+    const status = req.query.status;
+    const rows = db("card_career_reviews").whereIn("status", ["pending", "conflict"]);
+    if (typeof status === 'string') {
+      rows.where({ status });
+      const count = Number((await rows.clone().count({ total: '*' }).first())?.total ?? 0);
+      page = Math.min(page, Math.max(0, Math.ceil(count / 50) - 1));
+      res.set('X-Total-Count', String(count)).set('X-Review-Page', String(page));
+    }
+    const items = await rows.orderBy("created_at", "desc").orderBy("id").limit(50).offset(page * 50);
+    for (const item of items) {
+      try { if (careerSchema.safeParse(JSON.parse(item.payload)).success) continue; }
+      catch (error) { if (!(error instanceof SyntaxError)) throw error; }
+      item.invalidPayload = true;
+    }
+    res.json(items);
   }),
 );
 adminCardRoutes.get(
@@ -264,6 +285,9 @@ adminCardRoutes.get(
     res.json(await reviewPreview(req.params.id)),
   ),
 );
+adminCardRoutes.post('/reviews/approve-batch', validateBody(z.object({
+  ids: z.array(z.string().uuid()).min(1).max(50),
+}).strict()), asyncHandler(async (req, res) => res.json(await approveCareerBatch(req.body.ids, req.user!.id))));
 adminCardRoutes.post(
   "/reviews/:id",
   validateBody(z.object({ approve: z.boolean() }).strict()),

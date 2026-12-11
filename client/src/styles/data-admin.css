@@ -675,7 +675,7 @@
 }
 .admin-user-stats-grid h3 { margin: 0 0 12px; font-size: 1rem; }
 .admin-user-games-dialog { width: min(820px, 100%); }
-.admin-user-game-tabs { width: min(360px, 100%); margin: 0 auto 14px; }
+.admin-user-game-tabs { width: min(420px, 100%); grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0 auto 14px; }
 .admin-user-game-list { min-height: 220px; border-top: 1px solid var(--border); }
 .admin-user-game-item { display: grid; gap: 9px; padding: 14px 0; border-bottom: 1px solid var(--border); }
 .admin-user-game-heading {

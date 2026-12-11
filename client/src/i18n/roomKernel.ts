@@ -7,7 +7,7 @@ export const roomKernelTranslations = {
     occupiedLeave: '离开并继续',
     occupiedLeaving: '正在离开…',
     occupiedLeaveFailed: '离开失败，请返回该房间后手动退出。',
-    games: { classic: '猜选手对战', location: '图寻多人', 'card-link': '卡牌连接' },
+    games: { 'cs-chain':'CS 接龙', classic: '猜选手对战', location: '图寻多人', 'card-link': '卡牌连接' },
     status: {
       waiting: '等待中', starting: '即将开始', preparing: '准备中', playing: '进行中',
       round_over: '回合结算', roundOver: '回合结算', finished: '已结束', cancelled: '已取消',
@@ -20,7 +20,7 @@ export const roomKernelTranslations = {
     occupiedLeave: 'Leave it and continue',
     occupiedLeaving: 'Leaving…',
     occupiedLeaveFailed: 'Could not leave. Return to that room and leave it there.',
-    games: { classic: 'Player Guess', location: 'Location', 'card-link': 'Card Link' },
+    games: { 'cs-chain':'CS Chain', classic: 'Player Guess', location: 'Location', 'card-link': 'Card Link' },
     status: {
       waiting: 'waiting', starting: 'starting', preparing: 'preparing', playing: 'in progress',
       round_over: 'round results', roundOver: 'round results', finished: 'finished', cancelled: 'cancelled',
@@ -33,7 +33,7 @@ export const roomKernelTranslations = {
     occupiedLeave: '退出して続ける',
     occupiedLeaving: '退出中…',
     occupiedLeaveFailed: '退出できませんでした。ルームに戻って退出してください。',
-    games: { classic: '選手当て対戦', location: '場所当てマルチ', 'card-link': 'カード連結' },
+    games: { 'cs-chain':'CS しりとり', classic: '選手当て対戦', location: '場所当てマルチ', 'card-link': 'カード連結' },
     status: {
       waiting: '待機中', starting: '開始直前', preparing: '準備中', playing: '進行中',
       round_over: 'ラウンド結果', roundOver: 'ラウンド結果', finished: '終了', cancelled: '中止',

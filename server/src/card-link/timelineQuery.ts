@@ -1,6 +1,7 @@
 import type { Knex } from "knex";
 import { db } from "../db/knex";
 import { careerSchema } from "./careers";
+import { withObservation } from "./careerObservation";
 import { playerTimelineAt, timelineDate } from "./timeline";
 
 /** One statement gives a consistent approved snapshot on SQLite and PG.
@@ -16,10 +17,11 @@ export async function queryPlayerTimelineAt(
   const day = timelineDate(at);
   const rows = await reader("players as p")
     .leftJoin("card_careers as c", "c.player_id", "p.id")
-    .select("p.id", "p.nickname", "c.payload");
+    .select("p.id", "p.nickname", "p.is_enabled", "c.payload", "c.observation");
   return playerTimelineAt(rows.map(row => ({
     playerId: Number(row.id),
     nickname: String(row.nickname),
-    career: row.payload === null ? null : careerSchema.parse(JSON.parse(row.payload)),
+    enabled: Boolean(row.is_enabled),
+    career: row.payload === null ? null : withObservation(careerSchema.parse(JSON.parse(row.payload)), row.observation),
   })), playerId, day);
 }

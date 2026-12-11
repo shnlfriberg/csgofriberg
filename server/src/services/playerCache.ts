@@ -151,6 +151,12 @@ export async function getPublicPlayerList(): Promise<typeof publicList> {
   return publicList;
 }
 
+const changeListeners = new Set<() => void>();
+export function onPlayerListChanged(listener: () => void) {
+  changeListeners.add(listener);
+  return () => changeListeners.delete(listener);
+}
+
 export async function invalidatePlayerCache(): Promise<void> {
   const client = redis();
   let nextVersion = String(Date.now());
@@ -163,6 +169,7 @@ export async function invalidatePlayerCache(): Promise<void> {
         : err);
     }
   }
+  for (const listener of changeListeners) listener();
   pendingVersion = nextVersion;
   refreshGeneration += 1;
   if (refreshTimer) {

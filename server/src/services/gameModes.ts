@@ -129,6 +129,8 @@ export function listSingleGameVariants() {
  */
 export const SOLO_GAME_VARIANT_DEFINITIONS = {
   ...SINGLE_GAME_VARIANT_DEFINITIONS,
+  'cs-chain': { key:'cs-chain',engine:'player-chain',target:'topic',difficultyScoped:false },
+  grid: { key:'grid',engine:'player-grid',target:'cells',difficultyScoped:false },
   'timeline-sort': { key: 'timeline-sort', engine: 'event-order', target: 'events', difficultyScoped: true },
   location: {
     key: 'location',

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, Eye, Hammer, Power, RotateCcw, Send, X } from "lucide-react";
+import { Check, Download, Eye, Hammer, Power, RotateCcw, Send, Upload, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { api, errMsg } from "../../api/client";
 import { currentLocale } from "../../i18n";
@@ -22,7 +22,9 @@ type Review = {
   status: string;
   payload: string;
   expected_revision: number;
+  invalidPayload?: boolean;
 };
+type ReviewStatus = 'pending' | 'conflict';
 type Graphs = {
   catalog: { revision: number; enabled: boolean; graph_version: string | null } & Partial<Record<'practice_enabled' | 'daily_enabled' | 'friend_enabled' | 'ranked_enabled', boolean>>;
   graphs: { version: string; source_revision: number; created_at: number; source_hash?: string | null; published_at?: number | null }[];
@@ -48,16 +50,23 @@ export default function AdminCardLink({ tab = "careers" }: { tab?: CardTab }) {
   const [drafts, setDrafts] = useState<Record<number, { text: string; revision: number }>>({});
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [working, setWorking] = useState(false);
+  const [loadingTab, setLoadingTab] = useState(false);
+  const busy = working || loadingTab;
   const [page, setPage] = useState(0);
+  const [reviewStatus, setReviewStatus] = useState<ReviewStatus>('pending');
+  const [reviewTotal, setReviewTotal] = useState(0);
+  const reviewRequest = useRef(0);
   const [previews, setPreviews] = useState<Record<string, Preview>>({});
   const [rollbackReason, setRollbackReason] = useState('');
   const busyRef = useRef(false);
+  const importFile = useRef<HTMLInputElement>(null);
+  const [checked, setChecked] = useState<string[]>([]);
 
   const run = async (fn: () => Promise<void>) => {
     if (busyRef.current) return;
     busyRef.current = true;
-    setBusy(true);
+    setWorking(true);
     setError("");
     setNotice("");
     try {
@@ -66,7 +75,7 @@ export default function AdminCardLink({ tab = "careers" }: { tab?: CardTab }) {
       setError(e instanceof SyntaxError ? e.message : errMsg(e));
     } finally {
       busyRef.current = false;
-      setBusy(false);
+      setWorking(false);
     }
   };
   const loadCareers = async () => {
@@ -74,16 +83,31 @@ export default function AdminCardLink({ tab = "careers" }: { tab?: CardTab }) {
     setPlayers(data);
     setSelected(old => old ? data.find(p => p.playerId === old.playerId) ?? null : null);
   };
-  const loadReviews = async (p = page) =>
-    setReviews((await api.get<Review[]>("/admin/card-link/reviews", { params: { page: p } })).data);
+  const loadReviews = async (p = page, status = reviewStatus) => {
+    const request = ++reviewRequest.current;
+    const response = await api.get<Review[]>("/admin/card-link/reviews", { params: { page: p, status } });
+    if (request !== reviewRequest.current) return;
+    setReviews(response.data);
+    setPage(Number(response.headers['x-review-page']));
+    setReviewTotal(Number(response.headers['x-total-count']));
+    setReviewStatus(status);
+    setPreviews({});
+    setChecked([]);
+  };
   const loadGraphs = async () =>
     setGraphs((await api.get<Graphs>("/admin/card-link/graphs")).data);
 
   // Each tool refreshes its data when opened (careers also feed reviewer names).
   useEffect(() => {
-    if (tab === "careers") void run(loadCareers);
-    if (tab === "reviews") void run(async () => { await loadReviews(); if (!players.length) await loadCareers(); });
-    if (tab === "graphs") void run(loadGraphs);
+    let active = true;
+    setLoadingTab(true);
+    setError('');
+    setNotice('');
+    const request = tab === 'reviews' ? Promise.all([loadReviews(), loadCareers()])
+      : tab === 'careers' ? loadCareers() : loadGraphs();
+    void request.catch(e => { if (active) setError(errMsg(e)); })
+      .finally(() => { if (active) setLoadingTab(false); });
+    return () => { active = false; reviewRequest.current++; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
 
@@ -106,6 +130,29 @@ export default function AdminCardLink({ tab = "careers" }: { tab?: CardTab }) {
     <section className="cl-admin" aria-label={tr("admin")}>
       {error && <p role="alert" className="location-alert">{error}</p>}
       {notice && <p role="status" className="admin-callout">{notice}</p>}
+      {tab === "careers" && <div className="admin-panel-actions">
+        <button className="btn btn-sm" disabled={busy} onClick={() => importFile.current?.click()}>
+          <Upload size={15} />{tr("careerView.importFile")}
+        </button>
+        <input ref={importFile} hidden type="file" accept=".json,application/json" onChange={event => {
+          const file = event.target.files?.[0];
+          event.target.value = '';
+          if (file) void run(async () => {
+            const rows = JSON.parse((await file.text()).replace(/^\uFEFF/, ''));
+            const { data } = await api.post<{ pending: number; conflict: number; unchanged: number; alreadyQueued: number }>("/admin/card-link/careers/import", rows);
+            setNotice(t("card.careerView.importResult", data));
+          });
+        }} />
+        <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => run(async () => {
+          const { data } = await api.get("/admin/card-link/careers/export");
+          const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+          const link = document.createElement("a");
+          link.href = url;
+          link.download = "card-link-careers.json";
+          document.body.appendChild(link);
+          try { link.click(); } finally { link.remove(); URL.revokeObjectURL(url); }
+        })}><Download size={15} />{tr("careerView.exportFile")}</button>
+      </div>}
 
       <div className="cl-career-workspace" hidden={tab !== "careers"}>
         <div className="admin-panel cl-career-picker-panel">
@@ -158,15 +205,40 @@ export default function AdminCardLink({ tab = "careers" }: { tab?: CardTab }) {
 
       {tab === "reviews" && (
         <Panel id="cl-reviews-title" title={tr("reviews")} flush>
+          <div className="admin-panel-actions" role="group" aria-label={t('admin.playerChangeStatusLabel')}>
+            {(['pending', 'conflict'] as const).map(status => <button key={status} type="button"
+              className="btn btn-ghost btn-sm" disabled={busy} aria-pressed={reviewStatus === status}
+              onClick={() => run(() => loadReviews(0, status))}>
+              {t(status === 'pending' ? 'adminUi.reviewPending' : 'adminUi.reviewConflict')}
+            </button>)}
+            <span>{t('admin.totalPlayerChanges', { count: reviewTotal })}</span>
+          </div>
+          {reviews.some(r => r.status === 'pending') && <div className="admin-panel-actions">
+            <label><input type="checkbox" disabled={busy} checked={checked.length > 0 && checked.length === reviews.filter(r => r.status === 'pending').length}
+              onChange={e => setChecked(e.target.checked ? reviews.filter(r => r.status === 'pending').map(r => r.id) : [])} />
+              {t('admin.selectAllPlayerChanges')}</label>
+            <button className="btn btn-sm" disabled={busy || !checked.length} onClick={() => run(async () => {
+              const { data } = await api.post<{ approved: number; conflict: number; skipped: number }>('/admin/card-link/reviews/approve-batch', { ids: checked });
+              setNotice(t('card.careerView.batchResult', data));
+              await loadReviews();
+              await loadCareers();
+            })}>{t('admin.approveSelectedChanges', { count: checked.length })}</button>
+          </div>}
           {!reviews.length ? <p className="admin-empty">{busy ? t("common.loading") : tr("careerView.noReviews")}</p> : (
             <div className="cl-review-list">
               {reviews.map((r) => {
-                const payload = JSON.parse(r.payload) as Career;
+                const payload = r.invalidPayload ? null : JSON.parse(r.payload) as Career;
                 const preview = previews[r.id];
                 return (
                   <article className="cl-review" key={r.id}>
                     <header className="cl-review-head">
                       <div>
+                        {r.status === 'pending' && <input type="checkbox" disabled={busy} checked={checked.includes(r.id)}
+                          aria-label={t('admin.selectPlayerChange', { player: players.find(p => p.playerId === r.player_id)?.nickname ?? r.player_id, field: tr('careers') })}
+                          onChange={e => {
+                            const selected = e.target.checked;
+                            setChecked(ids => selected ? [...ids, r.id] : ids.filter(id => id !== r.id));
+                          }} />}
                         <strong>{players.find(p => p.playerId === r.player_id)?.nickname ?? `#${r.player_id}`}</strong>
                         <span className="admin-badges">
                           <span className="admin-mono">#{r.player_id} · v{r.expected_revision}</span>
@@ -176,7 +248,7 @@ export default function AdminCardLink({ tab = "careers" }: { tab?: CardTab }) {
                       <div className="admin-panel-actions">
                         <button
                           className="btn btn-ghost btn-sm"
-                          disabled={busy}
+                          disabled={busy || r.invalidPayload}
                           onClick={() => run(async () => {
                             const data = (await api.get<Preview>(`/admin/card-link/reviews/${r.id}/preview`)).data;
                             setPreviews((old) => ({ ...old, [r.id]: data }));
@@ -196,9 +268,11 @@ export default function AdminCardLink({ tab = "careers" }: { tab?: CardTab }) {
                         </button>
                         <button
                           className="btn btn-sm"
-                          disabled={busy}
+                          disabled={busy || r.invalidPayload}
                           onClick={() => run(async () => {
-                            await api.post(`/admin/card-link/reviews/${r.id}`, { approve: true });
+                            const { data } = await api.post<{ status: string }>(`/admin/card-link/reviews/${r.id}`, { approve: true });
+                            setNotice(t('card.careerView.batchResult', { approved: Number(data.status === 'approved'),
+                              conflict: Number(data.status === 'conflict'), skipped: Number(!['approved', 'conflict'].includes(data.status)) }));
                             await loadReviews();
                             await loadCareers();
                           })}
@@ -217,23 +291,22 @@ export default function AdminCardLink({ tab = "careers" }: { tab?: CardTab }) {
                         </details>
                       </div>
                     )}
-                    <CareerTimeline career={payload} />
+                    {payload ? <CareerTimeline career={payload} /> : <p role="alert">{tr('careerView.invalidPayload')}</p>}
                     <details className="cl-review-json">
                       <summary>JSON</summary>
-                      <pre>{JSON.stringify(payload, null, 2)}</pre>
+                      <pre>{payload ? JSON.stringify(payload, null, 2) : r.payload}</pre>
                     </details>
                   </article>
                 );
               })}
             </div>
           )}
-          {(reviews.length >= REVIEW_PAGE || page > 0) && (
+          {reviewTotal > REVIEW_PAGE && (
             <SimplePager
               page={page + 1}
-              hasNext={reviews.length >= REVIEW_PAGE}
+              hasNext={(page + 1) * REVIEW_PAGE < reviewTotal}
               loading={busy}
               onPage={(next) => run(async () => {
-                setPage(next - 1);
                 await loadReviews(next - 1);
               })}
             />

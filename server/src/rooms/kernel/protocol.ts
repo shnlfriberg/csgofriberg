@@ -7,9 +7,9 @@
  * `client/src/api/roomKernel.ts` (the client never imports server code).
  */
 
-export type GameId = 'classic' | 'location' | 'card-link' | 'timeline-sort';
+export type GameId = 'classic' | 'location' | 'card-link' | 'timeline-sort' | 'cs-chain';
 
-export const GAME_IDS: readonly GameId[] = ['classic', 'location', 'card-link','timeline-sort'];
+export const GAME_IDS: readonly GameId[] = ['classic', 'location', 'card-link','timeline-sort','cs-chain'];
 
 export function isGameId(value: unknown): value is GameId {
   return typeof value === 'string' && (GAME_IDS as readonly string[]).includes(value);

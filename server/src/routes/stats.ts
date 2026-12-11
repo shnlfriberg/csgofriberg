@@ -1,3 +1,5 @@
+import { chainStats } from '../cs-chain/routes';
+import { gridStats } from '../grid/routes';
 import { timelineStats } from '../timeline-sort/routes';
 import { soupReplay } from '../services/turtleSoup';
 import { singleGameVariantSchema, type SingleGameVariant } from '../services/gameModes';
@@ -23,6 +25,8 @@ import { variantSchema as cardHandSchema } from '../card-link/validation';
 const router = Router();
 router.use(optionalAuth);
 router.use(timelineStats);
+router.use(gridStats);
+router.use(chainStats);
 
 type Owner = { user_id: number } | { guest_key: string };
 

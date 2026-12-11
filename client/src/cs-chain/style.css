@@ -1,0 +1,196 @@
+.chain-page .chain-wrap,
+.chain-board,
+.chain-stats {
+  width: min(100%, 52rem);
+  margin-inline: auto;
+  display: grid;
+  gap: 1rem;
+}
+.chain-page .page-scroll {
+  padding-inline: max(0.8rem, env(safe-area-inset-left));
+}
+.chain-page h2,
+.chain-page h3,
+.chain-board h2,
+.chain-board h3 {
+  margin: 0;
+}
+.chain-menu {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+.chain-actions,
+.chain-input {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+.chain-actions input,
+.chain-input input,
+.chain-admin select,
+.chain-admin input {
+  min-width: 0;
+  padding: 0.65rem 0.8rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--border-strong);
+  background: var(--input-bg);
+  color: var(--text);
+}
+.chain-prompt {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: grid;
+  gap: 0.65rem;
+  background: var(--card);
+}
+.chain-prompt h2 {
+  font-size: clamp(1.15rem, 3vw, 1.7rem);
+  line-height: 1.3;
+}
+.chain-clocks {
+  display: flex;
+  gap: 0.65rem;
+}
+.chain-clock {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  padding: 0.65rem 0.85rem;
+  background: var(--card-soft);
+  border: 1px solid var(--border);
+  border-radius: 0.65rem;
+}
+.chain-clock.on {
+  border-color: var(--primary-strong);
+  box-shadow: inset 3px 0 var(--primary-strong);
+}
+.chain-clock span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chain-clock strong {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font:
+    700 clamp(1.25rem, 3vw, 1.8rem) / 1.1 ui-monospace,
+    monospace;
+  font-variant-numeric: tabular-nums;
+}
+.chain-clock small,
+.chain-history small {
+  color: var(--text-sec);
+}
+.chain-entry {
+  display: grid;
+  gap: 0.45rem;
+}
+.chain-input {
+  flex-wrap: nowrap;
+}
+.chain-input input {
+  flex: 1;
+  font-size: 16px;
+}
+#chain-options {
+  max-height: min(28dvh, 12rem);
+  overflow: auto;
+  display: grid;
+}
+#chain-options button {
+  text-align: left;
+  background: var(--card);
+  color: var(--text);
+  padding: 0.45rem 0.7rem;
+  border: 0;
+}
+#chain-options button[aria-selected='true'] {
+  background: var(--primary-soft);
+  box-shadow: inset 3px 0 var(--primary-strong);
+}
+.chain-entry label,
+.chain-result h3 {
+  font-weight: 700;
+}
+.chain-result {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+.chain-history ol {
+  padding: 0;
+  margin: 0.6rem 0 0;
+  list-style: none;
+}
+.chain-history li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  border-bottom: 1px solid var(--border);
+  padding: 0.4rem 0;
+}
+.chain-history li span {
+  display: inline-flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+.chain-stats dl,
+.chain-admin dl {
+  display: flex;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.chain-stats dd,
+.chain-admin dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: bold;
+}
+.chain-admin {
+  display: grid;
+  gap: 1rem;
+}
+.chain-admin select {
+  max-width: 100%;
+}
+.chain-admin details {
+  margin: 0.5rem 0;
+}
+.chain-admin ul {
+  max-height: 22rem;
+  overflow: auto;
+}
+.chain-history button {
+  max-width: 100%;
+  text-align: left;
+}
+@media (max-width: 540px) {
+  .chain-menu {
+    grid-template-columns: 1fr;
+  }
+  .chain-clock {
+    padding: 0.4rem;
+    gap: 0.2rem;
+  }
+  .chain-clock strong svg {
+    display: none;
+  }
+  .chain-prompt,
+  .chain-entry {
+    padding: 0.7rem;
+  }
+  .chain-board {
+    gap: 0.55rem;
+  }
+  .chain-clock span {
+    font-size: 0.85rem;
+  }
+}

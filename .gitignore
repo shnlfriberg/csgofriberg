@@ -4,6 +4,9 @@ server/src/generated/buildInfo.json
 data/location-assets/
 data/location-assets.submissions/
 output/hltv-news/
+output/grid/
+__pycache__/
+/scripts/grid-role-history/
 dist/
 pow-wasm/target/
 *.sqlite3
@@ -43,6 +46,7 @@ docs/*.md
 
 # Release content snapshots (ZIP/SQLite archives) are distributed outside Git.
 release-data/
+/_archive/reference/*.zip
 
 # The content repository supplies the historical editorial sources and decisions.
 /scripts/timeline_*.jsonl

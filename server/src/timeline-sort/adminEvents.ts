@@ -4,7 +4,7 @@ import { lockRow, transaction } from '../card-link/transaction';
 import { db } from '../db/knex';
 import { asyncHandler, HttpError, validateBody, validateParams, validateQuery } from '../middleware/common';
 import { newsImportance } from '../timeline-news/importance';
-import { changeCatalogIn, inspectManifest, loadRelease } from './catalog';
+import { changeCatalogIn, inspectPlayerManifest, loadRelease } from './catalog';
 import { cardSchema, difficulties, playable, type SourceCard } from './rules';
 
 export const eventQuery = z.object({
@@ -69,7 +69,7 @@ export async function changeEvent(id: string, revision: number, patch: Edit | nu
       return { version: current.version as string, revision };
     }
     const next = patch ? cards.map(card => card === existing ? updated : card) : cards.filter(card => card !== existing);
-    const entry = inspectManifest({ format: 1, cards: next });
+    const entry = await inspectPlayerManifest(trx, { format: 1, cards: next });
     await changeCatalogIn(trx, entry.version, revision, actor, entry);
     return { version: entry.version, revision: revision + 1 };
   });

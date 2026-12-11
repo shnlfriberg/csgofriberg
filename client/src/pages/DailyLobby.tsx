@@ -129,6 +129,7 @@ export default function DailyLobby() {
         <div className="card"><p className="muted">{t('errors.DIFFICULTY_UNAVAILABLE')}</p></div>
       )}
       <button type="button" className="btn" onClick={()=>navigate('/entertainment/timeline-sort?scene=daily')}>{t('timeline.title')} · {t('timeline.daily')}</button>
+      <button type="button" className="btn" onClick={()=>navigate('/entertainment/grid?scene=daily')}>{t('grid.title')} · {t('grid.daily')}</button>
     </Page>
   );
 }

@@ -33,6 +33,8 @@ export type AdminSection =
   | 'guests'
   | 'reports'
   | 'players'
+  | 'cs-chain'
+  | 'grid'
   | 'player-changes'
   | 'location'
   | 'card-link'
@@ -88,6 +90,8 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'adminUi.groupPlayers',
     items: [
       item('players', 'players', 'Players', Database),
+      item('cs-chain','cs-chain','Chain',Database,{label:'chain.catalog',description:'chain.audit'}),
+      item('grid','grid','Grid',Database,{label:'grid.catalog',description:'grid.adminIntro'}),
       item('player-changes', 'player-changes', 'PlayerChanges', ClipboardCheck, { badge: 'changes' }),
     ],
   },

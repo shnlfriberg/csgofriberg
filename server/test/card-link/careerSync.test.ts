@@ -1,8 +1,54 @@
 import { describe, expect, it } from "vitest";
-import { mergeCareer, sameCareerData } from "../../src/card-link/careerSync";
+import { mergeCareer, requiresCareerReview, sameCareerData } from "../../src/card-link/careerSync";
 import { careerSchema, type Career } from "../../src/card-link/careers";
 const make = (): Career => ({ personKey: "person:1", page: "https://example.com/player", sourceRevision: "r1", observedAt: "2026-10-24", aliases: [], locked: false, tenures: [{ teamId: "A", team: "A", game: "csgo", start: "2014-12-31", end: "2015-01-01", precision: "year", status: "active", rawDates: "2014 — 2015", source: "https://example.com/player", verified: false }] });
 describe("incremental career source merging", () => {
+  it.each([true, false])("preserves a concurrent coaching spell, reviewing only player changes (admin=%s)", admin => {
+    const old = make();
+    const staff = { ...old.tenures[0], status: 'staff' as const };
+    old.tenures.unshift(staff);
+    const otherStaff = { ...staff, team: 'Studio', teamId: 'Studio' };
+    for (const jobs of [[], [{ ...staff, end: '2020-01-01' }, otherStaff]]) {
+      const fresh = { ...old, tenures: [...jobs, old.tenures[1]] };
+      const same = mergeCareer(old, fresh, admin);
+      expect(requiresCareerReview(old, same)).toBe(false);
+      expect(same.career.tenures).toEqual(old.tenures);
+      fresh.tenures = [...jobs, { ...old.tenures[1], end: '2015-02-01' }];
+      const changed = mergeCareer(old, fresh, admin);
+      expect(changed.conflict).toBe(false);
+      expect(changed.career.tenures).toHaveLength(2);
+      expect(changed.career.tenures[0]).toEqual(staff);
+      expect(changed.career.tenures[1].end).toBe('2015-02-01');
+    }
+  });
+  it("keeps anchored role corrections and flags missing playing, bench and uncertain spells", () => {
+    const old = make();
+    const staff = { ...old, tenures: [{ ...old.tenures[0], status: 'staff' as const }] };
+    expect(requiresCareerReview(null, mergeCareer(null, staff, false))).toBe(false);
+    for (const status of ['active', 'loan', 'trial', 'inactive', 'standin', 'unknown'] as const) {
+      const playing = { ...old, tenures: [{ ...old.tenures[0], status }] };
+      for (const [from, to] of [[staff, playing], [playing, staff]]) {
+        const merged = mergeCareer(from, to, false);
+        const confirmedJob = from === playing && status === 'unknown';
+        expect(requiresCareerReview(from, merged)).toBe(!confirmedJob);
+        expect(merged.career.tenures).toEqual(confirmedJob ? from.tenures : to.tenures);
+      }
+      const otherJob = { ...staff, tenures: [{ ...staff.tenures[0], teamId: 'Studio' }] };
+      expect(mergeCareer(playing, otherJob, false).conflict).toBe(true);
+    }
+  });
+  it("checks concurrent nonplaying roles as a multiset and preserves uncertain missing rows", () => {
+    const old = make();
+    const unknown = { ...old.tenures[0], status: 'unknown' as const };
+    const staff = { ...unknown, status: 'staff' as const };
+    for (const [before, after] of [[[unknown, staff], [staff, staff]], [[unknown, unknown], [unknown, staff]]]) {
+      const previous = { ...old, tenures: before };
+      const next = mergeCareer(previous, { ...old, tenures: after }, false);
+      expect(next.career.tenures).toEqual(before);
+      expect(requiresCareerReview(previous, next)).toBe(false);
+    }
+    expect(mergeCareer({ ...old, tenures: [unknown, unknown] }, { ...old, tenures: [staff] }, false).conflict).toBe(true);
+  });
   it("closes a previous team and appends the new roster while preserving manual dates and old history", () => {
     const original = make();
     original.tenures[0] = { ...original.tenures[0], start: "2020-01-01", end: "2026-10-25", precision: "day", rawDates: "2020-01-01 — Present" };

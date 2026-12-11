@@ -1,3 +1,5 @@
+import { ensureChainSchema } from '../cs-chain/schema';
+import { ensureGridSchema } from '../grid/schema';
 import { ensureTimelineSchema } from '../timeline-sort/schema';
 import { ensureNewsSchema } from '../timeline-news/schema';
 import { ensureCardSchema } from '../card-link/schema';
@@ -620,5 +622,7 @@ export async function ensureSchema(instance: Knex = db): Promise<void> {
   await ensureLocationSchema(instance);
   await ensureCardSchema(instance);
   await ensureTimelineSchema(instance);
+  await ensureGridSchema(instance);
+  await ensureChainSchema(instance);
   await ensureNewsSchema(instance);
 }

@@ -1,4 +1,6 @@
 import { summary as timelineSummary } from '../timeline-sort/stats';
+import { career as chainCareer } from '../cs-chain/stats';
+import { career as gridCareer } from '../grid/stats';
 import { db } from '../db/knex';
 import { StoredIdentity } from './roomStore';
 import { cached } from './queryCache';
@@ -146,9 +148,11 @@ async function loadPlayerPerformance(identity: StoredIdentity) {
     };
   });
 
-  const timeline=await timelineSummary(identity.key);
+  const [timeline, grid, chain] = await Promise.all([timelineSummary(identity.key), gridCareer(identity.key), chainCareer(identity.key)]);
   return {
     ...(timeline.completed || timeline.abandoned ? {timeline} : {}),
+    ...(Object.values(chain).some(scene=>scene.played) ? {chain} : {}),
+    ...(grid.personal.played ? { grid: grid.personal } : {}),
     single: summary(single, true),
     multi: {
       ...summary(multi, false),

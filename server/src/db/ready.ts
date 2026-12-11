@@ -1,3 +1,5 @@
+import { CHAIN_COLUMNS } from '../cs-chain/schema';
+import { GRID_COLUMNS } from '../grid/schema';
 import { TIMELINE_COLUMNS } from '../timeline-sort/schema';
 import { NEWS_REQUIRED_COLUMNS } from '../timeline-news/schema';
 import { CARD_REQUIRED_COLUMNS } from '../card-link/schema';
@@ -10,6 +12,8 @@ const REQUIRED_COLUMNS: Record<string, string[]> = {
   ...LOCATION_REQUIRED_COLUMNS,
   ...CARD_REQUIRED_COLUMNS,
   ...TIMELINE_COLUMNS,
+  ...GRID_COLUMNS,
+  ...CHAIN_COLUMNS,
   ...NEWS_REQUIRED_COLUMNS,
   ...EXTERNAL_REQUIRED_COLUMNS,
   users: ['id', 'username', 'password_hash', 'role', 'token_version', 'leaderboard_hidden', 'matchmaking_restricted', 'email', 'email_verified_at', 'banned_at'],

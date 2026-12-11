@@ -1,5 +1,7 @@
 import { lazy, Suspense } from 'react';
 const TimelineSort = lazy(() => import('./pages/TimelineSort'));
+const ChainPage = lazy(() => import('./cs-chain/Page'));
+const GridPage = lazy(() => import('./grid/GridPage'));
 const CardLink = lazy(() => import('./pages/CardLink'));
 const TurtleSoupLobby = lazy(() => import('./pages/TurtleSoupLobby'));
 // Entertainment pages load on demand, so the 图寻 styles stay out of the main bundle.
@@ -63,6 +65,8 @@ export const router = createBrowserRouter([
       { path: '/entertainment', element: <Entertainment /> },
       { path: '/entertainment/location', element: <LocationMenu /> },
       { path: '/entertainment/timeline-sort', element: <TimelineSort /> },
+      { path: '/entertainment/cs-chain', element: <ChainPage /> },
+      { path: '/entertainment/grid', element: <GridPage /> },
       { path: '/entertainment/card-link', element: <CardLink /> },
       // The page pauses uploads when unavailable, without discarding its local queue.
       { path: '/entertainment/location/submit', element: <LocationSubmission /> },

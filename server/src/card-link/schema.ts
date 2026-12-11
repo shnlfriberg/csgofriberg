@@ -13,7 +13,7 @@ export const CARD_REQUIRED_COLUMNS: Record<string, string[]> = {
   card_build_jobs: ["id", "status", "due_at", "lease", "result"],
   card_catalog: ["id", "revision", "graph_version", "enabled", "practice_enabled", "daily_enabled", "friend_enabled", "ranked_enabled"],
   card_admin_events: ["id", "action", "actor", "payload", "created_at"],
-  card_careers: ["player_id", "revision", "payload"],
+  card_careers: ["player_id", "revision", "payload", "observation"],
   card_career_reviews: [
     "id",
     "player_id",
@@ -94,6 +94,8 @@ export async function ensureCardSchema(k: Knex): Promise<void> {
     t.integer("revision").notNullable();
     t.text("payload").notNullable();
   });
+  if (!(await k.schema.hasColumn('card_careers', 'observation')))
+    await k.schema.alterTable('card_careers', t => t.text('observation').nullable());
   await create("card_career_tenures", (t) => {
     t.integer("player_id")
       .notNullable()

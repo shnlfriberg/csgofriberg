@@ -23,6 +23,8 @@ import type { SoloContext, SoloVariantAdapter } from '../services/soloGames';
 import { soupMutationSchema, soupQuestionSchema } from '../services/turtleSoup';
 import { locationSoloAdapter } from '../location/soloGame';
 import { timelineSolo } from '../timeline-sort/games';
+import { chainSolo } from '../cs-chain/games';
+import { gridSolo } from '../grid/games';
 import { cardSoloAdapter } from '../card-link/soloGame';
 
 /**
@@ -40,6 +42,8 @@ router.use(optionalAuth);
 
 const soloAdapters: Partial<Record<string, SoloVariantAdapter>> = {
   'timeline-sort': timelineSolo,
+  'cs-chain': chainSolo,
+  grid: gridSolo,
   location: locationSoloAdapter,
   'card-link': cardSoloAdapter,
 };
@@ -50,6 +54,7 @@ const startBody = z.object({
   variant: soloGameVariantSchema.default('classic'),
   // Variant options, validated by the variant (图寻 bans, 卡牌 hand and time).
   bannedMapIds: z.unknown().optional(),
+  difficulty: z.unknown().optional(),
   hand: z.unknown().optional(),
   duration: z.unknown().optional(),
 });
@@ -171,9 +176,17 @@ router.post('/start',
   })
 );
 
+const classicGuessLimit = rateLimit({ name: 'game-guess', limit: 30, windowSeconds: 60, key: requestIdentity, failClosed: true });
+const chainGuessLimit = rateLimit({ name: 'chain-guess', limit: 240, windowSeconds: 60, key: requestIdentity, failClosed: true });
 router.post('/:id/guess',
-  rateLimit({ name: 'game-guess', limit: 30, windowSeconds: 60, key: requestIdentity, failClosed: true }),
   validateParams(gameIdParams),
+  asyncHandler(async (req, res, next) => {
+    const ctx = soloContext(req);
+    const chain = knownVariants.get(ctx.owner.key+'|'+req.params.id) === 'cs-chain' ||
+      (req.body?.variant === 'cs-chain' && await chainSolo.owns(req.params.id,ctx.owner));
+    if (chain && req.body?.variant === 'cs-chain') delete req.body.variant;
+    await (chain ? chainGuessLimit : classicGuessLimit)(req,res,next);
+  }),
   validateBody(anyBody),
   asyncHandler(async (req, res) => {
     const ctx = soloContext(req);

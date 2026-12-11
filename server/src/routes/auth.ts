@@ -1,4 +1,6 @@
 import { claimTimeline } from '../timeline-sort/claims';
+import { claimChain } from '../cs-chain/games';
+import { claimGrid } from '../grid/claim';
 import { claimCardResults } from '../card-link/claims';
 import type { Server } from 'socket.io';
 import { NextFunction, Request, Response, Router } from 'express';
@@ -408,6 +410,8 @@ router.post(
     const locationClaimed = await claimLocation(guestKey, req.user!.id, userNameFromUsername(req.user!.username));
     await claimSubmissions(guestKey, req.user!.id, userNameFromUsername(req.user!.username));
     const timelineClaimed = await claimTimeline(guestKey,req.user!.id,userNameFromUsername(req.user!.username));
+    const chainClaimed = await claimChain(guestKey, req.user!.id);
+    const gridClaimed = await claimGrid(guestKey, req.user!.id);
     const dailyClaimed = await claimDailyChallengeAttempts({
       guestKey,
       userId: req.user!.id,
@@ -426,7 +430,7 @@ router.post(
       `room-player-performance:g:${guestKey}`,
       `room-player-performance:u:${req.user!.id}`
     );
-    res.json({ claimed: Number(gameClaimed) + dailyClaimed + locationClaimed + cardClaimed + timelineClaimed });
+    res.json({ claimed: Number(gameClaimed) + dailyClaimed + locationClaimed + cardClaimed + timelineClaimed + gridClaimed + chainClaimed });
   })
 );
 

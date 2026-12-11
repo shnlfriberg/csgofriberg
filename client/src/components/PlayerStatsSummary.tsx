@@ -1,4 +1,6 @@
 import { SummaryList } from '../timeline-sort/SummaryList';
+import { CareerSummary as ChainSummary } from '../cs-chain/CareerSummary';
+import CareerSummary from '../grid/CareerSummary';
 import { useTranslation } from 'react-i18next';
 import type { PlayerPerformanceStats } from '../types';
 import { difficultyLabel } from '../utils/difficulty';
@@ -33,6 +35,8 @@ export default function PlayerStatsSummary({ stats }: { stats: PlayerPerformance
         </dl>
       </section>
       {stats.timeline && <section><h3>{t('timeline.title')}</h3><SummaryList value={stats.timeline}/></section>}
+      {stats.chain && <section><h3>{t('chain.title')}</h3><ChainSummary value={stats.chain}/></section>}
+      {stats.grid && <section><h3>{t('grid.title')}</h3><CareerSummary value={stats.grid}/></section>}
       <section className="player-stats-recent">
         <h3>{t('multi.recentMatches')}</h3>
         {multi.recentMatches.length ? (

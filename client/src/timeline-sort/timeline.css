@@ -4,15 +4,7 @@
   max-width: 58rem;
   margin-inline: auto;
 }
-.ts-setup {
-  display: grid;
-  align-content: start;
-  justify-items: start;
-  gap: .9rem;
-  max-width: 42rem;
-  margin: 1rem auto;
-}
-.ts-setup > :is(h3, p, .ts-controls) { margin: 0; }
+.ts-setup > .ts-controls { margin: 0; }
 .ts-setup h3, .ts-game-actions { display: flex; align-items: center; gap: .55rem; }
 .ts-setup .ts-controls { display: grid; gap: .65rem; }
 .ts-controls .option-row { margin: 0; }

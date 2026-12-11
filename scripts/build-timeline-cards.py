@@ -212,8 +212,11 @@ def rankings(rows):
         if season != 2013 + len(facts) // 20 or set(ranks) != set(range(1, 21)):
             break
         for rank, (article, who) in sorted(ranks.items()):
-            appearances[who.casefold()] += 1
-            nth = appearances[who.casefold()]
+            spelling = re.sub(r"[\s_-]+", "", who.casefold())
+            person = {"pasha": "pashabiceps", "olofm": "olofmeister",
+                      "magiskb0y": "magisk"}.get(spelling, spelling)
+            appearances[person] += 1
+            nth = appearances[person]
             when = "首次" if nth == 1 else f"第 {nth} 次"
             zh = f"{who} {when}入选 HLTV 的 CS:GO／CS2 年度 Top 20，排名第 {rank}"
             en = f"{who} makes their {ordinal(nth)} HLTV CS:GO/CS2 Top 20 appearance, ranking No. {rank}"
@@ -464,6 +467,19 @@ def view_card(row, fact, old, basis, players):
         card.update(category=fact.category, text_cn=fact.zh, text_en=fact.en, entities=list(entities[:40]))
         if subjects:
             card["subject_names"] = list(subjects)
+    replacement = {26416: ("NiKo", "niko"), 31355: ("NiKo", "niko"),
+                   37633: ("NiKo", "niko"), 34086: ("AdreN", "adreN")}.get(row["news_id"])
+    if replacement:
+        wrong, correct = replacement
+        for field in ("entities", "subject_names"):
+            if field in card:
+                card[field] = [correct if name == wrong else name for name in card[field]]
+        for field in ("text_cn", "text_en"):
+            card[field] = card[field].replace(wrong, correct)
+    if row["news_id"] == 43521:
+        card["subject_names"] = ["Attacker"]
+    if old and card.get("subject_names") != old.get("subject_names"):
+        card.pop("player_ids", None)
     if old and old["category"] == "major_winner":
         day, kind = old["date"], "final"
     elif fact and fact.date_kind == "ranking":
@@ -487,7 +503,10 @@ def view_card(row, fact, old, basis, players):
     else:
         card.pop("body_evidence", None)
         card.pop("body_verified_at", None)
-    if row.get("occurrence_number") and row.get("occurrence_scope"):
+    if basis == "annual_ranking":
+        card.update(occurrence_number=int(re.search(r"their (\d+)", fact.en)[1]),
+                    occurrence_scope=f"{fact.subjects[0]} 自 2013 赛季起入选 HLTV 年度 Top 20")
+    elif row.get("occurrence_number") and row.get("occurrence_scope"):
         card.update(occurrence_number=row["occurrence_number"], occurrence_scope=row["occurrence_scope"])
     else:
         card.pop("occurrence_number", None)
@@ -546,7 +565,10 @@ def build(rows, previous, nicknames, editorial):
     ranks = rankings(rows)
     players = defaultdict(set)
     for name in sorted(set(nicknames) | {fact.subjects[0] for fact in ranks.values()}):
-        players[name.casefold()].add(name)
+        spelling = re.split(r"\s*[（(]", name)[0]
+        players[spelling.casefold()].add(spelling)
+    players["niko"].update(("NiKo", "niko"))
+    players["adren"].update(("AdreN", "adreN"))
     old_cards = {source_id(card.get("news_url")): card for card in previous["cards"]}
     if len(old_cards) != len(previous["cards"]):
         raise ValueError("More than one old card refers to the same article or lacks an identifiable source")

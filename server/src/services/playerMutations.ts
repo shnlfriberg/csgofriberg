@@ -1,14 +1,14 @@
 import type { Knex } from 'knex';
 import { z } from 'zod';
-import { randomUUID } from 'crypto';
-import { careerSchema } from '../card-link/careers';
-import { mergeCareer, sameCareerData } from '../card-link/careerSync';
+import { careerSchema, type Career } from '../card-link/careers';
+import { queueImportedCareer } from '../card-link/careerFiles';
 import { lockRow } from '../card-link/transaction';
 import { db } from '../db/knex';
 import { isKnownDifficultyKey } from '../difficulties';
 import { HttpError } from '../middleware/common';
 import { invalidatePlayerCache } from './playerCache';
-import { MAX_TEAM_HISTORY_ITEMS, MAX_TEAM_HISTORY_NAME_LENGTH, serializeTeamHistory } from './teamHistory';
+import { MAX_TEAM_HISTORY_ITEMS, MAX_TEAM_HISTORY_NAME_LENGTH, normalizeTeamHistory, playsFor,
+  recordDepartures, retainHistory, serializeTeamHistory } from './teamHistory';
 
 const playerRoles = ['Rifler', 'AWPer', 'Coach'] as const;
 const graphFields = ['nickname', 'age', 'nationality', 'team', 'is_enabled'] as const;
@@ -36,9 +36,13 @@ export const playerSchema = z.object({
 });
 
 export const importedPlayerSchema = playerSchema.extend({
+  // Older rows can have no difficulty membership. Preserve that state on export/import.
+  difficulties: z.union([difficultyListSchema, z.tuple([])]).optional(),
   playerId: z.number().int().positive().optional(),
   career: careerSchema.nullable().optional(),
   career_revision: z.number().int().nonnegative().optional(),
+  _scraped_career: careerSchema.optional(),
+  _crawl_status: z.string().optional(),
   team_history: playerSchema.shape.team_history.removeDefault().optional(),
   is_enabled: z.boolean().optional(),
 });
@@ -135,6 +139,14 @@ export async function applyPlayerUpdate(
     ...values,
     ...(team_history === undefined ? {} : { team_history: serializeTeamHistory(team_history) }),
   };
+  if (old && values.team !== undefined && old.team !== values.team) {
+    const stored = await executor('card_careers').where({ player_id: id }).first('payload');
+    if (stored) {
+      const career: Career = JSON.parse(stored.payload);
+      updates.team_history = serializeTeamHistory(recordDepartures(
+        team_history ?? normalizeTeamHistory(old.team_history), career, career, old.team));
+    }
+  }
   if (Object.keys(updates).length) await executor('players').where({ id }).update(updates);
   if (difficulties) await replacePlayerDifficulties(executor, id, difficulties);
   if (old && graphFields.some(field => input[field] !== undefined &&
@@ -164,6 +176,7 @@ export async function deletePlayer(id: number): Promise<void> {
 export async function importPlayers(
   players: ImportedPlayerInput[], userId = 0,
 ): Promise<{ created: number; updated: number; careerReviews?: number }> {
+  players = players.filter(player => player._crawl_status === undefined || player._crawl_status === 'success');
   let created = 0;
   let updated = 0;
   let careerReviews = 0;
@@ -191,21 +204,34 @@ export async function importPlayers(
     const existingEnabled = new Map(
       existing.map((player) => [String(player.nickname), Boolean(player.is_enabled)])
     );
-    const existingTeamHistory = new Map(
-      existing.map((player) => [String(player.nickname), serializeTeamHistory(player.team_history)])
-    );
+    const storedCareers = await trx('card_careers').whereIn('player_id', existing.map(p => p.id))
+      .select('player_id', 'revision', 'payload');
+    const careersById = new Map(storedCareers.map(c => [Number(c.player_id),
+      { revision: Number(c.revision), career: JSON.parse(c.payload) as Career }]));
+    const byName = new Map(existing.map(p => [String(p.nickname), p]));
     updated = players.filter((player) => existingNames.has(player.nickname)).length;
     created = players.length - updated;
     const desiredDifficulties = new Map<string, string[] | null>();
     const importedPlayers = players.map((player) => {
-      const { difficulties, team_history, career, career_revision, playerId, ...values } = player;
+      const { difficulties, team_history, career, career_revision, playerId, _scraped_career, _crawl_status, ...values } = player;
+      const old = byName.get(player.nickname);
+      const stored = old && careersById.get(Number(old.id));
+      const priorHistory = normalizeTeamHistory(old?.team_history);
+      let history = team_history ? retainHistory(team_history, priorHistory) : priorHistory;
+      if (old && stored) {
+        const snapshot = _scraped_career ?? career;
+        // An older export can carry the exact open spell we have since closed.
+        if (snapshot && snapshot.personKey === stored.career.personKey &&
+          (snapshot.observedAt < stored.career.observedAt || (career_revision ?? Infinity) < stored.revision) &&
+          playsFor(snapshot, values.team) && !playsFor(stored.career, values.team))
+          values.team = old.team;
+        history = recordDepartures(history, stored.career, stored.career, old.team !== values.team ? old.team : undefined);
+      }
       const desired = difficulties ?? (existingNames.has(player.nickname) ? null : ['normal']);
       desiredDifficulties.set(player.nickname, desired);
       return {
         ...values,
-        team_history: team_history === undefined && existingNames.has(player.nickname)
-          ? existingTeamHistory.get(player.nickname) ?? '[]'
-          : serializeTeamHistory(team_history ?? []),
+        team_history: serializeTeamHistory(history),
         is_enabled: player.is_enabled ?? existingEnabled.get(player.nickname) ?? true,
       };
     });
@@ -228,19 +254,10 @@ export async function importPlayers(
       .whereIn('nickname', nicknames)
       .select('id', 'nickname');
     for (const player of players) {
-      if (!player.career) continue;
+      if (!player._scraped_career && !player.career) continue;
       const playerId = Number(savedPlayers.find(p => p.nickname === player.nickname)!.id);
-      const stored = await trx('card_careers').where({ player_id: playerId }).first();
-      const previous = stored ? careerSchema.parse(JSON.parse(stored.payload)) : null;
-      if (previous && sameCareerData(previous, player.career)) continue;
-      const merged = mergeCareer(previous, player.career, true);
-      const expected = previous ? (player.career_revision ?? Number(stored.revision)) : 0;
-      await trx('card_career_reviews').insert({
-        id: randomUUID(), player_id: playerId, expected_revision: expected,
-        payload: JSON.stringify(merged.career), status: expected === Number(stored?.revision ?? 0) ? 'pending' : 'conflict',
-        source: `admin:${userId}:json-import`, created_at: Date.now(),
-      });
-      careerReviews++;
+      const status = await queueImportedCareer(trx, playerId, player, careersById.get(playerId), userId);
+      if (status === 'pending' || status === 'conflict') careerReviews++;
     }
     const replacementIds: number[] = [];
     const replacementMemberships: Array<{ player_id: number; difficulty_key: string }> = [];

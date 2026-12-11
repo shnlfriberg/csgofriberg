@@ -88,6 +88,10 @@ router.post(
 );
 
 router.get('/player-careers', requireApiScope('players:read'), asyncHandler(async (_req,res)=>res.json(await exportCareers())));
-router.post('/player-careers', requireApiScope('changes:submit'), validateBody(careerSubmissionSchema), asyncHandler(async (req,res)=>res.json(await submitCareer(req.body, `token:${req.apiToken!.id}`, req.get('Idempotency-Key') ?? ''))));
+router.post('/player-careers', requireApiScope('changes:submit'), validateBody(careerSubmissionSchema), asyncHandler(async (req, res) => {
+  const { observationOnly, ...career } = req.body;
+  const input = observationOnly && req.apiToken!.scopes.includes('players:write') ? req.body : career;
+  res.json(await submitCareer(input, `token:${req.apiToken!.id}`, req.get('Idempotency-Key') ?? ''));
+}));
 
 export default router;

@@ -15,6 +15,16 @@
 .ent-notice { margin: 0 0 8px; }
 .ent-notice .btn { margin-inline: 4px; }
 
+.page-scroll > .ent-solo-setup, .ts-setup {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: .9rem;
+  max-width: 42rem;
+  margin: 1rem auto;
+}
+.ent-solo-setup > :is(h3, p, .option-row), .ts-setup > :is(h3, p) { margin: 0; }
+
 /* Mode entry cards: a centred, wrapping row with the same card size everywhere. */
 .menu-grid.ent-menu-grid {
   display: flex;
@@ -29,6 +39,35 @@
   flex: 0 1 250px;
   min-width: 200px;
   box-sizing: border-box;
+}
+
+.entertainment-page .menu-grid.ent-menu-grid {
+  --ent-menu-gap: 14px;
+  display: grid;
+  gap: var(--ent-menu-gap);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-width: 640px;
+}
+.entertainment-page .ent-menu-grid > .menu-card { min-width: 0; }
+.entertainment-page .ent-menu-grid > .menu-card:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+  width: calc((100% - var(--ent-menu-gap)) / 2);
+  justify-self: center;
+}
+@media (max-width: 540px) {
+  .entertainment-page .menu-grid.ent-menu-grid { --ent-menu-gap: 10px; }
+  .entertainment-page .ent-menu-grid > .menu-card {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 14px;
+  }
+  .entertainment-page .ent-menu-grid .menu-copy {
+    padding: 0;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+  .entertainment-page .ent-menu-grid .menu-arrow { top: 14px; bottom: auto; }
 }
 
 /* Start-button row under the difficulty cards: as wide as the card row, not the page. */

@@ -6,13 +6,15 @@ interface Props {
   options: string[];
   value: string[];
   onChange: (value: string[]) => void;
+  labelFor?: (key: string) => string;
 }
 
-export default function DifficultyMultiSelect({ options, value, onChange }: Props) {
+export default function DifficultyMultiSelect({ options, value, onChange, labelFor }: Props) {
   const { t } = useTranslation();
+  const label = labelFor ?? ((key: string) => difficultyLabel(t, key));
   const selected = new Set(value);
   const summary = value.length
-    ? value.map((key) => difficultyLabel(t, key)).join(', ')
+    ? value.map(label).join(', ')
     : t('admin.noDifficultySelected', { defaultValue: '请选择难度' });
 
   return (
@@ -34,7 +36,7 @@ export default function DifficultyMultiSelect({ options, value, onChange }: Prop
                 onChange(next);
               }}
             />
-            <span>{difficultyLabel(t, key)}</span>
+            <span>{label(key)}</span>
             {selected.has(key) && <Check size={14} aria-hidden="true" />}
           </label>
         ))}
