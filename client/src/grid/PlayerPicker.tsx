@@ -1,11 +1,11 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { searchPlayerList } from '../api/playerList';
-import type { Person } from './types';
+import { playerPhotoUrl, searchPlayerList, type GamePlayer } from '../api/playerList';
 
-export default function PlayerPicker({ people, busy, onPick }: {
-  people: Person[];
+export default function PlayerPicker({ people, rosterVersion, busy, onPick }: {
+  people: GamePlayer[];
+  rosterVersion: string;
   busy: boolean;
   onPick: (id: number) => void;
 }) {
@@ -50,7 +50,7 @@ export default function PlayerPicker({ people, busy, onPick }: {
           <button type="button" role="option" aria-selected={index === active} tabIndex={-1}
             id={listId + '-' + person.id} key={person.id} disabled={busy} className="btn"
             onMouseDown={(event) => event.preventDefault()} onClick={() => onPick(person.id)}>
-            {person.portrait && <img alt="" src={'/api/grid/media/' + person.portrait} />}
+            {person.hasPhoto && <img alt="" src={playerPhotoUrl(person.id, rosterVersion)} />}
             {person.nickname}
           </button>
         ))}

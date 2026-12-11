@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Check, Clock3, CornerDownLeft, Flag, Heart } from 'lucide-react';
 import { searchPlayerList } from '../api/playerList';
+import { useGamePlayerList } from '../api/useGamePlayerList';
 import { topicLabel, type Game } from './types';
 import './style.css';
 
@@ -53,9 +54,10 @@ export default function Board({
     setIndex(0);
     if (mine && !g.finished) input.current?.focus({ preventScroll: true });
   }, [g.gameId, g.turn, mine, g.finished]);
+  const roster = useGamePlayerList('chainGame', g.finished ? undefined : g.gameId, g.eligibleCount);
   const matches = useMemo(
-    () => searchPlayerList(g.roster, query, { limit: 12, ignoreSeparators: true }),
-    [g.roster, query],
+    () => searchPlayerList(roster.players, query, { limit: 12, ignoreSeparators: true }),
+    [roster.players, query],
   );
   useEffect(() => {
     list.current?.children[index]?.scrollIntoView?.({ block: 'nearest' });
@@ -97,6 +99,8 @@ export default function Board({
         </section>
       ) : (
         <section className="card chain-entry">
+          {roster.loading && <p>{t('common.loading')}</p>}
+          {roster.error && <p role="alert">{roster.error} <button className="btn btn-ghost btn-sm" onClick={roster.retry}>{t('grid.retry')}</button></p>}
           <label htmlFor="chain-id">{t(mine ? 'chain.myTurn' : 'chain.theirTurn')}</label>
           <div className="chain-input">
             <input

@@ -79,7 +79,7 @@ export function occupiedPath(ref: OccupancyRef, userId?: number | null): string 
   }
   if (ref.game === 'cs-chain') {
     sessionStorage.setItem('chain:room:'+(userId??'guest'),ref.roomId);
-    return '/entertainment/cs-chain?scene=multi';
+    return '/entertainment/cs-chain/multi';
   }
   if (ref.game === 'classic') return '/multi/room';
   if (ref.game === 'location') {

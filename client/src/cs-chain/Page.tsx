@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, Link2, Timer, Users } from 'lucide-react';
 import Page from '../components/Page';
@@ -33,10 +33,9 @@ function ConfirmClock({ room }: { room: Room }) {
   }, [room.until, room.serverTime]);
   return <span>{t('chain.timeLeft', { n: seconds })}</span>;
 }
-function Solo() {
+function Solo({ id, owner }: { id: string | null; owner: string | number }) {
   const { t } = useTranslation(),
-    [params, setParams] = useSearchParams(),
-    id = params.get('play');
+    navigate = useNavigate();
   const [g, setGame] = useState<Game | null>(null),
     [msg, setMsg] = useState(''),
     [feedback, setFeedback] = useState<string | null>(null),
@@ -111,7 +110,7 @@ function Solo() {
       current.current = state.data.gameId;
       accept(state.data);
       setFeedback(state.data.feedback);
-      if (id !== state.data.gameId) setParams({ scene: 'solo', play: state.data.gameId });
+      if (id !== state.data.gameId) navigate(home + '/solo', { state: { owner, play: state.data.gameId }, replace: !!id });
     } catch (e) {
       if (live.current) {
         setMsg(codeOf(e) === 'CHAIN_NO_TOPIC' ? t('chain.noTopic') : errMsg(e));
@@ -136,7 +135,7 @@ function Solo() {
             )}
             <Link
               className="btn btn-ghost"
-              to={home + '?scene=solo'}
+              to={home + '/solo'}
               onClick={() => {
                 void api.post('/game/' + id + '/exit').catch(() => {});
                 setGame(null);
@@ -520,8 +519,16 @@ function Multi({ identityKey }: { identityKey: string }) {
 export default function ChainPage() {
   const { t } = useTranslation(),
     [params] = useSearchParams(),
-    scene = params.get('scene'),
-    user = useAuth((s) => s.user?.id ?? 'guest');
+    { scene } = useParams(),
+    { state } = useLocation(),
+    user = useAuth((s) => s.user?.id ?? 'guest'),
+    initialized = useAuth(s => s.initialized);
+  if (!initialized && hasAuthHint()) return <p role="status">{t('common.loading')}</p>;
+  if (params.has('scene') || params.has('play')) {
+    const old = params.get('scene') ?? scene;
+    const target = old === 'solo' || old === 'multi' ? home + '/' + old : home;
+    return <Navigate replace to={target} state={{ owner: user, play: params.get('play') }} />;
+  }
   return (
     <Page
       title={t('chain.title')}
@@ -536,7 +543,7 @@ export default function ChainPage() {
     >
       <div className="chain-wrap">
         {scene === 'solo' ? (
-          <Solo key={user} />
+          <Solo key={user} owner={user} id={state?.owner === user ? state.play ?? null : null} />
         ) : scene === 'multi' ? (
           <Multi key={user} identityKey={String(user)} />
         ) : (
@@ -544,7 +551,7 @@ export default function ChainPage() {
             {(['solo', 'multi'] as const).map((s) => (
               <MenuCard
                 key={s}
-                to={home + '?scene=' + s}
+                to={home + '/' + s}
                 label={t('chain.' + s)}
                 description={t('chain.' + s + 'Rule')}
                 icon={s === 'solo' ? <Timer /> : <Users />}

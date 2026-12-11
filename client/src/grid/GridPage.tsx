@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, CalendarDays, Gamepad2, Grid3X3, History, Play } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, errMsg } from '../api/client';
 import { ensureGuestSession, hasAuthHint } from '../api/session';
 import MenuCard from '../components/MenuCard';
@@ -15,8 +15,9 @@ import { gridDifficulty, type Difficulty } from './Difficulty';
 import type { Game } from './types';
 import './grid.css';
 
-function Setup({ scene, difficulty, selectionKey }: { scene: Game['mode']; difficulty: Difficulty; selectionKey: string }) {
-  const { t } = useTranslation(), [, setParams] = useSearchParams();
+const home = '/entertainment/grid';
+function Setup({ scene, difficulty, selectionKey, owner }: { scene: Game['mode']; difficulty: Difficulty; selectionKey: string; owner: string | number }) {
+  const { t } = useTranslation(), navigate = useNavigate();
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const [days, setDays] = useState<string[]>([]);
   const live = useRef(true), starting = useRef(false);
@@ -45,7 +46,7 @@ function Setup({ scene, difficulty, selectionKey }: { scene: Game['mode']; diffi
       const { data } = await api.post<Game>('/game/start', { variant: 'grid', mode: scene, difficulty });
       if (live.current) {
         write(selectionKey, difficulty);
-        setParams({ scene, difficulty, play: data.gameId });
+        navigate(home + '/' + scene, { state: { owner, difficulty, play: data.gameId } });
       }
     } catch (e) {
       if (live.current) setError((e as { response?: { data?: { code?: string } } }).response?.data?.code === 'GRID_NO_PUZZLE'
@@ -60,7 +61,7 @@ function Setup({ scene, difficulty, selectionKey }: { scene: Game['mode']; diffi
       <OptionGroup label={t('grid.difficulty')} options={['beginner', 'normal'] as const} value={difficulty}
         disabled={busy} format={value => t('grid.' + value)} onChange={value => {
           write(selectionKey, value);
-          setParams({ scene, difficulty: value }, { replace: true });
+          navigate(home + '/' + scene, { state: { difficulty: value }, replace: true });
         }} />
       <p className="muted">{t('grid.' + difficulty + 'Pool')}</p>
       <p className="muted">{t(scene === 'daily' ? 'grid.dailyRules' : 'grid.practiceRules')}</p>
@@ -71,7 +72,7 @@ function Setup({ scene, difficulty, selectionKey }: { scene: Game['mode']; diffi
     </section>
     {days.length > 0 && <nav className="grid-days" aria-label={t('grid.history')}>
       <span>{t('grid.history')}</span>
-      {days.map(day => <Link key={day} className="btn btn-sm" to={'?day=' + day + '&difficulty=' + difficulty}>{day.slice(5)}</Link>)}
+      {days.map(day => <Link key={day} className="btn btn-sm" to={home + '/daily?' + new URLSearchParams({ day, difficulty })}>{day.slice(5)}</Link>)}
     </nav>}
   </>;
 }
@@ -79,23 +80,39 @@ function Setup({ scene, difficulty, selectionKey }: { scene: Game['mode']; diffi
 export default function GridPage() {
   const { t } = useTranslation(), [params] = useSearchParams();
   const identity = useAuth(s => s.user?.id ?? 'guest');
-  const sceneParam = params.get('scene');
-  const day = params.get('day'), replay = params.get('replay'), play = params.get('play');
-  const scene = day || sceneParam === 'daily' ? 'daily' : sceneParam === 'practice' ? 'practice' : null;
+  const { scene: routeScene } = useParams(), { state } = useLocation();
+  const initialized = useAuth(s => s.initialized);
+  if (!initialized && hasAuthHint()) return <p role="status">{t('common.loading')}</p>;
+  const archiveDay = params.get('day');
+  if (params.has('scene') || params.has('play') || params.has('replay') ||
+    (archiveDay ? routeScene !== 'daily' : params.has('difficulty'))) {
+    const old = params.get('day') ? 'daily' : params.get('scene') ?? routeScene;
+    const target = old === 'daily' || old === 'practice' ? home + '/' + old : home;
+    const query = new URLSearchParams();
+    if (archiveDay) {
+      query.set('day', archiveDay);
+      if (params.has('difficulty')) query.set('difficulty', params.get('difficulty')!);
+    }
+    return <Navigate replace to={{ pathname: target, search: query.toString() }} state={{ owner: identity,
+      play: params.get('play'), replay: params.get('replay'), difficulty: params.get('difficulty') }} />;
+  }
+  const day = archiveDay, replay = state?.owner === identity ? state.replay : null;
+  const play = state?.owner === identity ? state.play : null;
+  const scene = routeScene === 'practice' || routeScene === 'daily' ? routeScene : null;
   const selectionKey = 'grid:selection:' + identity + ':' + scene;
-  const difficulty = gridDifficulty(params.get('difficulty') ?? read(selectionKey));
+  const difficulty = gridDifficulty(params.get('difficulty') ?? state?.difficulty ?? read(selectionKey));
   if (day || replay || (scene && play)) return <Board key={[identity, scene, difficulty, day, replay, play].join('|')}
     scene={scene ?? 'practice'} difficulty={difficulty} day={day} replay={replay} gameId={day || replay ? null : play} />;
   const backLabel = t(scene ? 'grid.title' : 'location.entertainment');
   return <Page title={t('grid.title') + (scene ? ' · ' + t('grid.' + scene) : '')} icon={<Grid3X3 size={22} />} className="ent-page"
     actions={<Link className="btn btn-ghost btn-sm" to={scene ? '/entertainment/grid' : '/entertainment'} aria-label={backLabel}>
       <ArrowLeft size={16} /><span className="btn-text">{backLabel}</span></Link>}>
-    {scene ? <Setup key={[identity, scene, difficulty].join(':')} scene={scene} difficulty={difficulty} selectionKey={selectionKey} /> : <>
+    {scene ? <Setup key={[identity, scene, difficulty].join(':')} scene={scene} difficulty={difficulty} selectionKey={selectionKey} owner={identity} /> : <>
       <p className="muted single-lobby-subtitle">{t('grid.intro')}</p>
       <div className="menu-grid ent-menu-grid">
-        <MenuCard to="?scene=practice" icon={<Gamepad2 size={22} />} label={t('grid.practice')}
+        <MenuCard to={home + '/practice'} icon={<Gamepad2 size={22} />} label={t('grid.practice')}
           description={t('grid.practiceIntro')} color="#74e38f" />
-        <MenuCard to="?scene=daily" icon={<CalendarDays size={22} />} label={t('grid.daily')}
+        <MenuCard to={home + '/daily'} icon={<CalendarDays size={22} />} label={t('grid.daily')}
           description={t('grid.dailyIntro')} color="#f25f5c" />
       </div>
       <div className="grid-days"><GameRules variant="grid" /><Link className="btn btn-ghost btn-sm" to="/stats?variant=grid"><History size={16} />{t('grid.career')}</Link></div>

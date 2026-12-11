@@ -45,31 +45,15 @@ export async function expire(k: Knex) {
     .where('day', '<', dayAt())
     .update({ finished: true, version: k.raw('version + 1') });
 }
-let latestPortraits: { version: string; byId: Map<number, string> } | undefined;
 async function puzzleData(k: Knex, id: string) {
-  const result = await k('grid_puzzles as p')
-    .join('grid_rosters as r', 'p.roster', 'r.hash')
-    .join('grid_catalog as c', (join) => join.onVal('c.id', '=', 1))
-    .where('p.id', id)
-    .first('p.payload as puzzle', 'r.payload as roster', 'c.version');
+  const result = await k('grid_puzzles').where({ id }).first('payload', 'roster');
   if (!result) throw new HttpError(404, 'GAME_NOT_FOUND');
-  const puzzle: Puzzle = JSON.parse(result.puzzle);
-  const roster: FrozenRoster = JSON.parse(result.roster);
-  if (result.version && result.version !== puzzle.edition && roster.people.some((p) => !p.portrait)) {
-    let portraits = latestPortraits;
-    if (!portraits || portraits.version !== result.version) {
-      const edition = await readEdition(k, result.version);
-      const byId = new Map<number, string>();
-      for (const p of edition.players) if (p.portrait) byId.set(p.id, p.portrait);
-      portraits = latestPortraits = { version: result.version, byId };
-    }
-    // Historical answers and membership stay frozen. Supply missing artwork only on the read path.
-    for (const p of roster.people) {
-      const image = portraits.byId.get(p.id);
-      if (!p.portrait && image) p.portrait = image;
-    }
-  }
-  return { puzzle, roster };
+  return { puzzle: JSON.parse(result.payload) as Puzzle, roster: result.roster as string };
+}
+async function frozenRoster(k: Knex, hash: string): Promise<FrozenRoster> {
+  const row = await k('grid_rosters').where({ hash }).first('payload');
+  if (!row) throw new HttpError(404, 'GAME_NOT_FOUND');
+  return JSON.parse(row.payload);
 }
 async function ownerGame(k: Knex.Transaction, id: string, owner: string): Promise<BoardRow> {
   const row = await lockRow(k, 'grid_games', { id, owner });
@@ -82,7 +66,7 @@ async function ownerGame(k: Knex.Transaction, id: string, owner: string): Promis
   }
   return row;
 }
-function view(row: BoardRow, puzzle: Puzzle, roster: FrozenRoster) {
+function view(row: BoardRow, puzzle: Puzzle, roster: string) {
   const moves: Move[] = JSON.parse(row.moves);
   return {
     gameId: row.id,
@@ -93,7 +77,7 @@ function view(row: BoardRow, puzzle: Puzzle, roster: FrozenRoster) {
     headers: puzzle.headers,
     rule: puzzle.rule,
     version: row.version,
-    people: roster.people,
+    rosterVersion: roster,
     guessCount: moves.length,
     score: row.score,
     finished: Boolean(row.finished),
@@ -238,7 +222,7 @@ export const gridSolo: SoloVariantAdapter = {
       if (duplicate || row.finished) return view(row, puzzle, roster);
       if (row.version !== body.version || finalMoves(moves)[body.cell]?.correct)
         throw new HttpError(409, 'STALE_ROUND');
-      if (!roster.people.some((p) => p.id === body.playerId)) throw new HttpError(400, 'VALIDATION_FAILED');
+      if (!(await frozenRoster(k, roster)).people.some(p => p.id === body.playerId)) throw new HttpError(400, 'VALIDATION_FAILED');
       const correct = puzzle.answers[body.cell].includes(body.playerId);
       moves.push({ cell: body.cell, playerId: body.playerId, requestId: body.requestId, correct });
       row.moves = JSON.stringify(moves);
@@ -323,6 +307,7 @@ export async function detail(
     id = p.id;
   }
   const { puzzle, roster } = await puzzleData(db, id);
+  const { groups } = await frozenRoster(db, roster);
   const distribution = day ? await dailyDistribution(day, difficulty) : null;
   const counts = distribution?.picks[cell] ?? {};
   const cols = [cell % 3, 3 + Math.floor(cell / 3)];
@@ -333,7 +318,7 @@ export async function detail(
       .map((playerId) => ({
         playerId,
         count: counts[playerId] ?? 0,
-        reasons: cols.map((i) => roster.groups[headerKey(puzzle.headers[i])][playerId]),
+        reasons: cols.map((i) => groups[headerKey(puzzle.headers[i])][playerId]),
       }))
       .sort((a, b) => b.count - a.count || a.playerId - b.playerId),
   };

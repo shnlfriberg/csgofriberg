@@ -23,7 +23,7 @@ import { assertDatabaseReady } from './db/ready';
 import { db } from './db/knex';
 import { errorHandler } from './middleware/common';
 import authRoutes from './routes/auth';
-import playerRoutes from './routes/players';
+import playerRoutes, { playerPhotos } from './routes/players';
 import gameRoutes from './routes/game';
 import statsRoutes from './routes/stats';
 import leaderboardRoutes from './routes/leaderboard';
@@ -203,6 +203,7 @@ async function main() {
   );
   app.use('/api/external', externalPlayerRoutes);
   app.use('/api/grid/media', gridMedia);
+  app.use('/api/players', playerPhotos);
   app.use('/api', requirePow);
   app.use('/api/admin/timeline-news', timelineNewsAdmin);
   app.use('/api/admin/location', adminLocationRoutes);

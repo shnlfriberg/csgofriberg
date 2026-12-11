@@ -1,10 +1,35 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { asyncHandler, validateQuery } from '../middleware/common';
+import { asyncHandler, HttpError, validateParams, validateQuery } from '../middleware/common';
+import { optionalAuth } from '../middleware/auth';
+import { requestOwner } from '../location/identity';
+import { chainPlayerList } from '../cs-chain/games';
+import { gridPlayerList, playerPhoto } from '../grid/playerList';
+import { db } from '../db/knex';
 import { getPublicPlayerList, searchCachedPlayers } from '../services/playerCache';
 import { rateLimit } from '../middleware/rateLimit';
 
 const router = Router();
+const rosterHash = z.string().regex(/^[a-f0-9]{64}$/);
+const listQuery = z.union([
+  z.object({ gridRoster: rosterHash }).strict(),
+  z.object({ chainGame: z.uuid() }).strict(),
+  z.object({}).strict(),
+]);
+export const playerPhotos = Router();
+playerPhotos.get('/:playerId/photo',
+  validateParams(z.object({ playerId: z.coerce.number().int().positive().max(2147483647) })),
+  validateQuery(z.object({ gridRoster: rosterHash.optional() }).strict()),
+  asyncHandler(async (req, res) => {
+    const hash = await playerPhoto(Number(req.params.playerId), req.query.gridRoster as string | undefined);
+    res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+    res.setHeader('ETag', '"' + hash + '"');
+    if (req.fresh) return res.status(304).end();
+    const row = await db('grid_media').where({ hash }).first('bytes');
+    if (!row) throw new HttpError(404, 'NOT_FOUND');
+    res.type('image/webp').send(Buffer.from(row.bytes));
+  }),
+);
 const playerSearchQuery = z.object({
   search: z.string().trim().max(100).default(''),
   suggest: z.enum(['0', '1']).default('0').transform((value) => value === '1'),
@@ -12,11 +37,17 @@ const playerSearchQuery = z.object({
 
 router.get(
   '/list',
+  validateQuery(listQuery),
+  (req, res, next) => req.query.chainGame ? optionalAuth(req, res, next) : next(),
   asyncHandler(async (req, res) => {
-    const list = await getPublicPlayerList();
+    const scoped = req.query as z.infer<typeof listQuery>;
+    const list = 'gridRoster' in scoped ? await gridPlayerList(scoped.gridRoster)
+      : 'chainGame' in scoped ? await chainPlayerList(db, scoped.chainGame, requestOwner(req).key)
+      : await getPublicPlayerList();
     const etag = `\"players-${list.version}\"`;
     res.setHeader('ETag', etag);
-    res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+    if ('chainGame' in scoped) res.vary('Cookie');
+    res.setHeader('Cache-Control', ('chainGame' in scoped ? 'private' : 'public') + ', max-age=0, must-revalidate');
     res.setHeader('X-Player-List-Version', list.version);
     if (req.headers['if-none-match'] === etag) return res.status(304).end();
     res.json(list);

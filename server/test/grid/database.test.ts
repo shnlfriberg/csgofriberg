@@ -7,7 +7,7 @@ import { transaction } from '../../src/card-link/transaction';
 import { editPlayer, exportDatabase, importDatabase, databaseFile } from '../../src/grid/database';
 import { activateEdition, buildRoster, readEdition } from '../../src/grid/catalog';
 import { buildCatalog, defaults, publish } from '../../src/cs-chain/catalog';
-import { createGame, gameState } from '../../src/cs-chain/games';
+import { chainPlayerList, createGame, gameState } from '../../src/cs-chain/games';
 const oldUrl = vi.hoisted(() => {
   const url = process.env.DB_URL!;
   if (
@@ -90,7 +90,7 @@ describe('independent Grid player database', () => {
       );
       const owner = { key: 'g:' + randomUUID(), name: 'Guest' };
       const game = await createGame(k, 'solo', [owner], null);
-      expect((await gameState(k, game, owner.key)).roster.some((p) => p.id === id)).toBe(true);
+      expect((await chainPlayerList(k, game, owner.key)).players.some((p) => p.id === id)).toBe(true);
       await editPlayer(k, { revision: 1, id, action: 'disable' }, 'test');
       await editPlayer(k, { revision: 2, id, action: 'enable' }, 'test');
       expect(

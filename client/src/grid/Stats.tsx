@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
+import { useAuth } from '../store/auth';
 import { useTranslation } from 'react-i18next';
 import { BarChart3, ChevronLeft, ChevronRight, History, ListFilter, Play } from 'lucide-react';
 import { api, errMsg } from '../api/client';
@@ -19,6 +20,7 @@ type Records = { summary: Summary; rows: Result[]; hasNext: boolean };
 
 function HistoryList() {
   const { t, i18n } = useTranslation(), [params, setParams] = useSearchParams();
+  const owner = useAuth(s => s.user?.id ?? 'guest');
   const level = params.get('difficulty'), difficulty = level === 'beginner' || level === 'normal' ? level : 'all';
   const scene = params.get('mode'), mode = scene === 'daily' || scene === 'practice' ? scene : 'all';
   const requestedPage = Number(params.get('page'));
@@ -58,9 +60,8 @@ function HistoryList() {
   const date = (r: Result) => new Date(Number(r.created_at)).toLocaleString(i18n.language);
   const score = (r: Result) => <Badge color={r.score === 9 ? 'green' : 'gray'} text={r.score + '/9'} />;
   const replay = (r: Result) => {
-    const next = new URLSearchParams(params);
-    next.set('replay', r.id);
-    return <Link className="btn btn-ghost btn-sm stats-replay-button" to={'?' + next}><Play size={14} />{t('grid.replay')}</Link>;
+    return <Link className="btn btn-ghost btn-sm stats-replay-button" to={'?' + params}
+      state={{ owner, replay: r.id }}><Play size={14} />{t('grid.replay')}</Link>;
   };
   const columns: Column<Result>[] = [
     { key: 'mode', title: t('stats.mode'), render: describe },
@@ -115,11 +116,16 @@ function HistoryList() {
 }
 
 export default function GridStats() {
+  const { t } = useTranslation();
   const [params] = useSearchParams();
-  const replay = params.get('replay');
-  if (!replay) return <HistoryList />;
+  const { state } = useLocation(), owner = useAuth(s => s.user?.id ?? 'guest');
+  const initialized = useAuth(s => s.initialized);
+  if (!initialized && hasAuthHint()) return <p role="status">{t('common.loading')}</p>;
   const back = new URLSearchParams(params);
   back.delete('replay');
+  if (params.has('replay')) return <Navigate replace to={'?' + back} state={{ owner, replay: params.get('replay') }} />;
+  const replay = state?.owner === owner ? state.replay : null;
+  if (!replay) return <HistoryList />;
   return <Board key={replay} replay={replay} backTo={'/stats?' + back} gameId={null} day={null}
     difficulty={gridDifficulty(params.get('difficulty'))} scene="practice" />;
 }
