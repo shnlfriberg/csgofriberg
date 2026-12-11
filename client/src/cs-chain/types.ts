@@ -2,7 +2,8 @@ import type { TFunction } from 'i18next';
 import { countryLabel, regionLabel } from '../utils/playerGeography';
 import { playerRoleLabel } from '../utils/playerRoles';
 export type Scene = 'solo' | 'friend' | 'match';
-export type Outcome = 'win' | 'loss' | 'draw' | 'full' | 'timeout';
+type EndReason = 'full' | 'timeout' | 'outOfLives';
+export type Outcome = 'win' | 'loss' | 'draw' | EndReason;
 export interface Game {
   gameId: string;
   topic: string;
@@ -13,9 +14,10 @@ export interface Game {
   deadline: number;
   serverTime: number;
   finished: boolean;
-  end: 'full' | 'timeout' | null;
+  end: EndReason | null;
+  maxLives: number | null;
   feedback: string | null;
-  seats: { name: string; side: number; score: number; outcome: Outcome | null; remaining: number }[];
+  seats: { name: string; side: number; score: number; outcome: Outcome | null; remaining: number; lives: number | null }[];
   roster: { id: number; nickname: string }[];
   moves: { side: number; nickname: string; at: number; remaining: number; verdict: string }[];
 }

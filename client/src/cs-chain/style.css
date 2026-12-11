@@ -88,6 +88,16 @@
 .chain-history small {
   color: var(--text-sec);
 }
+.chain-clock .chain-lives {
+  display: flex;
+  justify-self: end;
+  gap: 2px;
+  color: var(--text-sec);
+}
+.chain-lives .filled {
+  color: #dc4963;
+  fill: currentColor;
+}
 .chain-entry {
   display: grid;
   gap: 0.45rem;

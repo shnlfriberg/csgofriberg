@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Check, Clock3, CornerDownLeft, Flag } from 'lucide-react';
+import { Check, Clock3, CornerDownLeft, Flag, Heart } from 'lucide-react';
 import { searchPlayerList } from '../api/playerList';
 import { topicLabel, type Game } from './types';
 import './style.css';
@@ -77,6 +77,13 @@ export default function Board({
                 {countdown(!g.finished && s.side === g.active ? g.deadline - now : s.remaining)}
               </strong>
               <small>{t('chain.score', { n: s.score })}</small>
+              {s.lives != null && g.maxLives != null && (
+                <span className="chain-lives" role="img" aria-label={t('chain.lives', { n: s.lives, max: g.maxLives })}>
+                  {Array.from({ length: g.maxLives }, (_, i) => (
+                    <Heart key={i} size={14} aria-hidden="true" className={i < s.lives! ? 'filled' : undefined} />
+                  ))}
+                </span>
+              )}
             </div>
           ))}
         </div>

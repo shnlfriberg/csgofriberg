@@ -173,6 +173,7 @@ function Multi({ identityKey }: { identityKey: string }) {
     live = useRef(true),
     locked = useRef(false),
     syncing = useRef(false);
+  const refreshPending = useRef(false);
   const pendingGuess = useRef<{ game: string; turn: number; playerId: number; requestId: string } | null>(
     null,
   );
@@ -201,11 +202,19 @@ function Multi({ identityKey }: { identityKey: string }) {
   );
   const refresh = useCallback(async () => {
     const id = roomId.current;
-    if (!id || syncing.current) return;
+    if (!id) return;
+    if (syncing.current) {
+      refreshPending.current = true;
+      return;
+    }
     syncing.current = true;
     try {
-      const v = await roomAction<Room>('chain:state', { id });
-      if (live.current && roomId.current === id) adopt(v);
+      do {
+        refreshPending.current = false;
+        const v = await roomAction<Room>('chain:state', { id });
+        if (!live.current || roomId.current !== id) return;
+        adopt(v);
+      } while (refreshPending.current);
     } catch (e) {
       if (live.current && roomId.current === id) {
         if (codeOf(e) === 'GAME_NOT_FOUND') forget();

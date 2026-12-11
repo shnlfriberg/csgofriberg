@@ -17,8 +17,9 @@ function fixture(): Game {
     serverTime: now,
     finished: false,
     end: null,
+    maxLives: 5,
     feedback: null,
-    seats: ['A', 'B'].map((name, side) => ({ name, side, score: 0, outcome: null, remaining: 60000 })),
+    seats: ['A', 'B'].map((name, side) => ({ name, side, score: 0, outcome: null, remaining: 60000, lives: 5 })),
     roster: [
       { id: 1, nickname: 's1mple' },
       { id: 2, nickname: 'NiKo' },
@@ -27,6 +28,21 @@ function fixture(): Game {
   };
 }
 describe('chain board', () => {
+  it('shows both life totals and announces the opponent win when the last heart is lost', () => {
+    const g = fixture();
+    const board = render(<Board game={g} />);
+    expect(screen.getAllByRole('img', { name: '剩余 5 / 5 颗心' })).toHaveLength(2);
+    const seats = [{ ...g.seats[0], lives: 0, outcome: 'loss' as const },
+      { ...g.seats[1], lives: 3, outcome: 'win' as const }];
+    board.rerender(<Board game={{ ...g, seats, me: 1, finished: true, end: 'outOfLives' }} />);
+    expect(screen.getByRole('img', { name: '剩余 0 / 5 颗心' })).toBeVisible();
+    expect(screen.getByRole('img', { name: '剩余 3 / 5 颗心' })).toBeVisible();
+    expect(screen.getByText('生命耗尽')).toBeVisible();
+    expect(screen.getByRole('heading', { name: '胜利' })).toBeVisible();
+    expect(screen.queryByRole('combobox')).toBeNull();
+    board.rerender(<Board game={{ ...g, maxLives: null }} />);
+    expect(screen.queryByRole('img')).toBeNull();
+  });
   it('searches every eligible nickname, ignores IME confirmation and clears the field on handoff', () => {
     const pick = vi.fn(),
       g = fixture(),
