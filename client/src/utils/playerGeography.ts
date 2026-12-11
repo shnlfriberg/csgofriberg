@@ -1,3 +1,4 @@
+import { playerNationality } from '@friberg/card-link-core';
 import type { TFunction } from 'i18next';
 
 export interface GeographyOption {
@@ -105,7 +106,7 @@ export function geographySearchText(value: string): string {
 }
 
 export function countryLabel(t: TFunction, value: string): string {
-  const key = countryKeys.get(value.trim());
+  const key = countryKeys.get(playerNationality(value));
   return key ? String(t(`geography.countries.${key}`)) : value;
 }
 
@@ -115,7 +116,7 @@ export function regionLabel(t: TFunction, value: string): string {
 }
 
 export function isKnownCountry(value: string): boolean {
-  return countryKeys.has(value.trim());
+  return countryKeys.has(playerNationality(value));
 }
 
 export function isKnownRegion(value: string): boolean {

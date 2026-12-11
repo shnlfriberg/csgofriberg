@@ -10,6 +10,10 @@ node_modules
 data/location-assets
 data/location-assets.submissions
 output/hltv-news
+output/grid
+_archive
+scripts/grid-role-history
+**/__pycache__
 server/test
 **/node_modules
 dist

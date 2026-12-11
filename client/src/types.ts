@@ -76,6 +76,8 @@ export interface RoomPlayer {
 }
 
 export interface PlayerPerformanceStats {
+  chain?: import('./cs-chain/types').Career;
+  grid?: import('./grid/types').Career;
   timeline?: import('./timeline-sort/types').Summary;
   single: {
     games: number;
@@ -266,6 +268,7 @@ export interface PresenceStats {
     classicRooms: number; relayRooms: number; relay2v2Rooms: number;
     locationDaily: number; locationRandom: number; locationRooms: number;
     timelinePractice?:number; timelineDaily?:number; timelineFriend?:number;
+    gridPractice?: number; gridDaily?: number; chainSolo?:number; chainRooms?:number;
     cardSingle: number; cardDaily: number; cardFriend: number; cardRanked: number;
   };
   updatedAt: number;

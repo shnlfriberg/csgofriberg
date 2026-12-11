@@ -13,6 +13,8 @@ const FAMILIES: Array<{ id: string; label: string; modes: ModeKey[] }> = [
   { id: 'soup', label: 'adminUi.familySoup', modes: ['turtleSoup'] },
   { id: 'location', label: 'adminUi.familyLocation', modes: ['locationDaily', 'locationRandom', 'locationRooms'] },
   { id: 'timeline', label: 'timeline.title', modes: ['timelinePractice','timelineDaily','timelineFriend'] },
+  { id:'chain',label:'chain.title',modes:['chainSolo','chainRooms'] },
+  { id: 'grid', label: 'grid.title', modes: ['gridPractice', 'gridDaily'] },
   { id: 'card', label: 'adminUi.familyCard', modes: ['cardSingle', 'cardDaily', 'cardFriend', 'cardRanked'] },
 ];
 

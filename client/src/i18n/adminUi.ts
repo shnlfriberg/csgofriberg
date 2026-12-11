@@ -35,6 +35,8 @@ const words = {
   navReports: ['对局举报', 'Match reports', '対局通報'],
   navPlayers: ['选手库', 'Player library', '選手ライブラリ'],
   navPlayerChanges: ['变更审核', 'Change review', '変更審査'],
+  reviewPlayerFields: ['选手资料与历史队伍', 'Player profiles and team history', '選手情報・所属歴'],
+  reviewCardCareers: ['卡牌连接任期', 'Card Link tenures', 'カードリンクの在籍期間'],
   navAnnouncements: ['公告管理', 'Announcements', 'お知らせ'],
   navApiTokens: ['API 令牌', 'API tokens', 'API トークン'],
   navResources: ['资源版本', 'Resource version', 'リソース版'],

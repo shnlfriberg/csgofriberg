@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useId, useRef, useState } from 'react';
+import { FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { PLAYER_ROLE_OPTIONS } from '../../utils/playerRoles';
 import ModalPortal from '../ModalPortal';
@@ -47,13 +47,16 @@ export const emptyPlayer: PlayerForm = {
 };
 
 interface Props {
+  children?: ReactNode;
+  enabledLocked?: boolean;
   initial: PlayerForm;
   difficultyKeys: string[];
+  difficultyName?: (key: string) => string;
   onSubmit: (form: PlayerForm) => Promise<void>;
   onCancel: () => void;
 }
 
-export default function PlayerEditForm({ initial, difficultyKeys, onSubmit, onCancel }: Props) {
+export default function PlayerEditForm({ initial, difficultyKeys, difficultyName, onSubmit, onCancel, children, enabledLocked }: Props) {
   const { t } = useTranslation();
   const [form, setForm] = useState<PlayerForm>(() => ({
     ...initial,
@@ -187,15 +190,17 @@ export default function PlayerEditForm({ initial, difficultyKeys, onSubmit, onCa
             <div className="admin-player-difficulty-field">
               <span className="admin-player-flag-label">{t('admin.difficulties')}</span>
               <DifficultyMultiSelect
+                labelFor={difficultyName}
                 options={difficultyKeys}
                 value={form.difficulties}
                 onChange={(difficulties) => set({ difficulties })}
               />
             </div>
             <label><input type="checkbox" checked={form.is_active} onChange={(event) => set({ is_active: event.target.checked })} />{t('admin.activePlayer')}</label>
-            <label><input type="checkbox" checked={form.is_enabled} onChange={(event) => set({ is_enabled: event.target.checked })} />{t('admin.enabledPlayer')}</label>
+            <label><input type="checkbox" checked={form.is_enabled} disabled={enabledLocked} onChange={(event) => set({ is_enabled: event.target.checked })} />{t('admin.enabledPlayer')}</label>
           </div>
 
+          {children}
           <div className="admin-player-dialog-actions">
             <button type="button" className="btn btn-ghost" onClick={onCancel} disabled={saving}>{t('common.cancel')}</button>
             <button className="btn btn-green" disabled={saving || form.difficulties.length === 0}>{saving ? t('admin.saving') : form.id ? t('admin.saveChanges') : t('admin.addPlayer')}</button>

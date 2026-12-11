@@ -44,7 +44,15 @@ try {
             $scraperPython = Get-ScraperPython $root
             Push-Location (Join-Path $root 'external-scraper')
             try { & $scraperPython -m unittest discover -s tests -v } finally { Pop-Location }
-        } else { pnpm --filter $name test @TestFiles }
+        } else {
+            if ($name -eq 'server') {
+                # All files in this suite share the freshly allocated test DB. Load the
+                # playable fixtures before any individual test inserts its own players.
+                pnpm --filter server seed
+                if ($LASTEXITCODE -ne 0) { throw 'Could not prepare isolated player fixtures' }
+            }
+            pnpm --filter $name test @TestFiles
+        }
         if ($LASTEXITCODE -ne 0) { throw ($name + ' tests failed') }
     }
 } finally { Pop-Location }

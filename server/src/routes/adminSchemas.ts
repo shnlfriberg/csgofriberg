@@ -15,7 +15,7 @@ export const userListQuerySchema = z.object({
 });
 
 export const userGameListQuerySchema = z.object({
-  type: z.enum(['single', 'multi']).default('single'),
+  type: z.enum(['single', 'multi', 'grid', 'cs-chain']).default('single'),
   page: z.coerce.number().int().min(1).max(500).default(1),
   pageSize: z.coerce.number().int().min(5).max(30).default(10),
 });

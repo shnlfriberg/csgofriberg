@@ -5,6 +5,7 @@ import {
   BookOpen,
   Eye,
   Flag,
+  Grid3X3,
   MapPinned,
   ListOrdered,
   Target,
@@ -74,6 +75,25 @@ function CardLinkRulesContent() {
   </article>;
 }
 
+function ChainRulesContent() {
+  const {t}=useTranslation();
+  return <article className="rule-panel"><h3>{t('chain.title')}</h3><p>{t('chain.soloRule')}</p><p>{t('chain.multiRule')}</p><p>{t('chain.teamRule')}</p></article>;
+}
+
+function GridRulesContent() {
+  const { t } = useTranslation();
+  return <article className="rule-panel rule-panel-main" aria-label={t('grid.title')}>
+    <div className="rule-panel-title"><span aria-hidden="true"><Grid3X3 size={20} /></span><h3>{t('grid.title')}</h3></div>
+    <p>{t('grid.rules')}</p>
+    <div className="rule-field-grid">
+      <div><strong>{t('grid.practice')}</strong><span>{t('grid.practiceRules')}</span></div>
+      <div><strong>{t('grid.daily')}</strong><span>{t('grid.dailyRules')}</span></div>
+      <div><strong>{t('game.restart')}</strong><span>{t('grid.restartPractice')}</span></div>
+      <div><strong>{t('grid.giveup')}</strong><span>{t('grid.sure')}</span></div>
+    </div>
+  </article>;
+}
+
 function TimelineRulesContent() {
   const { t } = useTranslation();
   return <article className="rule-panel rule-panel-main" aria-label={t('timeline.title')}>
@@ -104,11 +124,13 @@ function TimelineRulesContent() {
   </article>;
 }
 
-export default function GameRules({ variant = 'all' }: { variant?: 'all' | 'turtle-soup' | 'location' | 'card-link' | 'timeline-sort' }) {
+export default function GameRules({ variant = 'all' }: { variant?: 'all' | 'turtle-soup' | 'location' | 'card-link' | 'timeline-sort' | 'grid' }) {
   const { t } = useTranslation();
   const soupOnly = variant === 'turtle-soup';
   const locationOnly = variant === 'location';
   const timelineOnly = variant === 'timeline-sort';
+  const gridOnly = variant === 'grid';
+  const eventPrefix = { all: 'home', grid: 'grid', 'turtle-soup': 'soup', location: 'location', 'card-link': 'card', 'timeline-sort': 'timeline' }[variant];
   const dialogRef = useRef<HTMLDivElement>(null);
   const cardOnly = variant === 'card-link';
   const [open, setOpen] = useState(false);
@@ -157,7 +179,7 @@ export default function GameRules({ variant = 'all' }: { variant?: 'all' | 'turt
         type="button"
         aria-haspopup="dialog"
         onClick={() => setOpen(true)}
-        data-umami-event={soupOnly ? 'soup-rules-open' : locationOnly ? 'location-rules-open' : timelineOnly ? 'timeline-rules-open' : cardOnly ? 'card-rules-open' : 'home-rules-open'}
+        data-umami-event={eventPrefix + '-rules-open'}
       >
         <BookOpen size={14} aria-hidden="true" />
         {t(soupOnly ? 'soup.rules' : locationOnly ? 'location.rulesTrigger' : timelineOnly ? 'timeline.rulesTitle' : cardOnly ? 'card.rules' : 'rules.trigger')}
@@ -184,24 +206,24 @@ export default function GameRules({ variant = 'all' }: { variant?: 'all' | 'turt
                 </span>
                 <div className="game-rules-heading-copy">
                   <span className="game-rules-kicker">HOW TO PLAY</span>
-                  <h2 id={titleId}>{timelineOnly ? t('timeline.rulesTitle') : cardOnly ? `${t('card.title')} · ${t('card.rules')}` : t(soupOnly ? 'soup.rules' : locationOnly ? 'location.rulesTitle' : 'rules.title')}</h2>
-                  {!timelineOnly && <p>{t(soupOnly ? 'soup.description' : locationOnly ? 'location.rulesDescription' : cardOnly ? 'card.description' : 'rules.description')}</p>}
+                  <h2 id={titleId}>{gridOnly ? t('grid.title') + ' · ' + t('rules.trigger') : timelineOnly ? t('timeline.rulesTitle') : cardOnly ? `${t('card.title')} · ${t('card.rules')}` : t(soupOnly ? 'soup.rules' : locationOnly ? 'location.rulesTitle' : 'rules.title')}</h2>
+                  {!timelineOnly && !gridOnly && <p>{t(soupOnly ? 'soup.description' : locationOnly ? 'location.rulesDescription' : cardOnly ? 'card.description' : 'rules.description')}</p>}
                 </div>
-                {!cardOnly && !timelineOnly && <strong className="guess-limit">{soupOnly ? t('soup.questionBudget', { count: SOUP_MAX_ATTEMPTS }) : locationOnly ? t('location.rulesLimit') : <><span>{t('rules.max')}</span> {t('rules.guesses')}</>}</strong>}
+                {!cardOnly && !timelineOnly && !gridOnly && <strong className="guess-limit">{soupOnly ? t('soup.questionBudget', { count: SOUP_MAX_ATTEMPTS }) : locationOnly ? t('location.rulesLimit') : <><span>{t('rules.max')}</span> {t('rules.guesses')}</>}</strong>}
                 <button
                   ref={closeRef}
                   className="confirm-close"
                   type="button"
                   aria-label={t('rules.close')}
                   onClick={closeRules}
-                  data-umami-event={soupOnly ? 'soup-rules-close' : locationOnly ? 'location-rules-close' : timelineOnly ? 'timeline-rules-close' : cardOnly ? 'card-rules-close' : 'home-rules-close'}
+                  data-umami-event={eventPrefix + '-rules-close'}
                 >
                   <X size={18} />
                 </button>
               </header>
 
               <div className="game-rules-dialog-body" tabIndex={0}>
-                {timelineOnly ? <TimelineRulesContent /> : soupOnly ? <SoupRulesContent /> : locationOnly ? <LocationRulesContent /> : cardOnly ? <>
+                {gridOnly ? <GridRulesContent /> : timelineOnly ? <TimelineRulesContent /> : soupOnly ? <SoupRulesContent /> : locationOnly ? <LocationRulesContent /> : cardOnly ? <>
                   <CardLinkRulesContent />
                   <article className="rule-panel" aria-label={t('card.rules')}>
                     <p>{t('card.instructions')}</p>
@@ -293,6 +315,8 @@ export default function GameRules({ variant = 'all' }: { variant?: 'all' | 'turt
                   <LocationRulesContent />
                   <CardLinkRulesContent />
                   <TimelineRulesContent />
+                  <ChainRulesContent />
+                  <GridRulesContent />
                 </div>
                 </>}
               </div>

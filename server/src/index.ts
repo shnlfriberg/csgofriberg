@@ -1,4 +1,7 @@
+import { setupChainSocket } from './cs-chain/socket';
+import { chainAdmin } from './cs-chain/routes';
 import { setupTimelineSocket } from './timeline-sort/socket';
+import { gridRoutes, gridAdmin, gridMedia } from './grid/routes';
 import { timelineAdmin, timelineRoutes } from './timeline-sort/routes';
 import { catalogImportBytes } from './timeline-sort/rules';
 import { timelineNewsAdmin } from './timeline-news/routes';
@@ -51,7 +54,9 @@ import dailyChallengeRoutes from './routes/dailyChallenge';
 import locationRoutes, { adminLocationRoutes } from './location/routes';
 import { assetDirectory } from './location/assets';
 import { setupLocationSocket } from './location/rooms';
-import { startLocationDailyScheduler } from './location/dailyScheduler';
+import { expireGridPractice, prepareDaily as prepareGridDaily } from './grid/games';
+import { startLeasedWorker } from './rooms/kernel/lease';
+import { startDailyScheduler, startLocationDailyScheduler } from './location/dailyScheduler';
 import locationSubmissionRoutes from './location/submissionRoutes';
 import { publicSubmissionAssetGuard } from './location/submissionAssetGuard';
 import { requireAllowedBrowserOrigin } from './middleware/browserOrigin';
@@ -197,12 +202,13 @@ async function main() {
     parseJsonOnce(`${config.adminImportBodyLimitBytes}b`)
   );
   app.use('/api/external', externalPlayerRoutes);
+  app.use('/api/grid/media', gridMedia);
   app.use('/api', requirePow);
   app.use('/api/admin/timeline-news', timelineNewsAdmin);
   app.use('/api/admin/location', adminLocationRoutes);
   // Screenshot bodies must be handled before the generic 64 KiB JSON/body gate.
   app.use('/api/location/submissions', locationSubmissionRoutes);
-  app.post('/api/admin/timeline-sort/import', requireAuth, requireAdmin,
+  app.post(['/api/admin/timeline-sort/import','/api/admin/grid/import','/api/admin/grid/database/import','/api/admin/grid/media'], requireAuth, requireAdmin,
     rejectOversizedBody(catalogImportBytes), parseJsonOnce(`${catalogImportBytes}b`));
   const adminDataPaths = ['/api/admin/players/import', '/api/admin/card-link/careers','/api/admin/timeline-sort/media'];
   app.use(adminDataPaths, requireAuth, requireAdmin);
@@ -218,6 +224,9 @@ async function main() {
   app.use('/api/game', gameRoutes);
   app.use('/api/daily-challenge', dailyChallengeRoutes);
   app.use('/api/location', locationRoutes);
+  app.use('/api/grid', gridRoutes);
+  app.use('/api/admin/grid',gridAdmin);
+  app.use('/api/admin/cs-chain', chainAdmin);
   app.use('/api/timeline-sort', timelineRoutes);
   app.use('/api/admin/timeline-sort', timelineAdmin);
   app.use('/api/card-link', cardRoutes);
@@ -265,8 +274,11 @@ async function main() {
   const stopSocket = setupSocket(io);
   const stopLocationSocket = setupLocationSocket(io);
   const stopCardSocket = setupCardSocket(io);
+  const stopChainSocket = setupChainSocket(io);
   const stopTimelineSocket = setupTimelineSocket(io);
   const stopLocationDailyScheduler = startLocationDailyScheduler();
+  const stopGridDailyScheduler = startDailyScheduler('grid', prepareGridDaily);
+  const stopGridExpiry = startLeasedWorker('grid-expiry', 30_000, () => expireGridPractice(db));
 
   server.listen(config.port, () => {
     console.log(`[server] 弗一把服务已启动: http://localhost:${config.port}`);
@@ -280,9 +292,12 @@ async function main() {
       console.log(`[server] 收到 ${signal},开始优雅退出`);
       stopRuntimeMonitor();
       stopSocketTraffic();
+      await withTimeout(Promise.all([stopGridDailyScheduler(), stopGridExpiry()]), SHUTDOWN_TIMEOUT_MS, () => undefined)
+        .catch((err) => console.error('[shutdown:grid-daily]', err));
       await withTimeout(stopLocationDailyScheduler(), SHUTDOWN_TIMEOUT_MS, () => undefined)
         .catch((err) => console.error('[shutdown:location-daily]', err));
       await stopLocationSocket();
+      await stopChainSocket();
       await stopTimelineSocket();
       await stopCardSocket();
       const serverClosed = new Promise<void>((resolve) => {

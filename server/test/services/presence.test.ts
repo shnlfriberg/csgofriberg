@@ -6,6 +6,7 @@ import { ensureSchema } from '../../src/db/schema';
 import { initRedis, redis, redisKey } from '../../src/redis';
 import { getPresenceStats, ONLINE_STALE_MS } from '../../src/services/presence';
 import { invalidateCached } from '../../src/services/queryCache';
+import { dayAt } from '../../src/grid/rules';
 import { saveGame } from '../../src/location/store';
 import type { GameState } from '../../src/location/types';
 import { createOrResumeSingleGameWithStatus, deleteSingleGame, saveSingleGame } from '../../src/services/singleGameStore';
@@ -123,5 +124,32 @@ describe('admin presence by mode', () => {
     expect(modes.cardDaily - baseline.cardDaily).toBe(1);
     expect(modes.cardFriend - baseline.cardFriend).toBe(2);
     expect(modes.cardRanked - baseline.cardRanked).toBe(1);
+  });
+  it('counts resumable grid boards and today’s unfinished official attempts, even before expiry cleanup', async () => {
+    const now = Date.now(), owner = 'g:' + randomUUID(), key = randomUUID(), baseline = (await fresh()).modes;
+    await db('grid_rosters').insert({ hash: key, payload: '{}' });
+    await db('grid_puzzles').insert({ id: key, roster: key, day: null, payload: '{}' });
+    try {
+      const games = [
+        { mode: 'practice', expires_at: now + 60000, left_at: now },
+        { mode: 'practice', expires_at: now - 1 },
+        { mode: 'practice', slot: null },
+        { mode: 'daily', day: dayAt(now) },
+        { mode: 'daily', day: dayAt(now), slot: null },
+        { mode: 'daily', day: dayAt(now - 86400000) },
+        { mode: 'daily', day: dayAt(now), finished: true },
+      ];
+      for (const game of games) await db('grid_games').insert({
+        id: randomUUID(), owner, puzzle: key, moves: '[]', score: 0, version: 0,
+        slot: randomUUID(), finished: false, created_at: now, ...game,
+      });
+      const counts = (await fresh()).modes;
+      expect(counts.gridDaily - baseline.gridDaily).toBe(1);
+      expect(counts.gridPractice - baseline.gridPractice).toBe(1);
+    } finally {
+      await db('grid_games').where({ owner }).delete();
+      await db('grid_puzzles').where({ id: key }).delete();
+      await db('grid_rosters').where({ hash: key }).delete();
+    }
   });
 });

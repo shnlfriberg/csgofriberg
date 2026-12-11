@@ -3,6 +3,7 @@ import { db } from '../db/knex';
 import { cached } from './queryCache';
 import { ensureLocationPresenceIndex, locationPresenceKey } from './locationPresence';
 import { singlePresenceCategories } from './singleGamePresence';
+import { dayAt } from '../grid/rules';
 
 export const ONLINE_STALE_MS = 150_000;
 
@@ -25,6 +26,8 @@ export interface PresenceModes {
   locationRandom: number;
   locationRooms: number;
   timelinePractice:number; timelineDaily:number; timelineFriend:number;
+  gridPractice: number; gridDaily: number;
+  chainSolo:number; chainRooms:number;
   cardSingle: number;
   cardDaily: number;
   cardFriend: number;
@@ -68,9 +71,10 @@ async function readModes(): Promise<PresenceModes> {
     classicRooms: 0, relayRooms: 0, relay2v2Rooms: 0,
     locationDaily: 0, locationRandom: 0, locationRooms: 0,
     timelinePractice:0,timelineDaily:0,timelineFriend:0,
+    gridPractice: 0, gridDaily: 0, chainSolo:0, chainRooms:0,
     cardSingle: 0, cardDaily: 0, cardFriend: 0, cardRanked: 0,
   };
-  const [singles, rooms, locationRooms, cards, timeline, timelineRooms] = await Promise.all([
+  const [singles, rooms, locationRooms, cards, timeline, timelineRooms, grids, chainSolo, chainRooms] = await Promise.all([
     client.zRangeByScore(redisKey('presence:single'), now + 1, '+inf'),
     client.zRangeByScore(redisKey('presence:rooms'), now + 1, '+inf'),
     client.zRange(redisKey('location:rooms'), 0, -1),
@@ -78,7 +82,14 @@ async function readModes(): Promise<PresenceModes> {
       .select('scene').count<Array<{ scene: string; count: number | string }>>({ count: '*' }).groupBy('scene'),
     db('timeline_games').where({status:'playing'}).whereIn('scene',['practice','daily']).select('scene').count<Array<{scene:string;n:number|string}>>({n:'id'}).groupBy('scene'),
     db('timeline_rooms').whereIn('status',['waiting','playing']).count({n:'id'}).first(),
+    db('grid_games').where({ finished: false }).whereNotNull('slot')
+      .andWhere(q => q.where('expires_at', '>', now).orWhere({ mode: 'daily', day: dayAt(now) }))
+      .select('mode').groupBy('mode').count<Array<{ mode: 'practice' | 'daily'; n: number | string }>>({ n: 'id' }),
+    db('chain_games').where({scene:'solo',finished:false}).where('deadline','>',now).count({n:'id'}).first(),
+    db('chain_rooms').whereIn('status',['waiting','confirm','playing']).count({n:'id'}).first(),
   ]);
+  counts.chainSolo=Number(chainSolo?.n??0);counts.chainRooms=Number(chainRooms?.n??0);
+  for (const row of grids) counts[row.mode === 'daily' ? 'gridDaily' : 'gridPractice'] = Number(row.n);
   for(const r of timeline)counts[r.scene==='daily'?'timelineDaily':'timelinePractice']=Number(r.n);
   counts.timelineFriend=Number(timelineRooms?.n??0);
   // Bounded batches over active indexes only. Never load historical matches or a

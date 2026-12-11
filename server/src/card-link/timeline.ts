@@ -5,6 +5,7 @@ import { effectiveTenures } from "./tenures";
 export type TimelinePlayer = {
   playerId: number;
   nickname: string;
+  enabled?: boolean;
   career: Career | null;
 };
 
@@ -63,7 +64,7 @@ export function playerTimelineAt(players: TimelinePlayer[], playerId: number, at
   const byTeam = new Map(teams.map(team => [team.teamId, team]));
   if (teams.length) for (const [personKey, group] of people) {
     if (personKey === key) continue;
-    const sorted = [...group].sort((a, b) => a.playerId - b.playerId);
+    const sorted = [...group].sort((a, b) => Number(b.enabled ?? true) - Number(a.enabled ?? true) || a.playerId - b.playerId);
     for (const membership of teamsAt(group.flatMap(p => p.career!.tenures), day)) {
       byTeam.get(membership.teamId)?.teammates.push({
         playerId: sorted[0].playerId,

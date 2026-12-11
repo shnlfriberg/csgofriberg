@@ -3,6 +3,8 @@ import { db } from '../../db/knex';
 import { userNameFromUsername } from '../../middleware/auth';
 import { asyncHandler, HttpError } from '../../middleware/common';
 import { getPlayerPerformance } from '../../services/playerPerformance';
+import { history as chainHistory } from '../../cs-chain/stats';
+import { replayPage as gridReplays } from '../../grid/stats';
 import { DIFFICULTY_LEVELS } from '../../difficulties';
 import { userListQuerySchema, userGameListQuerySchema, idParamsSchema } from '../../routes/adminSchemas';
 import { matchPlayerDisplayId } from './helpers';
@@ -76,11 +78,18 @@ export const getUserStats = asyncHandler(async (req, res) => {
     });
   });
 
+async function gridHistory(owner: string, page: number, pageSize: number) {
+  const { items, hasNext } = await gridReplays(owner, 'all', undefined, page, pageSize);
+  return { type: 'grid', page, pageSize, hasNext, items: items.map(row => ({ ...row, type: 'grid' })) };
+}
+
 export const listUserGames = asyncHandler(async (req, res) => {
     const { id } = req.params as unknown as z.infer<typeof idParamsSchema>;
     const parsed = req.query as unknown as z.infer<typeof userGameListQuerySchema>;
     if (!(await db('users').where({ id }).first('id'))) throw new HttpError(404, 'USER_NOT_FOUND');
     const { type, page, pageSize } = parsed;
+    if (type === 'cs-chain') return res.json(await chainHistory('u:' + id, undefined, page, pageSize));
+    if (type === 'grid') return res.json(await gridHistory('u:' + id, page, pageSize));
     const offset = (page - 1) * pageSize;
 
     if (type === 'single') {
@@ -261,6 +270,8 @@ export const listGuestGames = asyncHandler(async (req, res) => {
     const parsed = req.query as unknown as z.infer<typeof userGameListQuerySchema>;
     const guest = await db('guest_accounts').where({ id }).first('guest_key', 'display_id');
     if (!guest) throw new HttpError(404, 'USER_NOT_FOUND');
+    if (parsed.type === 'cs-chain') return res.json(await chainHistory('g:' + guest.guest_key, undefined, parsed.page, parsed.pageSize));
+    if (parsed.type === 'grid') return res.json(await gridHistory('g:' + guest.guest_key, parsed.page, parsed.pageSize));
     const offset = (parsed.page - 1) * parsed.pageSize;
     if (parsed.type === 'single') {
       const rows = await db('games as g').join('players as p', 'p.id', 'g.target_player_id')

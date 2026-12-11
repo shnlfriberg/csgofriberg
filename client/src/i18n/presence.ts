@@ -1,5 +1,7 @@
 export const presenceTranslations = {
   zh: {
+    chainSolo:'接龙单人',chainRooms:'接龙房间',
+    gridPractice: '无限游玩', gridDaily: '每日挑战',
     label: '实时在线与各模式对局',
     hint: '在线人数按身份去重；其余为未结束的对局或房间数（含等待、暂离）。数据约每 5 秒更新。',
     online: '在线人数', classicSingle: '猜选手单人', classicDaily: '经典每日', turtleSoup: '海龟汤',
@@ -9,6 +11,8 @@ export const presenceTranslations = {
     cardSingle: '卡牌单人', cardDaily: '卡牌每日', cardFriend: '卡牌好友', cardRanked: '卡牌天梯',
   },
   en: {
+    chainSolo:'Solo chains',chainRooms:'Chain rooms',
+    gridPractice: 'Unlimited', gridDaily: 'Daily challenge',
     label: 'Online users and active games by mode',
     hint: 'Users are counted once per identity. Other figures count unfinished games or rooms, including waiting and away players. Updates about every 5 seconds.',
     online: 'Online', classicSingle: 'Classic solo', classicDaily: 'Classic daily', turtleSoup: 'Turtle soup',
@@ -18,6 +22,8 @@ export const presenceTranslations = {
     cardSingle: 'Card solo', cardDaily: 'Card daily', cardFriend: 'Card friends', cardRanked: 'Card ranked',
   },
   ja: {
+    chainSolo:'ソロしりとり',chainRooms:'しりとりルーム',
+    gridPractice: 'フリープレイ', gridDaily: 'デイリー',
     label: 'オンライン人数とモード別対戦数',
     hint: '人数は同一ユーザーを重複せず集計。他は待機・離席中を含む未終了の対戦・ルーム数です。約5秒ごとに更新。',
     online: 'オンライン', classicSingle: '選手当てソロ', classicDaily: 'デイリー', turtleSoup: 'ウミガメ',

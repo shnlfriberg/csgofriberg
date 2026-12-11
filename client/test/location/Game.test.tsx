@@ -139,8 +139,10 @@ describe('location pages', () => {
     expect(document.title).toContain('娱乐模式');
     expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
     expect(screen.queryByText('3 种小游戏')).not.toBeInTheDocument();
+    expect(screen.queryByText(/三种玩法都可以访客直接游玩/)).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /选手九宫格/ })).toHaveTextContent('用合适的选手填满信息九宫格');
     expect([...container.querySelectorAll('.location-mode-card')].map(link => link.getAttribute('href')))
-      .toEqual(['/entertainment/timeline-sort','/entertainment/location', '/turtle-soup', '/entertainment/card-link']);
+      .toEqual(['/entertainment/timeline-sort','/entertainment/location', '/turtle-soup', '/entertainment/card-link', '/entertainment/cs-chain', '/entertainment/grid']);
     expect(screen.queryByRole('link', { name: /图寻每日挑战/ })).not.toBeInTheDocument();
   });
   it('offers daily, infinite and multiplayer inside the location menu', () => {

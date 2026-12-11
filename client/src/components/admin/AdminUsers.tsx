@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BarChart3,
+  Grid3X3,
   History,
   ListTree,
   Play,
@@ -12,6 +13,10 @@ import {
 } from 'lucide-react';
 import { api, errMsg } from '../../api/client';
 import { SummaryList } from '../../timeline-sort/SummaryList';
+import { CareerSummary as ChainSummary } from '../../cs-chain/CareerSummary';
+import { topicLabel, type RecordItem } from '../../cs-chain/types';
+import CareerSummary from '../../grid/CareerSummary';
+import type { GridRecord } from '../../grid/types';
 import type { PlayerPerformanceStats } from '../../types';
 import DataTable, { Column } from '../DataTable';
 import { toast } from '../Toast';
@@ -56,8 +61,8 @@ interface MultiUserGame {
   totalRounds?: number; relaySolvedRounds?: number; result: 'won' | 'lost' | 'draw' | 'cooperative';
   me: { score: number }; opponent: { displayId: string; score: number } | null; finishedAt: string;
 }
-type UserGame = SingleUserGame | MultiUserGame;
-interface UserGamePage { type: 'single' | 'multi'; page: number; pageSize: number; hasNext: boolean; items: UserGame[] }
+type UserGame = (RecordItem & {type:'cs-chain'}) | SingleUserGame | MultiUserGame | (GridRecord & { type: 'grid' });
+interface UserGamePage { type: UserGame['type']; page: number; pageSize: number; hasNext: boolean; items: UserGame[] }
 interface LeaderboardEntry {
   mode: 'single' | 'multi'; difficulty: string; rank: number | null; totalRanked: number;
   total: number; wins: number; winRate: number; avgGuesses: number | null;
@@ -87,14 +92,14 @@ function DetailTabs<T extends string>({ label, tabs, value, onChange }: {
   );
 }
 
-/** Paged single / multiplayer history for a user or a guest. Replays are only offered for registered users. */
+/** Paged game history for the selected account or guest. */
 function GameHistory({ endpoint, replay }: {
   endpoint: string;
   replay?: { userId: number; onOpenChange?: (open: boolean) => void };
 }) {
   const { t } = useTranslation();
   const locale = currentLocale();
-  const [type, setType] = useState<'single' | 'multi'>('single');
+  const [type, setType] = useState<UserGame['type']>('single');
   const [page, setPage] = useState(1);
   const [items, setItems] = useState<UserGame[]>([]);
   const [hasNext, setHasNext] = useState(false);
@@ -116,7 +121,7 @@ function GameHistory({ endpoint, replay }: {
       .finally(() => { if (currentRequest === requestId.current) setLoading(false); });
   }, [endpoint, page, type]);
 
-  const showReplay = async (game: UserGame) => {
+  const showReplay = async (game: SingleUserGame | MultiUserGame) => {
     if (!replay) return;
     setReplayLoadingId(game.id);
     try {
@@ -132,7 +137,7 @@ function GameHistory({ endpoint, replay }: {
     finally { setReplayLoadingId(null); }
   };
 
-  const switchType = (next: 'single' | 'multi') => { setType(next); setPage(1); setItems([]); };
+  const switchType = (next: UserGame['type']) => { if (next !== type) { setType(next); setPage(1); setItems([]); setHasNext(false); } };
 
   return (
     <>
@@ -143,9 +148,20 @@ function GameHistory({ endpoint, replay }: {
         <button type="button" role="tab" aria-selected={type === 'multi'} className={type === 'multi' ? 'active' : ''} onClick={() => switchType('multi')}>
           <Swords size={15} />{t('admin.multi')}
         </button>
+        <button type="button" role="tab" aria-selected={type === 'cs-chain'} className={type === 'cs-chain' ? 'active' : ''} onClick={() => switchType('cs-chain')}>{t('chain.title')}</button>
+        <button type="button" role="tab" aria-selected={type === 'grid'} className={type === 'grid' ? 'active' : ''} onClick={() => switchType('grid')}>
+          <Grid3X3 size={15} />{t('grid.title')}
+        </button>
       </div>
       <div className="admin-user-game-list">
         {items.length ? items.map((game) => {
+          if (game.type === 'cs-chain') return <article className="admin-user-game-item" key={game.id}><strong>{topicLabel(t,game.topic)}</strong><p>{t('chain.'+game.scene)} · {t('chain.'+game.outcome)} · {t('chain.score',{n:game.score})}</p><time>{formatDateTime(game.created_at,locale)}</time></article>;
+          if (game.type === 'grid') return <article className="admin-user-game-item" key={game.id}>
+            <div className="admin-user-game-heading"><strong>{t('grid.' + game.mode)} · {t('grid.' + game.difficulty)}</strong>
+              <Badge text={game.score + '/9'} color={game.score === 9 ? 'green' : 'gray'} />
+            </div>
+            <div className="admin-user-game-footer"><time>{t('grid.started')} · {formatDateTime(game.created_at, locale)}</time></div>
+          </article>;
           const result = game.type === 'single' ? game.status : game.result;
           const label = result === 'cooperative' && game.type === 'multi'
             ? t('multi.relayProgress', { solved: game.relaySolvedRounds ?? 0, total: game.totalRounds ?? 0 })
@@ -176,7 +192,7 @@ function GameHistory({ endpoint, replay }: {
               </div>
             </article>
           );
-        }) : <p className="muted admin-user-game-empty">{loading ? t('common.loading') : type === 'single' ? t('admin.noSingleGames') : t('admin.noMultiGames')}</p>}
+        }) : <p className="muted admin-user-game-empty">{t(loading ? 'common.loading' : type === 'grid' ? 'grid.noResults' : type === 'single' ? 'admin.noSingleGames' : 'admin.noMultiGames')}</p>}
       </div>
       <SimplePager page={page} hasNext={hasNext} loading={loading} onPage={setPage} />
       {openReplay && <ReplayDialog replay={openReplay} onClose={() => { setOpenReplay(null); replay?.onOpenChange?.(false); }} showDecisionTimes />}
@@ -190,6 +206,8 @@ function StatsTab({ stats }: { stats: PlayerPerformanceStats | null }) {
   const { single, multi } = stats;
   return <div className="admin-user-stats-grid">
     {stats.timeline && <section><h3>{t('timeline.title')}</h3><SummaryList value={stats.timeline}/></section>}
+    {stats.chain && <section><h3>{t('chain.title')}</h3><ChainSummary value={stats.chain}/></section>}
+    {stats.grid && <section><h3>{t('grid.title')}</h3><CareerSummary value={stats.grid}/></section>}
     <section><h3>{t('multi.singleStats')}</h3><dl className="player-stats-list">
       <div><dt>{t('multi.games')}</dt><dd>{single.games}</dd></div>
       <div><dt>{t('multi.winsLosses')}</dt><dd>{single.wins} / {single.losses}</dd></div>

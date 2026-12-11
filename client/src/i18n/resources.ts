@@ -1,4 +1,6 @@
 import { timelineMessages } from '../timeline-sort/messages';
+import { chainMessages } from '../cs-chain/messages';
+import { gridMessages } from '../grid/messages';
 import { cardErrors } from '../card-link/errors';
 import { cardTranslations } from '../card-link/messages';
 import { turtleSoupTranslations, turtleSoupErrors } from './turtleSoup';
@@ -17,6 +19,8 @@ export const resources = {
       roomKernel: roomKernelTranslations.zh,
       location: locationTranslations.zh,
       timeline: timelineMessages.zh,
+      chain: chainMessages.zh,
+      grid: gridMessages.zh,
       card: cardTranslations.zh,
       common: {
         brand: '弗一把',
@@ -165,7 +169,10 @@ export const resources = {
       player: {
         team: '战队', nationality: '国家或地区', age: '年龄', role: '位置',
         majorChampionships: 'Major 冠军数', majorAppearances: 'Major 次数', difficulties: '所属难度', status: '状态', nickname: '昵称',
-        roles: { rifler: '步枪手', awper: '狙击手', coach: '教练' },
+        roles: {
+          rifler: '步枪手', awper: '狙击手', coach: '教练', igl: '指挥', entry: '突破手',
+          lurker: '自由人', support: '辅助位', anchor: '守点位', 'primary-awper': '主狙', 'secondary-awper': '副狙', 'igl-awper': '指挥狙', 'assistant-coach': '助理教练',
+        },
         freeAgentOrBenched: '未签约/已下放',
         retiredTeam: '退役',
       },
@@ -313,6 +320,8 @@ export const resources = {
       roomKernel: roomKernelTranslations.en,
       location: locationTranslations.en,
       timeline: timelineMessages.en,
+      chain: chainMessages.en,
+      grid: gridMessages.en,
       card: cardTranslations.en,
       difficulty: {
         beginner: 'Beginner',
@@ -393,7 +402,10 @@ export const resources = {
       },
       player: {
         team: 'Team', nationality: 'Country or region', age: 'Age', role: 'Role', majorChampionships: 'Major titles', majorAppearances: 'Major appearances', difficulties: 'Difficulties', status: 'Status', nickname: 'Nickname',
-        roles: { rifler: 'Rifler', awper: 'AWPer', coach: 'Coach' },
+        roles: {
+          rifler: 'Rifler', awper: 'AWPer', coach: 'Coach', igl: 'IGL', entry: 'Entry fragger',
+          lurker: 'Lurker', support: 'Support', anchor: 'Anchor', 'primary-awper': 'Primary AWPer', 'secondary-awper': 'Secondary AWPer', 'igl-awper': 'AWPing IGL', 'assistant-coach': 'Assistant coach',
+        },
         freeAgentOrBenched: 'free agent/benched',
         retiredTeam: 'retired',
       },
@@ -532,6 +544,8 @@ export const resources = {
       roomKernel: roomKernelTranslations.ja,
       location: locationTranslations.ja,
       timeline: timelineMessages.ja,
+      chain: chainMessages.ja,
+      grid: gridMessages.ja,
       card: cardTranslations.ja,
       difficulty: {
         beginner: '入門',
@@ -611,7 +625,10 @@ export const resources = {
       },
       player: {
         team: 'チーム', nationality: '国・地域', age: '年齢', role: '役割', majorChampionships: 'Major 優勝数', majorAppearances: 'Major 出場数', difficulties: '所属難易度', status: '状態', nickname: 'ニックネーム',
-        roles: { rifler: 'ライフラー', awper: 'AWPer', coach: 'コーチ' },
+        roles: {
+          rifler: 'ライフラー', awper: 'AWPer', coach: 'コーチ', igl: 'IGL', entry: 'エントリー',
+          lurker: 'ラーク', support: 'サポート', anchor: 'アンカー', 'primary-awper': 'メインAWPer', 'secondary-awper': 'セカンドAWPer', 'igl-awper': 'AWPer兼IGL', 'assistant-coach': 'アシスタントコーチ',
+        },
         freeAgentOrBenched: 'フリーエージェント/ベンチ',
         retiredTeam: '引退',
       },

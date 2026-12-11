@@ -46,7 +46,10 @@ export default function CareerTimeline({ career }: { career: Career | null }) {
   const issueCount = career.tenures.filter((t, i) => needsInspection(t) || overlaps.has(i)).length;
   const period = (tenure: Career["tenures"][number]) => {
     const format = (value: string | null) => !value ? tr("unknown") : value.slice(0, tenure.precision === "year" ? 4 : tenure.precision === "month" ? 7 : 10);
-    return `${format(tenure.start)} → ${/\bpresent\b/i.test(tenure.rawDates) ? "Present" : format(tenure.end)}`;
+    const end = /\bpresent\b/i.test(tenure.rawDates)
+      ? t("card.careerView.asOf", { date: career.observedAt })
+      : format(tenure.end);
+    return `${format(tenure.start)} → ${end}`;
   };
   return <section className="cl-career">
     <div className="cl-career-summary">

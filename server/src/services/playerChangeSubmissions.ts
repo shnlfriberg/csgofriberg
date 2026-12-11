@@ -54,6 +54,13 @@ function parseJsonValue(value: unknown): unknown {
   }
 }
 
+function isSubsequence(before: unknown, after: unknown): boolean {
+  if (!Array.isArray(before) || !Array.isArray(after)) return false;
+  let index = 0;
+  for (const value of after) if (index < before.length && value === before[index]) index++;
+  return index === before.length;
+}
+
 function canonical(field: PlayerChangeField, value: unknown): unknown {
   if (field === 'team_history') return normalizeTeamHistory(value);
   if (field === 'difficulties') {
@@ -77,9 +84,10 @@ export async function createPlayerChangeSubmission(
   input: PlayerChangeSubmissionInput,
   apiToken: { id: number; name: string },
   idempotencyKey?: string
-): Promise<{ submissionId: number | null; submitted: number; unchanged: number }> {
+): Promise<{ submissionId: number | null; submitted: number; unchanged: number; alreadyPending?: number }> {
   let unchanged = 0;
   const result = await db.transaction(async (trx) => submitOnce(trx, apiToken.id, idempotencyKey, input, async () => {
+    await lockRow(trx, 'card_catalog', { id: 1 });
     const ids = input.players.flatMap((entry) => entry.playerId === undefined ? [] : [entry.playerId]);
     const names = input.players.flatMap((entry) => entry.nickname === undefined ? [] : [entry.nickname]);
     const rows = await trx('players').where((query) => {
@@ -122,6 +130,10 @@ export async function createPlayerChangeSubmission(
       difficultiesByPlayer.set(Number(membership.player_id), list);
     }
     const items: Array<Record<string, unknown>> = [];
+    const queued = await trx('player_change_items').whereIn('player_id', [...targetIds])
+      .where({ status: 'pending' }).select('player_id', 'field', 'old_value', 'new_value');
+    const pending = new Set(queued.map(r => jsonValue([Number(r.player_id), r.field, r.old_value, r.new_value])));
+    let alreadyPending = 0;
     for (const { entry, row } of resolved) {
       for (const field of fields) {
         if (!(field in entry.changes)) continue;
@@ -133,6 +145,10 @@ export async function createPlayerChangeSubmission(
         }
         const expected = entry.expected && field in entry.expected ? canonical(field, entry.expected[field]) : oldValue;
         const conflict = JSON.stringify(expected) !== JSON.stringify(oldValue);
+        if (!conflict && pending.has(jsonValue([Number(row.id), field, jsonValue(expected), jsonValue(newValue)]))) {
+          alreadyPending++;
+          continue;
+        }
         items.push({
           player_id: Number(row.id),
           player_nickname: String(row.nickname),
@@ -144,14 +160,15 @@ export async function createPlayerChangeSubmission(
         });
       }
     }
-    if (!items.length) return { submissionId: null, submitted: 0, unchanged };
+    const duplicates = alreadyPending ? { alreadyPending } : {};
+    if (!items.length) return { submissionId: null, submitted: 0, unchanged, ...duplicates };
     const [created] = await trx('player_change_submissions').insert({
       api_token_id: apiToken.id,
       api_token_name: apiToken.name,
     }).returning('id');
     const submissionId = idFromReturning(created);
     await trx('player_change_items').insert(items.map((item) => ({ ...item, submission_id: submissionId })));
-    return { submissionId, submitted: items.length, unchanged };
+    return { submissionId, submitted: items.length, unchanged, ...duplicates };
   }));
   return result;
 }
@@ -245,11 +262,14 @@ export async function reviewPlayerChangeItems(
       }
       const oldValue = canonical(field, parseJsonValue(item.old_value));
       const actualValue = canonical(field, currentValue(field, player as Record<string, unknown>, difficulties.map(String)));
-      if (JSON.stringify(oldValue) !== JSON.stringify(actualValue)) {
+      const newValue = canonical(field, parseJsonValue(item.new_value));
+      // A team or career approval can already have added some of these clubs.
+      const compatibleHistory = field === 'team_history' && isSubsequence(oldValue, actualValue) &&
+        isSubsequence(actualValue, newValue);
+      if (JSON.stringify(oldValue) !== JSON.stringify(actualValue) && !compatibleHistory) {
         await markConflict();
         continue;
       }
-      const newValue = canonical(field, parseJsonValue(item.new_value));
       if (field === 'nickname') {
         const duplicate = await trx('players').where({ nickname: newValue }).whereNot({ id: player.id }).first('id');
         if (duplicate) {

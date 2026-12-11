@@ -128,7 +128,7 @@ export function clearPlayerListCache(): void {
 }
 
 function normalizeSearch(value: string): string {
-  return value.trim().toLocaleLowerCase('en-US');
+  return value.normalize('NFKC').trim().toLocaleLowerCase('en-US');
 }
 
 function areLeetCharactersEquivalent(left: string, right: string): boolean {
@@ -164,13 +164,22 @@ function matchScore(nickname: string, query: string): number {
   return Number.POSITIVE_INFINITY;
 }
 
-export function searchPlayerList(players: PlayerSuggestion[], query: string): PlayerSuggestion[] {
+export function searchPlayerList<T extends PlayerSuggestion>(
+  players: T[],
+  query: string,
+  { limit = 10, ignoreSeparators = false }: { limit?: number; ignoreSeparators?: boolean } = {},
+): T[] {
   const normalized = normalizeSearch(query);
   if (!normalized) return [];
+  const compactQuery = ignoreSeparators ? normalized.replace(/[\s._-]+/g, '') : '';
   return players
-    .map((player) => ({ player, score: matchScore(player.nickname, normalized) }))
+    .map((player) => {
+      const score = matchScore(player.nickname, normalized);
+      if (Number.isFinite(score) || !compactQuery) return { player, score };
+      return { player, score: 6 + matchScore(player.nickname.replace(/[\s._-]+/g, ''), compactQuery) };
+    })
     .filter((entry) => Number.isFinite(entry.score))
     .sort((a, b) => a.score - b.score || a.player.nickname.localeCompare(b.player.nickname))
     .map((entry) => entry.player)
-    .slice(0, 10);
+    .slice(0, limit);
 }

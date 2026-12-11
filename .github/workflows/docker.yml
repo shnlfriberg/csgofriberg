@@ -53,7 +53,12 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm audit
       - run: pnpm test:version
-      - run: pnpm test
+      - name: Run tests against a fresh playable database
+        run: |
+          pnpm --filter @friberg/location-core build
+          pnpm --filter @friberg/card-link-core build
+          pnpm --filter server seed
+          pnpm test
         env:
           DB_CLIENT: sqlite
           DB_URL: /tmp/friberg-verification/ci.sqlite3

@@ -1,5 +1,11 @@
 export const careerTranslations = {
   "zh": {
+    "importFile": "导入任期 JSON 送审",
+    "exportFile": "导出任期 JSON",
+    "importResult": "新增待审核 {{pending}} 人，冲突 {{conflict}} 人，已在队列 {{alreadyQueued}} 人，无变化或跳过 {{unchanged}} 人。",
+    "batchResult": "已批准 {{approved}} 条，需核对的冲突 {{conflict}} 条，已处理或已移出待审的 {{skipped}} 条。",
+    "invalidPayload": "这条生涯资料的格式有误，可展开 JSON 核对原文。",
+    "asOf": "截至 {{date}} 仍在该岗位",
     "overlap": "任期重叠，需核对",
     "filter_issues": "全部待核对",
     "searchMore": "搜索选手、别名、队伍或 ID",
@@ -83,6 +89,12 @@ export const careerTranslations = {
     }
   },
   "en": {
+    "importFile": "Import careers for review",
+    "exportFile": "Export career JSON",
+    "importResult": "{{pending}} pending, {{conflict}} conflicts, {{alreadyQueued}} already queued, {{unchanged}} unchanged or skipped.",
+    "batchResult": "Approved {{approved}}. Conflicts requiring review: {{conflict}}. Already handled or no longer pending: {{skipped}}.",
+    "invalidPayload": "This career record has an invalid format. Open JSON to inspect the original.",
+    "asOf": "Ongoing as of {{date}}",
     "overlap": "Overlapping teams; review needed",
     "filter_issues": "All inspection issues",
     "searchMore": "Search player, alias, team or ID",
@@ -166,6 +178,12 @@ export const careerTranslations = {
     }
   },
   "ja": {
+    "importFile": "経歴 JSON を審査に提出",
+    "exportFile": "経歴 JSON を出力",
+    "importResult": "審査待ち {{pending}} 件、競合 {{conflict}} 件、提出済み {{alreadyQueued}} 件、変更なし・対象外 {{unchanged}} 件。",
+    "batchResult": "承認 {{approved}} 件、要確認の競合 {{conflict}} 件、処理済みまたは審査待ち対象外 {{skipped}} 件。",
+    "invalidPayload": "経歴データの形式が無効です。JSON を開いて元の内容を確認できます。",
+    "asOf": "{{date}} 時点で継続",
     "overlap": "在籍期間の重複・要確認",
     "filter_issues": "すべての確認事項",
     "searchMore": "選手・別名・チーム・ID を検索",

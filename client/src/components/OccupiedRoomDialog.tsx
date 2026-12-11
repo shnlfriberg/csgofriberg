@@ -93,7 +93,8 @@ export function useOccupiedRoomPrompt(): [ReactNode, (ref: OccupancyRef) => Prom
               <button
                 className="btn btn-warning"
                 type="button"
-                disabled={leaving}
+                disabled={leaving || (pending.ref.game==='cs-chain' && pending.ref.summary?.status==='playing')}
+                title={pending.ref.game==='cs-chain' && pending.ref.summary?.status==='playing'?t('chain.running'):undefined}
                 onClick={() => {
                   setLeaving(true);
                   setError('');

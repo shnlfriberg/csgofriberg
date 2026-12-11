@@ -81,7 +81,7 @@ type Base = z.infer<typeof baseState>;
 
 /** Inspect raw input and live version metadata without creating a staging version. */
 export async function inspectEdition(newsFile: string, cardFile: string, expected: Base) {
-  const [{ db }, { inspectManifest }, { checkReferences }, library, { fingerprint }] = await Promise.all([
+  const [{ db }, { inspectPlayerManifest }, { checkReferences }, library, { fingerprint }] = await Promise.all([
     import('../db/knex'), import('../timeline-sort/catalog'), import('../timeline-sort/media'),
     import('./library'), import('../card-link/transaction'),
   ]);
@@ -92,7 +92,7 @@ export async function inspectEdition(newsFile: string, cardFile: string, expecte
       Number(catalog?.revision) !== expected.cardRevision) throw new Error('The active news or card revision changed.');
   const rawCards = await readFile(cardFile);
   const cardFileHash = createHash('sha256').update(rawCards).digest('hex');
-  const entry = inspectManifest(JSON.parse(new TextDecoder('utf-8', {fatal:true}).decode(rawCards)));
+  const entry = await inspectPlayerManifest(db, JSON.parse(new TextDecoder('utf-8', {fatal:true}).decode(rawCards)));
   const cards: import('../timeline-sort/rules').SourceCard[] = JSON.parse(entry.payload).cards;
   await checkReferences(cards);
   const baseRows = new Map<number, string>((await db('timeline_news_rows').where({ version:news.version })
@@ -182,10 +182,10 @@ async function main() {
     } else if (mode === 'preview' || mode === 'preview-replace') {
       console.log(JSON.stringify(await previewFile(input, library, mode === 'preview' ? 'merge' : 'replace')));
     } else if (withCards) {
-      const [{ transaction }, { inspectManifest, changeCatalogIn }, { checkReferences }] = await Promise.all([
+      const [{ transaction }, { inspectPlayerManifest, changeCatalogIn }, { checkReferences }] = await Promise.all([
         import('../card-link/transaction'), import('../timeline-sort/catalog'), import('../timeline-sort/media'),
       ]);
-      const entry = inspectManifest(JSON.parse(await readFile(extra[0], 'utf8')));
+      const entry = await inspectPlayerManifest(db, JSON.parse(await readFile(extra[0], 'utf8')));
       const revision = z.coerce.number().int().positive().parse(extra[1]);
       const version = z.uuid().parse(input);
       await checkReferences(JSON.parse(entry.payload).cards);

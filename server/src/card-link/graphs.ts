@@ -1,5 +1,6 @@
 import type { Knex } from "knex";
 import { effectiveTenures } from "./tenures";
+import { withObservation } from "./careerObservation";
 import { randomInt } from "crypto";
 import {
   graphIndex,
@@ -251,9 +252,9 @@ export function buildGraph(
 async function sourceRows(trx: Knex.Transaction) {
   return (await trx('players as p').join('card_careers as c', 'p.id', 'c.player_id')
     .where('p.is_enabled', true).orderBy('p.id')
-    .select('p.id', 'p.nickname', 'p.age', 'p.nationality', 'p.team', 'c.payload'))
+    .select('p.id', 'p.nickname', 'p.age', 'p.nationality', 'p.team', 'c.payload', 'c.observation'))
     .map(r => ({ id: Number(r.id), nickname: r.nickname, age: r.age == null ? null : Number(r.age),
-      nationality: r.nationality, team: r.team, career: careerSchema.parse(JSON.parse(r.payload)) }));
+      nationality: r.nationality, team: r.team, career: withObservation(careerSchema.parse(JSON.parse(r.payload)), r.observation) }));
 }
 export async function buildCandidate() {
   const snapshot = await transaction(async (trx) => {

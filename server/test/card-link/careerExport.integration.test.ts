@@ -4,7 +4,9 @@ import { db } from "../../src/db/knex";
 import { ensureSchema } from "../../src/db/schema";
 import { submitCareer, reviewCareer, type Career } from "../../src/card-link/careers";
 import { exportPlayers } from "../../src/services/playerExport";
-import { importPlayers, playerImportSchema, playerUpdateSchema } from "../../src/services/playerMutations";
+import { importPlayers, playerImportSchema, playerUpdateSchema, updatePlayer } from "../../src/services/playerMutations";
+import { careerFileSchema, importCareerFile } from "../../src/card-link/careerFiles";
+import { approveCareerBatch } from "../../src/card-link/careers";
 import { queryPlayerTimelineAt } from "../../src/card-link/timelineQuery";
 let playerId: number;
 const data: Career = { personKey: "export:1", page: "https://example.com/1", sourceRevision: "r1", observedAt: "2026-10-24", aliases: [], locked: false, tenures: [{ team: "A", teamId: "A", game: "csgo", start: "2013-12-31", end: "2014-01-01", precision: "year", status: "active", rawDates: "2013 — 2014", source: "https://example.com/1", verified: false }] };
@@ -17,6 +19,119 @@ beforeAll(async () => {
 });
 afterAll(async () => { await db.destroy(); });
 describe("career JSON and incremental persistence", () => {
+  it('advances an observed Present spell and keeps revision, manual dates and stale submissions isolated', async () => {
+    const [p] = await db('players').insert({ nickname: 'ongoing-spell-proof', nationality: 'Sweden', age: 25 }).returning('id');
+    const playerId = Number(p.id);
+    const initial = {...data, personKey:'test:ongoing-spell', tenures: [{...data.tenures[0], rawDates: '2013-12-31 — Present', end: '2026-10-25'}]};
+    const proposal = await submitCareer({playerId, expectedRevision:0, career:initial}, 'token:1', randomUUID());
+    await reviewCareer(proposal.id,true,1);
+    const fresh = {...initial, sourceRevision:'r2', observedAt:'2026-10-27',
+      tenures:[{...initial.tenures[0], end:'2026-10-28'}]};
+    const payload = {playerId, expectedRevision:1, observationOnly:true as const, career:fresh};
+    expect((await submitCareer(payload,'test:proof',randomUUID())).status).toBe('observed');
+    expect((await submitCareer(payload,'test:proof',randomUUID())).status).toBe('unchanged');
+    expect((await queryPlayerTimelineAt(playerId,'2026-10-27'))?.teams.map(t=>t.teamId)).toEqual(['A']);
+    expect((await queryPlayerTimelineAt(playerId,'2026-10-28'))?.teams).toEqual([]);
+    const stored = await db('card_careers').where({player_id:playerId}).first();
+    expect(stored.revision).toBe(1);
+    expect(JSON.parse(stored.payload).tenures[0].end).toBe('2026-10-25');
+    await expect(submitCareer({...payload,expectedRevision:0},'test:proof',randomUUID())).rejects.toThrow();
+    const change = {...fresh,tenures:[{...fresh.tenures[0],status:'trial' as const}]};
+    expect((await submitCareer({...payload,career:change},'test:proof',randomUUID())).status).toBe('pending');
+  });
+  it("ignores staff-only submissions and imports, and queues an actual player role correction", async () => {
+    const nickname = 'career-staff-review';
+    const [p] = await db('players').insert({ nickname, nationality: 'Sweden', age: 25 }).returning('id');
+    const pid = Number(p.id);
+    const staff = { ...data, tenures: [{ ...data.tenures[0], status: 'staff' as const }] };
+    const send = (career: Career, rev: number, key = randomUUID()) =>
+      submitCareer({ playerId: pid, expectedRevision: rev, career }, 'token:1', key);
+    const file = (career: Career, revision: number, scraped: boolean) =>
+      importCareerFile([{ playerId: pid, nickname, career_revision: revision, career, ...(scraped ? { _scraped_career: career } : {}) }], 1);
+    const key = randomUUID();
+    expect(await send(staff, 0, key)).toEqual({ id: '', status: 'unchanged' });
+    expect(await send(staff, 0, key)).toEqual({ id: '', status: 'unchanged' });
+    for (const scraped of [false, true]) expect(await file(staff, 0, scraped)).toMatchObject({ unchanged: 1 });
+    const pending = await send(data, 0);
+    await reviewCareer(pending.id, true, 1);
+    const extra = { ...data, tenures: [...data.tenures, { ...staff.tenures[0], teamId: 'Studio' }] };
+    expect((await send(extra, 1)).status).toBe('unchanged');
+    for (const scraped of [false, true]) expect(await file(extra, 1, scraped)).toMatchObject({ unchanged: 1 });
+    expect(await db('card_career_reviews').where({ player_id: pid }).pluck('id')).toEqual([pending.id]);
+    expect((await send(staff, 1)).status).toBe('pending');
+    expect(await file(staff, 1, true)).toMatchObject({ pending: 1 });
+    expect(await file(staff, 1, true)).toMatchObject({ alreadyQueued: 1 });
+    expect(await file(staff, 0, false)).toMatchObject({ conflict: 1 });
+    expect((await send({ ...extra, personKey: 'different' }, 1)).status).toBe('conflict');
+  });
+  it("approves valid selections around an invalid legacy proposal and reports stale and finished reviews", async () => {
+    const ids: string[] = [];
+    const players: number[] = [];
+    const baseline = await db('card_catalog').where({ id: 1 }).first('revision');
+    for (const name of ['first', 'invalid', 'stale', 'last', 'handled']) {
+      const [player] = await db('players').insert({ nickname: 'career-batch-' + name, nationality: 'Sweden', age: 25 }).returning('id');
+      const id = Number(player.id);
+      players.push(id);
+      const idempotencyKey = randomUUID();
+      const career = { ...data, personKey: 'batch:' + id };
+      const review = await submitCareer({ playerId: id, career, expectedRevision: 0 }, 'token:1', idempotencyKey);
+      ids.push(review.id);
+      if (name === 'invalid') {
+        // A pending row written before exact-day date validation existed.
+        const invalid = { ...career, tenures: [{ ...career.tenures[0], precision: 'day', end: '2012-01-01' }] };
+        await db('card_career_reviews').where({ id: review.id }).update({ payload: JSON.stringify(invalid) });
+      }
+      if (name === 'stale') await db('card_career_reviews').where({ id: review.id }).update({ expected_revision: 1 });
+      if (name === 'handled') await reviewCareer(review.id, false, 1);
+    }
+    expect(await approveCareerBatch(ids, 1)).toEqual({ approved: 2, conflict: 2, skipped: 1 });
+    const states = await db('card_career_reviews').whereIn('id', ids).select('id', 'status');
+    expect(ids.map(id => states.find(r => r.id === id)?.status)).toEqual(['approved','conflict','conflict','approved','rejected']);
+    expect(await db('card_careers').whereIn('player_id', players).orderBy('player_id').pluck('player_id')).toEqual([players[0], players[3]]);
+    expect(await db('card_career_tenures').whereIn('player_id', players).orderBy('player_id').pluck('player_id')).toEqual([players[0], players[3]]);
+    expect(await approveCareerBatch(ids, 1)).toEqual({ approved: 0, conflict: 0, skipped: 5 });
+    expect((await db('card_catalog').where({ id: 1 }).first()).revision).toEqual(baseline.revision + 2);
+  });
+  it("reconciles departures in either review order and preserves them on stale JSON reimport", async () => {
+    for (const rosterFirst of [true, false]) {
+      const nickname = 'roster-order-' + rosterFirst;
+      const [row] = await db('players').insert({ nickname, nationality: 'Russia', team: 'Falcons', age: 18,
+        team_history: JSON.stringify(['Academy']) }).returning('id');
+      const id = Number(row.id);
+      await db('player_difficulties').insert({ player_id: id, difficulty_key: 'normal' });
+      const prior = structuredClone(data);
+      prior.personKey = 'test-roster:' + id;
+      prior.tenures = [{ ...data.tenures[0], teamId: 'Falcons', team: 'Falcons', start: '2025-06-23',
+        end: '2026-10-25', rawDates: '2025-06-23 — Present', precision: 'day' }];
+      const initial = await submitCareer({ playerId: id, expectedRevision: 0, career: prior }, 'token:1', randomUUID());
+      await reviewCareer(initial.id, true, 1);
+      const stale = (await exportPlayers()).find(p => p.playerId === id)!;
+      const history = async () => JSON.parse((await db('players').where({ id }).first()).team_history);
+      const fresh = structuredClone(prior);
+      fresh.observedAt = '2026-12-11';
+      fresh.tenures[0].end = '2026-12-09';
+      fresh.tenures[0].rawDates = '2025-06-23 — 2026-12-09';
+      fresh.tenures.push({ ...fresh.tenures[0], status: 'inactive', start: '2026-12-09', end: '2026-12-12', rawDates: '2026-12-09 — Present' });
+      const file = careerFileSchema.parse([{ ...stale, _scraped_career: fresh, _crawl_status: 'success' }]);
+      expect(await importCareerFile(file, 1)).toMatchObject({ pending: 1 });
+      expect(await importCareerFile(file, 1)).toMatchObject({ alreadyQueued: 1 });
+      expect(await history()).toEqual(['Academy']);
+      if (rosterFirst) await updatePlayer(id, { team: '未签约/已下放' });
+      const pending = await db('card_career_reviews').where({ player_id: id, status: 'pending' }).first();
+      expect(await approveCareerBatch([pending.id], 1)).toEqual({ approved: 1, conflict: 0, skipped: 0 });
+      if (!rosterFirst) await updatePlayer(id, { team: '未签约/已下放' });
+      expect(await history()).toEqual(['Academy', 'Falcons']);
+      expect(await importCareerFile(file, 1)).toMatchObject({ unchanged: 1 });
+      expect(await approveCareerBatch([pending.id], 1)).toEqual({ approved: 0, conflict: 0, skipped: 1 });
+      const legacy = playerImportSchema.parse({ players: [stale] }).players;
+      await importPlayers(legacy, 7);
+      expect(await history()).toEqual(['Academy', 'Falcons']);
+      expect((await db('players').where({ id }).first()).team).toBe('未签约/已下放');
+      expect((await db('card_careers').where({ player_id: id }).first()).revision).toBe(2);
+      await expect(importCareerFile([{ ...file[0], nickname: 'wrong-person' }], 1))
+        .rejects.toMatchObject({ code: 'PLAYER_TARGET_MISMATCH' });
+    }
+  });
   it('keeps omitted update and legacy history fields absent after validator upgrades', () => {
     expect(playerUpdateSchema.parse({ age: 27 })).toEqual({ age: 27 });
     expect(playerUpdateSchema.safeParse({}).success).toBe(false);
@@ -113,7 +228,7 @@ describe("career JSON and incremental persistence", () => {
     exported.career_revision = 1;
     const result = await importPlayers(playerImportSchema.parse({ players: [exported] }).players, 1);
     expect(result.careerReviews).toBe(1);
-    const review = await db("card_career_reviews").where({ source: "admin:1:json-import" }).first();
+    const review = await db("card_career_reviews").where({ source: "admin:1:json-import", player_id: playerId }).first();
     expect(review.status).toBe("conflict");
     expect((await reviewCareer(review.id, true, 1)).status).toBe("conflict");
     const { career, career_revision, ...legacy } = exported;
