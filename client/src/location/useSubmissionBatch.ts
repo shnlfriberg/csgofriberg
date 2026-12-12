@@ -13,21 +13,71 @@ export interface SubmissionImage {
 }
 type SubmissionReceipt = { status: 'pending' | 'accepted' | 'rejected'; reason?: string };
 
-async function checkImage(file: File): Promise<void> {
+const CROP_SIZE = 360;
+const BUSY_RETRY_DELAYS_MS = [600, 1_200] as const;
+
+interface PreparedUpload {
+  bytes: ArrayBuffer;
+  contentType: string;
+}
+
+function waitWithSignal(ms: number, signal: AbortSignal): Promise<boolean> {
+  if (signal.aborted) return Promise.resolve(false);
+  return new Promise<boolean>((resolve) => {
+    const onAbort = () => {
+      window.clearTimeout(timer);
+      resolve(false);
+    };
+    const timer = window.setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve(true);
+    }, ms);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+async function cropCenterLossless(image: HTMLImageElement): Promise<Blob | null> {
+  if (image.naturalWidth <= CROP_SIZE && image.naturalHeight <= CROP_SIZE) return null;
+  if (typeof document === 'undefined') return null;
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = CROP_SIZE;
+    canvas.height = CROP_SIZE;
+    const context = canvas.getContext('2d');
+    if (!context || typeof canvas.toBlob !== 'function') return null;
+    const left = Math.floor((image.naturalWidth - CROP_SIZE) / 2);
+    const top = Math.floor((image.naturalHeight - CROP_SIZE) / 2);
+    context.drawImage(image, left, top, CROP_SIZE, CROP_SIZE, 0, 0, CROP_SIZE, CROP_SIZE);
+    return await new Promise<Blob | null>((resolve) => {
+      canvas.toBlob((blob) => resolve(blob), 'image/png');
+    });
+  } catch {
+    return null;
+  }
+}
+
+async function prepareUploadImage(file: File): Promise<PreparedUpload> {
   const url = URL.createObjectURL(file);
   try {
-    await new Promise<void>((resolve, reject) => {
+    const loaded = await new Promise<HTMLImageElement>((resolve, reject) => {
       const image = new Image();
       const timer = window.setTimeout(() => done('LOCATION_INVALID_ASSET'), 15_000);
       const done = (code?: string) => {
-        window.clearTimeout(timer); image.onload = null; image.onerror = null; image.src = '';
-        if (code) reject(new Error(code)); else resolve();
+        window.clearTimeout(timer); image.onload = null; image.onerror = null;
+        if (code) { image.src = ''; reject(new Error(code)); }
+        else resolve(image);
       };
-      image.onload = () => done(image.naturalWidth < 360 || image.naturalHeight < 360
+      image.onload = () => done(image.naturalWidth < CROP_SIZE || image.naturalHeight < CROP_SIZE
         ? 'LOCATION_CAPTURE_TOO_SMALL' : image.naturalWidth * image.naturalHeight > 16_000_000
           ? 'LOCATION_INVALID_ASSET' : undefined);
       image.onerror = () => done('LOCATION_INVALID_ASSET'); image.src = url;
     });
+    const cropped = await cropCenterLossless(loaded);
+    loaded.src = '';
+    if (cropped && cropped.size > 0 && cropped.size < file.size) {
+      return { bytes: await cropped.arrayBuffer(), contentType: cropped.type || 'image/png' };
+    }
+    return { bytes: await file.arrayBuffer(), contentType: file.type };
   } finally { URL.revokeObjectURL(url); }
 }
 
@@ -45,7 +95,7 @@ export function useSubmissionBatch(onSubmitted: () => void, allowed: boolean, us
   const mounted = useRef(true);
   const running = useRef(false);
   const nextOrder = useRef(1);
-  const attempts = useRef(new Map<string, { input: UploadInput; userId: number }>());
+  const attempts = useRef(new Map<string, { input: UploadInput; userId: number; payload?: PreparedUpload }>());
   const permission = useRef({ allowed, userId });
   permission.current = { allowed, userId };
   const controller = useRef<AbortController>();
@@ -134,21 +184,33 @@ export function useSubmissionBatch(onSubmitted: () => void, allowed: boolean, us
         setProgress({ current: index + 1, total: remaining.length, percent: 0 });
         patch({ status: 'sending', error: undefined });
         try {
-          await checkImage(file);
+          const previous = attempts.current.get(row.id);
+          const payload = previous?.payload ?? await prepareUploadImage(file);
           if (!mounted.current || !permission.current.allowed || permission.current.userId !== submittingUser || controller.current.signal.aborted) break;
-          const input = attempts.current.get(row.id)?.input || { id: row.id, pointId: point.id, mapId: point.mapId,
+          const input = previous?.input || { id: row.id, pointId: point.id, mapId: point.mapId,
             floorId: point.floorId, u: point.u, v: point.v, mapVersion: point.mapVersion, note: row.note.trim() };
           const metadata = encodeURIComponent(JSON.stringify(input));
           if (metadata.length > 8192) throw new Error('LOCATION_SUBMISSION_METADATA_TOO_LARGE');
-          const bytes = await file.arrayBuffer();
           if (!permission.current.allowed || permission.current.userId !== submittingUser || controller.current.signal.aborted) break;
-          attempts.current.set(row.id, { input, userId: submittingUser }); patch({ locked: true });
-          const response = await api.post<SubmissionReceipt>('/location/submissions', bytes, {
-            headers: { 'Content-Type': file.type, 'X-Location-Submission': metadata }, signal: controller.current.signal, timeout: 60_000,
-            onUploadProgress: event => mounted.current && setProgress({ current: index + 1, total: remaining.length,
-              percent: Math.min(99, Math.round(event.loaded / (event.total || file.size) * 100)) }),
-          });
-          const status = response.data.status;
+          attempts.current.set(row.id, { input, userId: submittingUser, payload }); patch({ locked: true });
+          let response: { data: SubmissionReceipt } | undefined;
+          for (let busyAttempt = 0; ; busyAttempt++) {
+            try {
+              response = await api.post<SubmissionReceipt>('/location/submissions', payload.bytes, {
+                headers: { 'Content-Type': payload.contentType, 'X-Location-Submission': metadata }, signal: controller.current.signal, timeout: 60_000,
+                onUploadProgress: event => mounted.current && setProgress({ current: index + 1, total: remaining.length,
+                  percent: Math.min(99, Math.round(event.loaded / (event.total || payload.bytes.byteLength || file.size) * 100)) }),
+              });
+              break;
+            } catch (postError) {
+              const postResponse = (postError as { response?: { status?: number; data?: { code?: string } } }).response;
+              const isTransientBusy = postResponse?.status === 429 && postResponse.data?.code === 'LOCATION_BUSY';
+              if (!isTransientBusy || busyAttempt >= BUSY_RETRY_DELAYS_MS.length) throw postError;
+              const waited = await waitWithSignal(BUSY_RETRY_DELAYS_MS[busyAttempt], controller.current.signal);
+              if (!waited || !mounted.current || !permission.current.allowed || permission.current.userId !== submittingUser) throw postError;
+            }
+          }
+          const status = response!.data.status;
           if (!['pending', 'accepted', 'rejected'].includes(status)) throw new Error('UNCONFIRMED_SUBMISSION');
           if (status === 'rejected') rejected++; else sent++;
           attempts.current.delete(row.id);

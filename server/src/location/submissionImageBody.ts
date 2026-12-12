@@ -5,6 +5,7 @@ import { SUBMISSION_IMAGE_MAX_BYTES } from './submissionImage';
 type Lease = { controller: AbortController; release: () => void; processing: boolean };
 const requests = new WeakMap<Request, Lease>();
 let receivingOrProcessing = 0;
+const activeOwners = new Set<string>();
 
 export function submissionImageSignal(req: Request): AbortSignal | undefined {
   return requests.get(req)?.controller.signal;
@@ -43,8 +44,11 @@ export function createSubmissionImageBody(options: { totalMs?: number; idleMs?: 
       return rejectBeforeRead(new HttpError(400, 'INVALID_REQUEST_BODY'));
     if (declared !== undefined && Number(declared) > SUBMISSION_IMAGE_MAX_BYTES)
       return rejectBeforeRead(new HttpError(413, 'PAYLOAD_TOO_LARGE', { maxBytes: SUBMISSION_IMAGE_MAX_BYTES }));
-    if (receivingOrProcessing >= 2) return rejectBeforeRead(new HttpError(429, 'LOCATION_BUSY'));
+    const ownerKey = req.user ? `u:${req.user.id}` : null;
+    if (receivingOrProcessing >= 2 || (ownerKey && activeOwners.has(ownerKey)))
+      return rejectBeforeRead(new HttpError(429, 'LOCATION_BUSY'));
     receivingOrProcessing++;
+    if (ownerKey) activeOwners.add(ownerKey);
     const controller = new AbortController();
     let released = false, ended = false, length = 0;
     const chunks: Buffer[] = [];
@@ -52,6 +56,7 @@ export function createSubmissionImageBody(options: { totalMs?: number; idleMs?: 
       if (released) return;
       released = true;
       receivingOrProcessing--;
+      if (ownerKey) activeOwners.delete(ownerKey);
       requests.delete(req);
       chunks.length = 0;
       res.removeListener('finish', finished);

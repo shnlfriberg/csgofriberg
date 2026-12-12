@@ -5,7 +5,7 @@ import { randomUUID, createHash } from 'crypto';
 import { HttpError } from '../middleware/common';
 import { processLocationImage, type AssetPurpose } from './imageProcessing';
 import { withKeyLock } from './lock';
-import { assertStorageRoom, chargeImageInput, storageLimits } from './storageQuota';
+import { assertStorageRoom, chargeImageInput, recordDirectoryBytesDelta, storageLimits } from './storageQuota';
 
 export const assetDirectory = path.resolve(
   process.env.LOCATION_ASSET_DIR ||
@@ -55,6 +55,7 @@ export async function uploadAsset(
       created.push(fullPath);
       await fs.writeFile(thumbPath, thumbnail, { flag: 'wx' });
       created.push(thumbPath);
+      recordDirectoryBytesDelta(assetDirectory, full.length + thumbnail.length);
     });
     return {
       url: `/location-assets/${id}.webp`,

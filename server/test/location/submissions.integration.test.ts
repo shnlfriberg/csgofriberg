@@ -398,4 +398,21 @@ describe('community question submissions', () => {
       expect(await db('location_submissions').where({ id: pending.id }).first()).toBeTruthy();
     } finally { await db('location_versions').where({ key: `point-merge:${operationId}` }).delete(); }
   });
+
+  it('marks staged orphan assets immediately due when commit fails on a duplicate image', async () => {
+    const owner = await newOwner('orphan-reclaim');
+    const image = await picture('#2c8d64');
+    const first = input();
+    await createSubmission(owner, first, image);
+    await remember(first.id);
+
+    const dup = input();
+    await expect(createSubmission(owner, dup, image)).rejects.toThrow('LOCATION_DUPLICATE_IMAGE');
+    const orphan = await db('location_submission_assets').where({ submission_id: dup.id, state: 'staged' }).first();
+    expect(orphan).toBeTruthy();
+    expect(Number(orphan.due_at)).toBeLessThanOrEqual(Date.now());
+    await cleanupSubmissionAssets(20, { flushPublic: false });
+    expect(await db('location_submission_assets').where({ submission_id: dup.id }).first()).toBeUndefined();
+    await expect(fs.access(submissionAssetPath(orphan.image_url))).rejects.toThrow();
+  });
 });

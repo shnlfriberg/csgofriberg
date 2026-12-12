@@ -16,6 +16,34 @@ export const storageLimits = {
   minimumFree: configured('LOCATION_UPLOAD_MIN_FREE_BYTES', 256 * 1024 ** 2),
 };
 const local = new Map<string, { bytes: number; until: number }>();
+const DIRECTORY_BYTES_TTL_MS = 60_000;
+const MAX_DIRECTORY_CACHE = 64;
+const directoryCache = new Map<string, { bytes: number; expiresAt: number }>();
+
+function directoryCacheKey(directory: string, recursive: boolean): string {
+  return `${recursive ? 'r' : 'f'}:${path.resolve(directory)}`;
+}
+
+export function recordDirectoryBytesDelta(directory: string, delta: number, recursive = false): void {
+  const key = directoryCacheKey(directory, recursive);
+  const entry = directoryCache.get(key);
+  if (!entry) return;
+  if (entry.expiresAt <= Date.now()) {
+    directoryCache.delete(key);
+    return;
+  }
+  entry.bytes = Math.max(0, entry.bytes + delta);
+}
+
+export function invalidateDirectoryBytesCache(directory?: string): void {
+  if (!directory) {
+    directoryCache.clear();
+    return;
+  }
+  const resolved = path.resolve(directory);
+  directoryCache.delete(`f:${resolved}`);
+  directoryCache.delete(`r:${resolved}`);
+}
 
 export async function directoryBytes(directory: string, recursive = false): Promise<number> {
   let total = 0;
@@ -30,12 +58,42 @@ export async function directoryBytes(directory: string, recursive = false): Prom
   return total;
 }
 
+async function cachedDirectoryBytes(directory: string, recursive: boolean): Promise<{ bytes: number; fromCache: boolean }> {
+  const key = directoryCacheKey(directory, recursive);
+  const now = Date.now();
+  const hit = directoryCache.get(key);
+  if (hit && hit.expiresAt > now) return { bytes: hit.bytes, fromCache: true };
+  const bytes = await directoryBytes(directory, recursive);
+  if (!directoryCache.has(key) && directoryCache.size >= MAX_DIRECTORY_CACHE) {
+    directoryCache.delete(directoryCache.keys().next().value!);
+  }
+  directoryCache.set(key, { bytes, expiresAt: now + DIRECTORY_BYTES_TTL_MS });
+  return { bytes, fromCache: false };
+}
+
 /** Caller holds the shared storage/staging lease across checking and writes. */
 export async function assertStorageRoom(directory: string, incoming: number, limit: number, recursive = false): Promise<void> {
   await fs.mkdir(directory, { recursive: true });
-  const [used, stat] = await Promise.all([directoryBytes(directory, recursive), fs.statfs(directory)]);
-  if (used + incoming > limit || stat.bavail * stat.bsize < incoming + storageLimits.minimumFree)
+  const [{ bytes: used, fromCache }, stat] = await Promise.all([
+    cachedDirectoryBytes(directory, recursive),
+    fs.statfs(directory),
+  ]);
+  if (stat.bavail * stat.bsize < incoming + storageLimits.minimumFree) {
     throw new HttpError(429, 'LOCATION_STORAGE_LIMIT');
+  }
+  if (used + incoming > limit) {
+    if (fromCache) {
+      // Re-verify from disk before rejecting in case files were externally removed.
+      invalidateDirectoryBytesCache(directory);
+      const fresh = await directoryBytes(directory, recursive);
+      directoryCache.set(directoryCacheKey(directory, recursive), {
+        bytes: fresh,
+        expiresAt: Date.now() + DIRECTORY_BYTES_TTL_MS,
+      });
+      if (fresh + incoming <= limit) return;
+    }
+    throw new HttpError(429, 'LOCATION_STORAGE_LIMIT');
+  }
 }
 
 /** Charge raw input before decoding. Failed image work also consumes this budget. */

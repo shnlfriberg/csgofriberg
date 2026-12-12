@@ -156,7 +156,7 @@ export default function SubmissionManager({ maps, onChanged }: { maps: MapDefini
       </fieldset>
     </div> : <>
       {loading ? <p role="status" className="admin-help">{t('common.loading')}</p> : !data?.items.length ? <p className="admin-empty">{t('location.submissionEmpty')}</p> : <div className="submission-queue">{data.items.map(item => <article className="submission-queue-item" key={item.id}>
-        <img src={item.thumbnailUrl} alt={t('location.submissionPending')} />
+        <img src={item.thumbnailUrl} alt={t('location.submissionPending')} loading="lazy" decoding="async" />
         <div className="submission-queue-copy">
           <strong>{item.submitterName}</strong>
           <span>{maps.find(m => m.id === item.mapId)?.name || item.mapId} · {t(`location.floor.${item.floorId}`, { defaultValue: item.floorId })}</span>

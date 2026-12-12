@@ -120,28 +120,35 @@ export async function createSubmission(owner: Identity, rawInput: z.infer<typeof
     imageUrl: asset.url, thumbnailUrl: asset.thumbnailUrl, imageHash: asset.hash, createdAt: new Date().toISOString() };
   // Never directly unlink in a catch. The stage ledger survives crashes and lost
   // leases, and cleanup checks committed references before removing anything.
-  return withKeyLock('location:submissions', () => withKeyLock('location:catalog', () => db.transaction(async trx => {
-    await lockSubmissionLedger(trx);
-    await verifiedSubmitter(owner, trx);
-    const committed = await existingReceipt(input.id, owner.key, fingerprint, trx);
-    if (committed) return committed;
-    if (options.signal?.aborted) throw new HttpError(400, 'INVALID_REQUEST_BODY');
-    await checkQueueCapacity(owner.key, trx);
-    const currentRow = await trx('location_maps').where({ id: input.mapId }).first('payload');
-    const current = currentRow ? JSON.parse(currentRow.payload) : null;
-    if (!current?.enabled || current.version !== input.mapVersion) throw new HttpError(409, 'LOCATION_CAPTURE_MAP_CHANGED');
-    if (await trx('location_questions').where({ image_hash: asset.hash }).first() ||
-        await trx('location_submissions').where({ image_hash: asset.hash }).first()) throw new HttpError(409, 'LOCATION_DUPLICATE_IMAGE');
-    // Only safety/privacy/rights rejections suppress exact-image reuploads across
-    // UUIDs. Quality corrections remain possible under the normal daily quota.
-    if (await trx('location_submission_reviews').where({ image_hash: asset.hash, decision: 'reject' })
-      .whereIn('reason', ['privacy', 'unsafe', 'copyright']).first()) throw new HttpError(409, 'LOCATION_SUBMISSION_CONTENT_REJECTED');
-    await chargeDaily(trx, owner.key);
-    await trx('location_submissions').insert({ id: input.id, identity_key: owner.key, user_id: owner.userId,
-      guest_key: null, name: owner.name, image_hash: asset.hash, request_hash: fingerprint, created_at: Date.now(), payload: JSON.stringify(value) });
-    await bindSubmissionAsset(trx, asset.id);
-    return { id: input.id, status: 'pending' as const };
-  })));
+  // If the commit rejects while the asset is still staged, mark it due now so
+  // rejected/duplicate uploads do not occupy the private byte quota for an hour.
+  try {
+    return await withKeyLock('location:submissions', () => withKeyLock('location:catalog', () => db.transaction(async trx => {
+      await lockSubmissionLedger(trx);
+      await verifiedSubmitter(owner, trx);
+      const committed = await existingReceipt(input.id, owner.key, fingerprint, trx);
+      if (committed) return committed;
+      if (options.signal?.aborted) throw new HttpError(400, 'INVALID_REQUEST_BODY');
+      await checkQueueCapacity(owner.key, trx);
+      const currentRow = await trx('location_maps').where({ id: input.mapId }).first('payload');
+      const current = currentRow ? JSON.parse(currentRow.payload) : null;
+      if (!current?.enabled || current.version !== input.mapVersion) throw new HttpError(409, 'LOCATION_CAPTURE_MAP_CHANGED');
+      if (await trx('location_questions').where({ image_hash: asset.hash }).first() ||
+          await trx('location_submissions').where({ image_hash: asset.hash }).first()) throw new HttpError(409, 'LOCATION_DUPLICATE_IMAGE');
+      // Only safety/privacy/rights rejections suppress exact-image reuploads across
+      // UUIDs. Quality corrections remain possible under the normal daily quota.
+      if (await trx('location_submission_reviews').where({ image_hash: asset.hash, decision: 'reject' })
+        .whereIn('reason', ['privacy', 'unsafe', 'copyright']).first()) throw new HttpError(409, 'LOCATION_SUBMISSION_CONTENT_REJECTED');
+      await chargeDaily(trx, owner.key);
+      await trx('location_submissions').insert({ id: input.id, identity_key: owner.key, user_id: owner.userId,
+        guest_key: null, name: owner.name, image_hash: asset.hash, request_hash: fingerprint, created_at: Date.now(), payload: JSON.stringify(value) });
+      await bindSubmissionAsset(trx, asset.id);
+      return { id: input.id, status: 'pending' as const };
+    })));
+  } catch (error) {
+    await db('location_submission_assets').where({ id: asset.id, state: 'staged' }).update({ due_at: Date.now() }).catch(() => undefined);
+    throw error;
+  }
 }
 
 export async function listSubmissions(page: number, owner?: string): Promise<SubmissionPage> {
@@ -164,7 +171,8 @@ export async function reviewSubmission(id: string, rawInput: z.infer<typeof subm
   if (!parsed.success) throw new HttpError(400, 'VALIDATION_FAILED');
   const input = parsed.data;
   await authorizedReviewer(reviewerId);
-  return withKeyLock('location:submissions', async () => {
+  let shouldCleanupPrivate = false;
+  const result = await withKeyLock('location:submissions', async () => {
     const reviewed = await db('location_submission_reviews').where({ id }).first();
     if (reviewed) {
       if (reviewed.decision !== input.decision) throw new HttpError(409, 'LOCATION_SUBMISSION_REVIEWED');
@@ -191,7 +199,7 @@ export async function reviewSubmission(id: string, rawInput: z.infer<typeof subm
         await releaseSubmissionSource(trx, id, value.imageUrl, value.thumbnailUrl);
         await trx('location_submissions').where({ id }).delete();
       });
-      await cleanupSubmissionAssets().catch(error => console.error('[location:submission-cleanup]', error));
+      shouldCleanupPrivate = true;
       return { accepted: false, reason: input.reason };
     }
     await assertSubmitterNotBanned(row);
@@ -220,9 +228,15 @@ export async function reviewSubmission(id: string, rawInput: z.infer<typeof subm
       await releaseSubmissionSource(trx, id, value.imageUrl, value.thumbnailUrl);
       await trx('location_submissions').where({ id }).delete();
     } });
-    await cleanupSubmissionAssets().catch(error => console.error('[location:submission-cleanup]', error));
+    shouldCleanupPrivate = true;
     return { accepted: true, questionId: question.id };
   });
+  // Reclaim private source files right after releasing the submission lock;
+  // public asset reference scans stay on the background asset-removals worker.
+  if (shouldCleanupPrivate) {
+    await cleanupSubmissionAssets(20, { flushPublic: false }).catch(error => console.error('[location:submission-cleanup]', error));
+  }
+  return result;
 }
 
 export async function claimSubmissions(guestKey: string, userId: number, name: string): Promise<number> {
@@ -245,14 +259,23 @@ export async function contributorLeaderboard(owner: Identity, page: number): Pro
     .select('c.identity_key', 'c.user_id', 'c.guest_key', 'u.username').min({ name: 'c.name' })
     .groupBy('c.identity_key', 'c.user_id', 'c.guest_key', 'u.username').count({ accepted: 'c.id' });
   const ranked = () => db.with('ranked', db.from(counts.clone().as('counts')).select('*', db.raw('rank() over (order by accepted desc) as rank'))).from('ranked');
-  const [rows, own] = await Promise.all([
-    ranked().orderBy('accepted', 'desc').orderBy('identity_key').offset((page - 1) * 50).limit(51),
-    ranked().where({ identity_key: owner.key }).first(),
-  ]);
-  return { items: rows.slice(0, 50).map(row => ({
+  const rows = await ranked().orderBy('accepted', 'desc').orderBy('identity_key').offset((page - 1) * 50).limit(51);
+  const pageRows = rows.slice(0, 50);
+  const ownInPage = pageRows.find(row => row.identity_key === owner.key);
+  let ownAccepted: number;
+  let ownRank: number | null;
+  if (ownInPage) {
+    ownAccepted = Number(ownInPage.accepted);
+    ownRank = Number(ownInPage.rank);
+  } else {
+    ownAccepted = await acceptedSubmissionCount(owner.key);
+    const own = ownAccepted > 0 ? await ranked().where({ identity_key: owner.key }).first() : null;
+    ownRank = own ? Number(own.rank) : null;
+  }
+  return { items: pageRows.map(row => ({
     id: createHash('sha256').update(row.identity_key).digest('hex').slice(0, 24),
     displayId: row.username ? userNameFromUsername(row.username) : row.guest_key ? guestNameFromKey(row.guest_key) : row.name,
     accepted: Number(row.accepted), rank: Number(row.rank), me: row.identity_key === owner.key,
-  })), currentUser: { displayId: owner.name, accepted: await acceptedSubmissionCount(owner.key), rank: own ? Number(own.rank) : null },
+  })), currentUser: { displayId: owner.name, accepted: ownAccepted, rank: ownRank },
   page, hasNext: rows.length > 50 };
 }

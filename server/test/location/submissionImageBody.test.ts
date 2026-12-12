@@ -122,4 +122,43 @@ describe('bounded community upload body', () => {
     await Promise.race([closed, new Promise<never>((_, reject) => { timeout = setTimeout(() => reject(new Error('Rejected body connection stayed open')), 1000); })]);
     clearTimeout(timeout);
   });
+
+  it('limits each authenticated user to one concurrent upload while allowing another user to use the second slot', async () => {
+    const held: express.Request[] = [];
+    const url = await appFor(
+      (req) => { retainSubmissionImageBody(req); held.push(req); },
+      {},
+      (req, _res, next) => {
+        const id = Number(req.headers['x-test-user']);
+        if (id) req.user = { id, username: `u${id}`, role: 'user', email: `u${id}@example.test`, emailVerified: true };
+        next();
+      },
+    );
+    const first = http.request(url, { method: 'POST', headers: { 'Content-Type': 'image/png', 'x-test-user': '10' } });
+    first.on('error', () => {}); first.end('u10-first');
+    const deadline = Date.now() + 1000;
+    while (held.length < 1 && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 5));
+    expect(held).toHaveLength(1);
+
+    const sameUser = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'image/png', 'x-test-user': '10' }, body: 'u10-second' });
+    expect(sameUser.status).toBe(429);
+    expect(await sameUser.json()).toEqual({ code: 'LOCATION_BUSY' });
+
+    const otherUser = http.request(url, { method: 'POST', headers: { 'Content-Type': 'image/png', 'x-test-user': '20' } });
+    otherUser.on('error', () => {}); otherUser.end('u20-first');
+    const deadline2 = Date.now() + 1000;
+    while (held.length < 2 && Date.now() < deadline2) await new Promise(resolve => setTimeout(resolve, 5));
+    expect(held).toHaveLength(2);
+
+    const thirdUser = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'image/png', 'x-test-user': '30' }, body: 'u30-first' });
+    expect(thirdUser.status).toBe(429);
+
+    first.destroy(); otherUser.destroy();
+    for (const req of held) finishSubmissionImageBody(req);
+    const normal = await appFor(respond, {}, (req, _res, next) => {
+      req.user = { id: 10, username: 'u10', role: 'user', email: 'u10@example.test', emailVerified: true };
+      next();
+    });
+    expect((await fetch(normal, { method: 'POST', headers: { 'Content-Type': 'image/png' }, body: 'u10-after' })).status).toBe(200);
+  });
 });

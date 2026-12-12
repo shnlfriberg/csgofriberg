@@ -270,6 +270,20 @@ describe('batch community submissions', () => {
     expect(screen.getByText('待上传')).toBeInTheDocument();
   });
 
+  it('retries transient LOCATION_BUSY with the same UUID before continuing the batch', async () => {
+    post
+      .mockRejectedValueOnce({ response: { status: 429, data: { code: 'LOCATION_BUSY' } } })
+      .mockResolvedValue({ data: { status: 'pending' } });
+    renderAtRoute(<LocationSubmission />);
+    await userEvent.click(await screen.findByRole('button', { name: '模拟标点' }));
+    await userEvent.upload(screen.getByLabelText('选择或拖拽截图'), [uploadFile('busy.png'), uploadFile('next.png')]);
+    await userEvent.click(screen.getByRole('button', { name: '提交投稿' }));
+    await screen.findByText(/本次 2 张投稿已收到/, undefined, { timeout: 4000 });
+    expect(post).toHaveBeenCalledTimes(3);
+    expect(metadata(post.mock.calls[1])).toEqual(metadata(post.mock.calls[0]));
+    expect(metadata(post.mock.calls[2]).id).not.toBe(metadata(post.mock.calls[0]).id);
+  });
+
   it('preserves the queue while availability and identity are being restored', async () => {
     renderAtRoute(<LocationSubmission />);
     await userEvent.click(await screen.findByRole('button', { name: '模拟标点' }));

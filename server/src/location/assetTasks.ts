@@ -1,7 +1,8 @@
 import type { Knex } from 'knex';
 import fs from 'node:fs/promises';
 import { db } from '../db/knex';
-import { assetPath } from './assets';
+import { assetDirectory, assetPath } from './assets';
+import { invalidateDirectoryBytesCache } from './storageQuota';
 import { withKeyLock } from './lock';
 import { countMetric } from './metrics';
 import { referencedAssetUrls } from './assetInventory';
@@ -27,6 +28,7 @@ export async function flushAssetRemovals(limit = 20): Promise<void> {
           continue;
         }
         await fs.rm(assetPath(task.url), { force: true });
+        invalidateDirectoryBytesCache(assetDirectory);
         await db('location_asset_tasks').where({ url: task.url }).delete();
         countMetric('assets.removed');
       } catch (error) {

@@ -7,7 +7,7 @@ import { HttpError } from '../middleware/common';
 import { assetDirectory, assetPath } from './assets';
 import { queueAssetRemoval, flushAssetRemovals } from './assetTasks';
 import { legacySubmissionStorage } from './submissionSchema';
-import { chargeImageInput, storageLimits, assertStorageRoom } from './storageQuota';
+import { chargeImageInput, storageLimits, assertStorageRoom, recordDirectoryBytesDelta } from './storageQuota';
 import { withKeyLock } from './lock';
 import { processSubmissionImage } from './submissionImage';
 
@@ -24,6 +24,16 @@ export const submissionLimits = {
 // Deliberately outside express.static(assetDirectory); follows isolated test assets.
 export const submissionAssetDirectory = `${assetDirectory}.submissions`;
 const stageGrace = 60 * 60 * 1000;
+const MAX_VERIFIED_PUBLIC_ASSETS = 20_000;
+const verifiedPublicAssets = new Set<string>();
+
+export function invalidateVerifiedPublicAsset(...urls: string[]): void {
+  for (const url of urls) verifiedPublicAssets.delete(url);
+}
+
+export function resetVerifiedPublicAssetsCache(): void {
+  verifiedPublicAssets.clear();
+}
 
 export async function lockSubmissionLedger(trx: Knex.Transaction): Promise<void> {
   // Local maintenance can legitimately empty the domain; restore this mutex row
@@ -84,6 +94,7 @@ export async function bindSubmissionAsset(trx: Knex.Transaction, assetId: string
 async function registerLegacy(submissionId: string, imageUrl: string, thumbnailUrl: string, trx: Knex | Knex.Transaction = db) {
   if (!imageUrl.startsWith('/location-assets/')) return;
   assetPath(imageUrl); assetPath(thumbnailUrl);
+  invalidateVerifiedPublicAsset(imageUrl, thumbnailUrl);
   const existing = await trx('location_submission_assets').where({ id: `legacy-${submissionId}` }).first('id');
   if (existing) return;
   const storage = await legacySubmissionStorage(trx, imageUrl, thumbnailUrl);
@@ -105,6 +116,7 @@ export async function promoteSubmissionAsset(submissionId: string, imageUrl: str
   const [full, thumbnail] = await Promise.all([fs.readFile(submissionAssetPath(imageUrl)), fs.readFile(submissionAssetPath(thumbnailUrl))]);
   if (createHash('sha256').update(full).digest('hex') !== expectedHash) throw new HttpError(400, 'LOCATION_INVALID_ASSET');
   const id = randomUUID(); const url = `/location-assets/${id}.webp`; const thumb = `/location-assets/${id}-thumb.webp`;
+  invalidateVerifiedPublicAsset(url, thumb);
   // Public guard sees this durable staged row before either public file exists.
   await db('location_submission_assets').insert({ id, submission_id: submissionId, storage: 'public',
     image_url: url, thumbnail_url: thumb, bytes: full.length + thumbnail.length, state: 'staged',
@@ -117,6 +129,7 @@ export async function promoteSubmissionAsset(submissionId: string, imageUrl: str
       await fs.writeFile(assetPath(url), full, { flag: 'wx' });
       await fs.writeFile(assetPath(thumb), thumbnail, { flag: 'wx' });
     });
+    recordDirectoryBytesDelta(assetDirectory, full.length + thumbnail.length);
   });
   return { id, url, thumbnailUrl: thumb };
 }
@@ -138,16 +151,25 @@ export async function readSubmissionAsset(id: string, variant: 'image' | 'thumbn
   return { path: submissionAssetPath(variant === 'image' ? value.imageUrl : value.thumbnailUrl) };
 }
 
-/** No negative cache: a newly staged publication must be blocked immediately.
- * Errors deliberately propagate; the caller must fail closed rather than next(). */
+/**
+ * Cache only immutable URLs already verified as non-protected on disk.
+ * Protected URLs are never cached, and errors deliberately propagate so the
+ * caller fails closed rather than calling next().
+ */
 export async function isProtectedSubmissionAsset(url: string): Promise<boolean> {
+  if (verifiedPublicAssets.has(url)) return false;
   const ledger = await db('location_submission_assets').where(q => q.where('image_url', url).orWhere('thumbnail_url', url))
     .whereNot('storage', 'legacy-shared').where(q => q.where('storage', 'legacy').orWhereNot('state', 'published')).first('id');
-  return Boolean(ledger);
+  if (ledger) return true;
+  if (verifiedPublicAssets.size >= MAX_VERIFIED_PUBLIC_ASSETS) {
+    verifiedPublicAssets.delete(verifiedPublicAssets.values().next().value!);
+  }
+  verifiedPublicAssets.add(url);
+  return false;
 }
 
 /** Recover only explicitly managed stages. Never scan/delete arbitrary old files. */
-export async function cleanupSubmissionAssets(limit = 20): Promise<void> {
+export async function cleanupSubmissionAssets(limit = 20, options: { flushPublic?: boolean } = {}): Promise<void> {
   await withKeyLock('location:submission-asset-cleanup', async () => {
     const rows = await db('location_submission_assets').where('due_at', '>', 0).where('due_at', '<=', Date.now()).orderBy('due_at').limit(limit);
     for (const candidate of rows) {
@@ -185,5 +207,5 @@ export async function cleanupSubmissionAssets(limit = 20): Promise<void> {
       }
     }
   });
-  await flushAssetRemovals();
+  if (options.flushPublic !== false) await flushAssetRemovals();
 }

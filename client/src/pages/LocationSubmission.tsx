@@ -173,7 +173,7 @@ export default function LocationSubmission() {
         <section className="card submission-pending"><h2>{t('location.submissionMine')}</h2>
           <p className="muted">{t('location.submissionTrackingHelp')}</p>
           {loading ? <p role="status">{t('common.loading')}</p> : !pending?.items.length ? <p>{t('location.submissionEmpty')}</p> : pending.items.map(item => <article key={item.id}>
-            <img src={item.thumbnailUrl} alt={t('location.submissionPending')} /><div><strong>{maps.find(m => m.id === item.mapId)?.name || item.mapId}</strong><p>{t('location.submissionPending')} · {new Date(item.createdAt).toLocaleString()}</p></div>
+            <img src={item.thumbnailUrl} alt={t('location.submissionPending')} loading="lazy" decoding="async" /><div><strong>{maps.find(m => m.id === item.mapId)?.name || item.mapId}</strong><p>{t('location.submissionPending')} · {new Date(item.createdAt).toLocaleString()}</p></div>
           </article>)}
           {pending && pending.total > pending.pageSize && <div className="submission-pagination"><button className="btn btn-ghost" disabled={page === 1 || loading} onClick={() => setPage(n => n - 1)}>{t('common.previousPage')}</button><span>{page}</span><button className="btn btn-ghost" disabled={page * pending.pageSize >= pending.total || loading} onClick={() => setPage(n => n + 1)}>{t('common.nextPage')}</button></div>}
           <Link to="/stats?variant=location">{t('location.submissionStatsLink')}</Link>

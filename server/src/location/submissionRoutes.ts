@@ -11,19 +11,23 @@ import { SUBMISSION_LIMITS } from '@friberg/location-core';
 
 const router = Router();
 // Reject excess public work before cookie verification/database restoration.
-// Global admission comes first so rotating IPs cannot grow unbounded IP buckets.
+// Keep IP admission ahead of auth, and place global quota after requireAuth so
+// unauthenticated traffic cannot exhaust the site-wide verified submitter cap.
 router.post('/',
   (_req, _res, next) => {
     if (!config.locationSubmissionsEnabled) throw new HttpError(403, 'LOCATION_SUBMISSIONS_DISABLED');
     next();
   },
-  rateLimit({ name: 'location-submission-global', limit: 120, windowSeconds: 60, key: () => 'all', failClosed: true }),
   rateLimit({ name: 'location-submission-ip', limit: SUBMISSION_LIMITS.ipPerHour, windowSeconds: 3600, failClosed: true }));
+router.get('/:id/assets/:variant',
+  rateLimit({ name: 'location-submission-image-ip', limit: 240, windowSeconds: 60, failClosed: true }));
 router.use(optionalAuth);
 router.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
-router.get('/', validateQuery(submissionPageQuery), asyncHandler(async (req, res) => {
-  res.json(await listSubmissions(Number(req.query.page), requestOwner(req).key));
-}));
+router.get('/',
+  rateLimit({ name: 'location-submission-list', limit: 60, windowSeconds: 60, key: requestIdentity, failClosed: true }),
+  validateQuery(submissionPageQuery), asyncHandler(async (req, res) => {
+    res.json(await listSubmissions(Number(req.query.page), requestOwner(req).key));
+  }));
 router.get('/leaderboard',
   rateLimit({ name: 'location-contributors', limit: 30, windowSeconds: 60, key: requestIdentity, failClosed: true }),
   validateQuery(submissionPageQuery), asyncHandler(async (req, res) => {
@@ -36,7 +40,14 @@ router.get('/:id/assets/:variant',
   asyncHandler(async (req, res) => {
     const asset = await readSubmissionAsset(req.params.id, req.params.variant as 'image' | 'thumbnail', requestOwner(req).key, req.user?.role === 'admin');
     res.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Type': 'image/webp' });
-    await new Promise<void>((resolve, reject) => res.sendFile(asset.path, { cacheControl: false, lastModified: false }, error => error ? reject(error) : resolve()));
+    try {
+      await new Promise<void>((resolve, reject) => res.sendFile(asset.path, { cacheControl: false, lastModified: false, etag: false }, error => error ? reject(error) : resolve()));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code === 'ENOENT' && !res.headersSent) {
+        throw new HttpError(404, 'LOCATION_SUBMISSION_NOT_FOUND');
+      }
+      throw error;
+    }
   }));
 router.post('/',
   // Emergency closure does not remove existing pending items or review access.
@@ -45,6 +56,7 @@ router.post('/',
     next();
   },
   requireAuth,
+  rateLimit({ name: 'location-submission-global', limit: 120, windowSeconds: 60, key: () => 'all', failClosed: true }),
   rateLimit({ name: 'location-submission-burst', limit: 30, windowSeconds: 60, key: requestIdentity, failClosed: true }),
   rateLimit({ name: 'location-submission-identity', limit: SUBMISSION_LIMITS.identityPerHour, windowSeconds: 3600, key: requestIdentity, failClosed: true }),
   (req, res, next) => {
