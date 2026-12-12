@@ -19,6 +19,21 @@
 - 选手补全和展示统一通过 `/api/players/list` 获取所需名单。玩法有难度、历史版本或实时资格要求时，在同一列表接口按相应范围读取。开局、状态、作答、重开及房间推送只返回对局所需字段，避免重复传输完整选手名单。服务端负责校验提交的选手资格。
 - 按稳定的 `playerId` 请求选手照片，使用 `/api/players/:playerId/photo`。由服务端解析当前照片或对局快照中的照片引用；前台和后台的照片展示都复用此入口。素材路径和图片哈希留在资源管理层。
 
+## 性能、安全与复用规范
+
+- **安全底线不可退让**：新增或改造任何路由、Socket 事件与后台操作时，必须沿用既有 Cookie/JWT/访客身份链、PoW、限流、`zod` 参数与翻页上限校验及资源归属校验。优化鉴权或缓存时，不得破坏封禁、改密/登出撤销、越权拦截和防重放边界。
+- **前端优先复用既有组件与接口**：开发页面、弹窗、表格、筛选、统计、倒计时和房间交互前，先查找并复用项目已有组件与 Hook（如 `Page`、`DataTable`、`StatsOverview`、`StatsHistory`、`StatsModeTabs`、`RoomCodeShare`、`useCareerStats`、`useCountdown`/`useSecondTicker`），并复用既有聚合/共享接口（如 `/api/players/list`、`/api/players/:playerId/photo`、`/api/game`、`/api/stats`、`/api/admin/counts`）；禁止为角标计数或局部状态并发拉取多个完整分页列表，也禁止进场时通过 HTTP 与 WS 重复拉取同一份完整状态。
+- **前端节流与低功耗**：已有 WS 推送的场景不再叠加高频盲轮询，仅保留长周期（如 60s）可见态兜底与节流后的切回同步；`window.focus` 与 `document.visibilitychange` 必须合并节流去重；倒计时必须隔离为独立叶子组件并复用 `useCountdown`/`useSecondTicker`，严禁在整页或整盘组件上挂高频 `setInterval`；隐藏标签页（`document.hidden`）暂停轮询、管理端在线订阅与后台 PoW 续期，并防止慢请求重入堆积。
+- **后端重视缓存、严控缓存碎片与误失效**：全站统计、排行榜、在线概览、目录配置、每日题单等读多写少数据必须走 `queryCache`（合理配置 `localTtlMs` 与 `staleSeconds` SWR 后台单飞刷新）。带多维筛选的统计按单一分组键缓存并在内存聚合，避免筛选组合导致缓存键爆炸；不要在每局结算或用户注册时清空全局统计/排行榜缓存，个人统计缓存按身份单键管理并在结算、认领、审核等写路径精确失效。
+- **后端尽量减少查表与大范围扫表**：
+  - 高频聚合与分页查询必须检查 `EXPLAIN` 并配齐覆盖索引（Index-Only Scan，主键表计数优先 `COUNT(*)`），避免回表读取 `payload`/`replay`/`deck`/`moves`/`guesses` 等大 JSON 字段，避免破坏索引的 `OR` 条件与无序 `OFFSET` 全扫历史表（大表巡检改用主键游标分页）。
+  - 单次请求/指令/WS 数据包内避免重复查库与重复 `JSON.parse`：已由 `socket.use` 完成同包鉴权的事件通过 `consumePacketIdentityVerified` 跳过二次查 `users`；多连接定期巡检采用全局单定时器分批 `WHERE id IN (...)` 而非每连接独立定时器；已完成回放走无锁只读路径，不触发活跃对局的行锁与资格全查。
+  - 热路径建局只读目录/配置行时在 PostgreSQL 上使用 `FOR SHARE` 替代排他锁 `FOR UPDATE`，将纯计算抽题移出长事务。
+- **内存边界、后台调度与 Redis 规范**：
+  - 所有进程内缓存（`Map`/`Set`）必须有硬上限，二进制与大对象缓存（如 `gridMediaCache`、回放快照）同时限制条数和字节上限，且仅在事务提交后写入缓存，防止未提交脏读与 OOM；网络连接/监听回调必须幂等清理，防止泄漏。
+  - 追加型回执/任务表（如 `card_requests`）必须带时间戳索引与定期清理；多实例后台任务使用 `startLeasedWorker`，优先事件驱动或精确本地定时加低频兜底，严禁亚秒/秒级空转全表聚合；定时维护任务先轻量判空再加锁，耗时清理与高频任务拆分。
+  - Redis 批量操作使用 `multi()` pipeline 或多键命令（如 `exists(keys)`、`mGet`、`sScan` 分片），禁止在循环内逐键串行调用或对大集合做无上限 `SMEMBERS`/`SCAN`。
+
 ## 项目与来源
 
 - 当前开发工作区是 `F:\AAfriberg`，于 2026-11-10 从 `F:\friberg-ex` 完整复制迁入。后续开发、启动、测试和补丁操作均在本工作区进行。旧目录于 2026-12-02 完整归档并移除，检索历史资料见[归档与还原说明](docs/PROJECT_HANDOFF.md#2026-12-02-旧工作区归档)。
