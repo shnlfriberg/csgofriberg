@@ -77,6 +77,7 @@ const DEFAULT_ROUND_DURATION_MS = 120_000;
 const NEXT_ROUND_DELAY_MS = 6_000;
 const RELAY_STATE_PROBE_INTERVAL_MS = 3_000;
 const RELAY_STATE_PROBE_TIMEOUT_MS = 5_000;
+const RESYNC_THROTTLE_MS = 1_500;
 
 interface ServerClockAnchor {
   serverNow: number;
@@ -378,6 +379,7 @@ export default function MultiRoom() {
   const roomRef = useRef<RoomState | null>(null);
   const myKeyRef = useRef('');
   const syncSequenceRef = useRef(0);
+  const lastSyncAtRef = useRef(0);
   const clockAnchorRef = useRef<ServerClockAnchor | null>(null);
   const activeGuessListEndRef = useRef<HTMLDivElement>(null);
   const relayAbortRef = useRef<RelayAbort | null>(null);
@@ -432,7 +434,10 @@ export default function MultiRoom() {
     if (state.players.every((player) => player.connected)) setOfflineNote('');
   }, []);
 
-  const syncRoom = useCallback((socket = getSocket()) => {
+  const syncRoom = useCallback((socket = getSocket(), { force = true }: { force?: boolean } = {}) => {
+    const now = Date.now();
+    if (!force && now - lastSyncAtRef.current < RESYNC_THROTTLE_MS) return;
+    lastSyncAtRef.current = now;
     const sequence = ++syncSequenceRef.current;
     socket.emit('room:sync', {}, (res: any) => {
       if (sequence !== syncSequenceRef.current) return;
@@ -675,7 +680,7 @@ export default function MultiRoom() {
     // 切回页面(含 bfcache 恢复/移动端切回)时重连并重新同步房间状态
     const resync = () => {
       const s = getSocket(); // 内部会对手动断开的 socket 执行 connect()
-      syncRoom(s);
+      syncRoom(s, { force: false });
     };
     const onPageShow = () => resync();
     const onVisible = () => {
@@ -688,6 +693,7 @@ export default function MultiRoom() {
     socket.on('connect', resync);
 
     // 主动向服务端同步一次房间状态;确认不在任何房间才回大厅
+    lastSyncAtRef.current = Date.now();
     const initialSequence = ++syncSequenceRef.current;
     socket.emit('room:sync', {}, (res: any) => {
       if (initialSequence !== syncSequenceRef.current) return;

@@ -84,16 +84,21 @@ export function useCardGame(id: string | null, solo = false, daily = false) {
     } catch {
       /* Memory fallback. */
     }
-    if (!multiplayer) void reload().catch((e) => {
-      if (alive) setError(errMsg(e));
-    });
-    if (!multiplayer) void api.get(`/card-link/matches/${id}/directory`).then(r => r.data)
-      .then((data) => {
-        if (alive) setDirectory(data.players);
-      })
-      .catch((e) => {
+    if (!multiplayer) {
+      void reload().catch((e) => {
         if (alive) setError(errMsg(e));
       });
+      void api.get(`/card-link/matches/${id}/directory`).then(r => r.data)
+        .then((data) => {
+          if (alive) setDirectory(data.players);
+        })
+        .catch((e) => {
+          if (alive) setError(errMsg(e));
+        });
+      return () => {
+        alive = false;
+      };
+    }
     const socket = getSocket();
     let directoryLoaded = false;
     let sequence = 0, attempts = 0;

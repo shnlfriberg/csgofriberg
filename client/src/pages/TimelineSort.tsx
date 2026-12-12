@@ -302,11 +302,11 @@ export default function TimelineSort() {
     categories?: Record<string, number>;
   }) | null>(null);
   useEffect(() => {
+    if (!bankOpen || info) return;
     let active = true;
-    // A first visit must establish one guest cookie before the HTTP pool request and room socket use it.
     setBankFailed(false);
     prepareIdentity()
-      .then(() => active ? api.get('/timeline-sort/info') : undefined)
+      .then(() => (active ? api.get('/timeline-sort/info') : undefined))
       .then((r) => {
         if (active && r) setInfo(r.data);
       })
@@ -314,7 +314,7 @@ export default function TimelineSort() {
     return () => {
       active = false;
     };
-  }, [bankRetry]);
+  }, [bankOpen, bankRetry, info]);
   return (
     <Page
       title={scene ? t('timeline.title') + ' · ' + t('timeline.' + scene) : t('timeline.title')}

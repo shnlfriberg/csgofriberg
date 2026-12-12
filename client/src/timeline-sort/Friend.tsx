@@ -14,6 +14,9 @@ import { BEST_OF, read, write, roomKey, modeLabel, modeRuleLabel, type BestOf, t
 import { requestId } from './requestId';
 import { SeriesScore } from './SeriesScore';
 
+const RESYNC_THROTTLE_MS = 1_500;
+const FALLBACK_POLL_MS = 60_000;
+
 export function Friend({
   mode,
   hand,
@@ -41,7 +44,8 @@ export function Friend({
     locked = useRef(false);
   const [bestOf, setBestOf] = useState<BestOf>(1);
   const createId = useRef<string | null>(null),
-    mounted = useRef(true);
+    mounted = useRef(true),
+    lastSync = useRef(0);
   const remember = useCallback(
     (value: string | null) => {
       current.current = value;
@@ -53,6 +57,7 @@ export function Friend({
   );
   const accept = useCallback((v: Room) => {
     if (mounted.current && current.current === v.id) {
+      lastSync.current = Date.now();
       const localDeadline = performance.now() + (v.deadline - (v.serverTime ?? Date.now()));
       setRoom((old) => old?.id === v.id && old.revision > v.revision ? old : {
         ...v,
@@ -74,6 +79,7 @@ export function Friend({
       do {
         request.again = false;
         try {
+          lastSync.current = Date.now();
           const view = await roomAction<Room>('timeline:state', { id: saved });
           accept(view);
           if (mounted.current && current.current === saved) setError('');
@@ -98,12 +104,21 @@ export function Friend({
     const changed = (p: { id: string }) => {
       if (p.id === id) void recover();
     };
+    const onVisible = () => {
+      if (document.hidden || !socket.connected) return;
+      if (Date.now() - lastSync.current < RESYNC_THROTTLE_MS) return;
+      void recover();
+    };
     socket.on('timeline:changed', changed);
     socket.on('connect', recover);
+    document.addEventListener('visibilitychange', onVisible);
     void recover();
-    const poll = window.setInterval(() => void recover(), 15000);
+    const poll = window.setInterval(() => {
+      if (!document.hidden && socket.connected) void recover();
+    }, FALLBACK_POLL_MS);
     return () => {
       window.clearInterval(poll);
+      document.removeEventListener('visibilitychange', onVisible);
       socket.off('timeline:changed', changed);
       socket.off('connect', recover);
       if (socket.connected) void roomAction('timeline:unwatch', { id }).catch(() => {});

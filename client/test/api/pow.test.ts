@@ -89,4 +89,40 @@ describe('PoW worker fallback', () => {
     expect(post).toHaveBeenNthCalledWith(1, '/challenge', { profile: 'register' }, expect.any(Object));
     expect(post).toHaveBeenCalledTimes(1);
   });
+
+  it('defers scheduled PoW refresh while the tab is hidden and refreshes when visible again', async () => {
+    vi.useFakeTimers();
+    const originalVisibility = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+    let visibility: DocumentVisibilityState = 'visible';
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => visibility,
+    });
+    try {
+      post
+        .mockResolvedValueOnce({ data: { valid: true, expiresInMs: 1_500 } })
+        .mockResolvedValueOnce({ data: { valid: true, expiresInMs: 30_000 } });
+
+      const { ensurePow } = await import('../../src/api/pow');
+      await ensurePow();
+      expect(post).toHaveBeenCalledTimes(1);
+
+      visibility = 'hidden';
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(post).toHaveBeenCalledTimes(1);
+      expect(MockWorker.instances).toHaveLength(0);
+
+      visibility = 'visible';
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(post).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+      if (originalVisibility) {
+        Object.defineProperty(document, 'visibilityState', originalVisibility);
+      } else {
+        delete (document as { visibilityState?: DocumentVisibilityState }).visibilityState;
+      }
+    }
+  });
 });

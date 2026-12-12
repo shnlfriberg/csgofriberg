@@ -179,23 +179,28 @@ export default function Board({
   useEffect(() => {
     if (!gameId || !g || g.finished) return;
     let live = true;
-    const refresh = () => {
-      if (document.visibilityState !== 'hidden')
-        api
-          .get<Game>('/game/' + g.gameId + '/state')
-          .then((r) => {
-            if (live) setGame((prev) => (!prev || r.data.version >= prev.version ? r.data : prev));
-          })
-          .catch(e => { if (live) reportError(e); });
+    let lastSync = 0;
+    const refresh = (force = false) => {
+      if (document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      if (!force && now - lastSync < 1500) return;
+      lastSync = now;
+      api
+        .get<Game>('/game/' + g.gameId + '/state')
+        .then((r) => {
+          if (live) setGame((prev) => (!prev || r.data.version >= prev.version ? r.data : prev));
+        })
+        .catch(e => { if (live) reportError(e); });
     };
-    window.addEventListener('focus', refresh);
-    document.addEventListener('visibilitychange', refresh);
+    const onPassiveSync = () => refresh(false);
+    window.addEventListener('focus', onPassiveSync);
+    document.addEventListener('visibilitychange', onPassiveSync);
     const deadline = g.expiresAt ?? (g.day ? Date.parse(g.day + 'T00:00:00+08:00') + 86400000 : null);
-    const timeout = deadline ? window.setTimeout(refresh, Math.max(100, deadline - Date.now() + 150)) : undefined;
+    const timeout = deadline ? window.setTimeout(() => refresh(true), Math.max(100, deadline - Date.now() + 150)) : undefined;
     return () => {
       live = false;
-      window.removeEventListener('focus', refresh);
-      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('focus', onPassiveSync);
+      document.removeEventListener('visibilitychange', onPassiveSync);
       clearTimeout(timeout);
     };
   }, [gameId, g?.gameId, g?.finished, g?.day, g?.expiresAt, reportError]);

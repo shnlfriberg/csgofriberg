@@ -1,7 +1,18 @@
-import { render, screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { render, renderHook, screen, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import '../../src/i18n';
-import AdminPresence from '../../src/components/admin/AdminPresence';
+import AdminPresence, { usePresence } from '../../src/components/admin/AdminPresence';
+
+const mockSocket = {
+  connected: true,
+  on: vi.fn(),
+  off: vi.fn(),
+  emit: vi.fn(),
+};
+
+vi.mock('../../src/api/socket', () => ({
+  getSocket: () => mockSocket,
+}));
 
 describe('admin presence strip', () => {
   it('shows every mode separately and updates counts without a total change', () => {
@@ -25,5 +36,40 @@ describe('admin presence strip', () => {
     view.rerender(<AdminPresence presence={{ onlineUsers: 0, multiplayerRooms: 0, singleGames: 0, updatedAt: 0 }} />);
     expect(screen.getAllByText('—')).toHaveLength(20);
     expect(within(screen.getByText('在线人数').parentElement!).getByText('0')).toBeInTheDocument();
+  });
+  it('unsubscribes when hidden, resubscribes when visible, and cleans up on unmount', () => {
+    mockSocket.on.mockReset();
+    mockSocket.off.mockReset();
+    mockSocket.emit.mockReset();
+    const originalVisibility = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+    let visibility: DocumentVisibilityState = 'visible';
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => visibility,
+    });
+    try {
+      const { unmount } = renderHook(() => usePresence());
+      expect(mockSocket.emit).toHaveBeenCalledWith('presence:subscribe');
+
+      visibility = 'hidden';
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(mockSocket.emit).toHaveBeenCalledWith('presence:unsubscribe');
+
+      visibility = 'visible';
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(mockSocket.emit.mock.calls.filter(([event]) => event === 'presence:subscribe')).toHaveLength(2);
+
+      unmount();
+      const emitCountAfterUnmount = mockSocket.emit.mock.calls.length;
+      visibility = 'hidden';
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(mockSocket.emit).toHaveBeenCalledTimes(emitCountAfterUnmount);
+    } finally {
+      if (originalVisibility) {
+        Object.defineProperty(document, 'visibilityState', originalVisibility);
+      } else {
+        delete (document as { visibilityState?: DocumentVisibilityState }).visibilityState;
+      }
+    }
   });
 });

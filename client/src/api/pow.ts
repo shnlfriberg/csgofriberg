@@ -25,6 +25,8 @@ export interface PowProgress {
 let validUntil = 0;
 let activeRequest: Promise<void> | null = null;
 let refreshTimer: number | null = null;
+let refreshDeferred = false;
+let visibilityListenerAttached = false;
 let progressTimer: number | null = null;
 let progressStartedAt = 0;
 let powProgress: PowProgress = { active: false, percent: 0 };
@@ -72,16 +74,46 @@ function noteValidity(
   return true;
 }
 
+function clearDeferredRefresh(): void {
+  refreshDeferred = false;
+  if (visibilityListenerAttached && typeof document !== 'undefined') {
+    document.removeEventListener('visibilitychange', onVisibilityChange);
+    visibilityListenerAttached = false;
+  }
+}
+
+function onVisibilityChange(): void {
+  if (typeof document === 'undefined' || document.visibilityState === 'hidden') return;
+  const shouldRefresh = refreshDeferred;
+  clearDeferredRefresh();
+  if (shouldRefresh && validUntil <= performance.now()) {
+    void ensurePow(true).catch(() => undefined);
+  }
+}
+
+function deferRefreshUntilVisible(): void {
+  refreshDeferred = true;
+  if (!visibilityListenerAttached && typeof document !== 'undefined') {
+    visibilityListenerAttached = true;
+    document.addEventListener('visibilitychange', onVisibilityChange);
+  }
+}
+
 function scheduleRefresh(): void {
   if (refreshTimer !== null) {
     window.clearTimeout(refreshTimer);
     refreshTimer = null;
   }
+  clearDeferredRefresh();
   const remaining = validUntil - performance.now();
   if (remaining <= 0) return;
   const delay = Math.max(1_000, remaining);
   refreshTimer = window.setTimeout(() => {
     refreshTimer = null;
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      deferRefreshUntilVisible();
+      return;
+    }
     void ensurePow(true).catch(() => undefined);
   }, delay);
 }
@@ -164,6 +196,7 @@ export function ensurePow(force = false): Promise<void> {
   if (force) {
     validUntil = 0;
   }
+  clearDeferredRefresh();
   const promise = (async () => {
     try {
       await refreshPow();

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, Link2, Timer, Users } from 'lucide-react';
@@ -11,26 +11,23 @@ import { getSocket } from '../api/socket';
 import { occupiedOf, roomAction } from '../api/roomKernel';
 import { ensureGuestSession, hasAuthHint } from '../api/session';
 import { useAuth } from '../store/auth';
+import { useCountdown } from '../hooks/useCountdown';
 import { requestId } from '../timeline-sort/requestId';
 import Board from './Board';
 import type { Game, Room } from './types';
 
 const home = '/entertainment/cs-chain';
+const RESYNC_THROTTLE_MS = 1_500;
+const SAFETY_FALLBACK_MS = 60_000;
 const identity = () => (hasAuthHint() ? Promise.resolve() : ensureGuestSession());
 function codeOf(e: unknown) {
   const error = e as { code?: string; response?: { data?: { code?: string } } };
   return error.response?.data?.code ?? error.code;
 }
 function ConfirmClock({ room }: { room: Room }) {
-  const { t } = useTranslation(),
-    [seconds, setSeconds] = useState(30);
-  useEffect(() => {
-    const end = performance.now() + room.until - room.serverTime;
-    const tick = () => setSeconds(Math.max(0, Math.ceil((end - performance.now()) / 1000)));
-    tick();
-    const timer = setInterval(tick, 200);
-    return () => clearInterval(timer);
-  }, [room.until, room.serverTime]);
+  const { t } = useTranslation();
+  const offset = useMemo(() => room.serverTime - Date.now(), [room.serverTime]);
+  const seconds = useCountdown(room.until, offset);
   return <span>{t('chain.timeLeft', { n: seconds })}</span>;
 }
 function Solo({ id, owner }: { id: string | null; owner: string | number }) {
@@ -173,6 +170,7 @@ function Multi({ identityKey }: { identityKey: string }) {
     locked = useRef(false),
     syncing = useRef(false);
   const refreshPending = useRef(false);
+  const lastSync = useRef(0);
   const pendingGuess = useRef<{ game: string; turn: number; playerId: number; requestId: string } | null>(
     null,
   );
@@ -186,6 +184,7 @@ function Multi({ identityKey }: { identityKey: string }) {
   const adopt = useCallback(
     (v: Room) => {
       if (!live.current) return;
+      lastSync.current = Date.now();
       roomId.current = v.id;
       sessionStorage.setItem(key, v.id);
       ticket.current = null;
@@ -210,6 +209,7 @@ function Multi({ identityKey }: { identityKey: string }) {
     try {
       do {
         refreshPending.current = false;
+        lastSync.current = Date.now();
         const v = await roomAction<Room>('chain:state', { id });
         if (!live.current || roomId.current !== id) return;
         adopt(v);
@@ -266,18 +266,25 @@ function Multi({ identityKey }: { identityKey: string }) {
         void refresh();
       }
     };
+    const onVisible = () => {
+      if (document.hidden || !socket.connected || !roomId.current) return;
+      if (Date.now() - lastSync.current < RESYNC_THROTTLE_MS) return;
+      void refresh();
+    };
     socket.on('connect', resume);
     socket.on('disconnect', off);
     socket.on('chain:changed', changed);
     socket.on('chain:roster-changed', refresh);
     socket.on('room-kernel:found', found);
+    document.addEventListener('visibilitychange', onVisible);
     if (socket.connected) void resume();
     const timer = setInterval(() => {
-      if (socket.connected && roomId.current) void refresh();
-    }, 6000);
+      if (!document.hidden && socket.connected && roomId.current) void refresh();
+    }, SAFETY_FALLBACK_MS);
     return () => {
       live.current = false;
       clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
       socket.off('connect', resume);
       socket.off('disconnect', off);
       socket.off('chain:changed', changed);

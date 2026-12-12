@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, errMsg } from '../api/client';
 import { topicLabel } from './types';
@@ -51,6 +51,7 @@ export default function Admin() {
     [version, setVersion] = useState(''),
     [busy, setBusy] = useState(false),
     [err, setErr] = useState('');
+  const pollInFlight = useRef<object | null>(null);
   async function load() {
     const { data } = await api.get<Catalog>(base);
     setCatalog(data);
@@ -59,20 +60,33 @@ export default function Admin() {
   useEffect(() => {
     let active = true;
     void load().catch((e) => setErr(errMsg(e)));
-    const poll = () =>
-      api
+    const poll = () => {
+      if (document.hidden || pollInFlight.current) return;
+      const token = {};
+      pollInFlight.current = token;
+      void api
         .get(base + '/operations')
         .then((r) => {
           if (active) setOps(r.data);
         })
         .catch((e) => {
           if (active) setErr(errMsg(e));
+        })
+        .finally(() => {
+          if (pollInFlight.current === token) pollInFlight.current = null;
         });
-    void poll();
-    const timer = setInterval(poll, 5000);
+    };
+    const onVisibilityChange = () => {
+      if (!document.hidden) poll();
+    };
+    poll();
+    const timer = window.setInterval(poll, 5000);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       active = false;
-      clearInterval(timer);
+      pollInFlight.current = null;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, []);
   async function action(name: 'preview' | 'publish' | 'rollback') {

@@ -18,17 +18,26 @@ const FAMILIES: Array<{ id: string; label: string; modes: ModeKey[] }> = [
   { id: 'card', label: 'adminUi.familyCard', modes: ['cardSingle', 'cardDaily', 'cardFriend', 'cardRanked'] },
 ];
 
-/** Subscribe to live presence for as long as the admin console is open. */
+/** Subscribe to live presence for as long as the admin console is open and visible. */
 export function usePresence(): PresenceStats | null {
   const [presence, setPresence] = useState<PresenceStats | null>(null);
   useEffect(() => {
     const socket = getSocket();
     const onStats = (stats: PresenceStats) => setPresence(stats);
-    const subscribe = () => socket.emit('presence:subscribe');
+    const subscribe = () => {
+      if (document.visibilityState !== 'hidden') socket.emit('presence:subscribe');
+    };
+    const onVisibilityChange = () => {
+      if (!socket.connected) return;
+      if (document.visibilityState === 'hidden') socket.emit('presence:unsubscribe');
+      else socket.emit('presence:subscribe');
+    };
     socket.on('presence:stats', onStats);
     socket.on('connect', subscribe);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     if (socket.connected) subscribe();
     return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       socket.emit('presence:unsubscribe');
       socket.off('presence:stats', onStats);
       socket.off('connect', subscribe);

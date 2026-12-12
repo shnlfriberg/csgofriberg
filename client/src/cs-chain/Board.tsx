@@ -3,12 +3,18 @@ import { useTranslation } from 'react-i18next';
 import { Check, Clock3, CornerDownLeft, Flag, Heart } from 'lucide-react';
 import { searchPlayerList } from '../api/playerList';
 import { useGamePlayerList } from '../api/useGamePlayerList';
+import { useCountdown } from '../hooks/useCountdown';
 import { topicLabel, type Game } from './types';
 import './style.css';
 
 export function countdown(ms: number) {
   const sec = Math.max(0, Math.ceil(ms / 1000));
   return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+}
+
+function ActiveClock({ deadline, offset }: { deadline: number; offset: number }) {
+  const seconds = useCountdown(deadline, offset);
+  return <>{countdown(seconds * 1000)}</>;
 }
 export default function Board({
   game: g,
@@ -27,20 +33,13 @@ export default function Board({
     [query, setQuery] = useState(''),
     [index, setIndex] = useState(0);
   const baseline = useMemo(
-    () => ({ local: performance.now(), server: g.serverTime }),
+    () => ({ local: performance.now(), wall: Date.now(), server: g.serverTime }),
     [g.serverTime, g.gameId],
   );
-  const [frame, setFrame] = useState(() => performance.now());
-  const now = baseline.server + Math.max(0, frame - baseline.local);
+  const offset = baseline.server - baseline.wall;
   const mine = g.active === g.me,
     input = useRef<HTMLInputElement>(null),
     list = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!g.finished) {
-      const id = setInterval(() => setFrame(performance.now()), 125);
-      return () => clearInterval(id);
-    }
-  }, [g.finished]);
   useEffect(() => {
     if (g.finished || !onRefresh) return;
     const id = setTimeout(
@@ -63,7 +62,8 @@ export default function Board({
     list.current?.children[index]?.scrollIntoView?.({ block: 'nearest' });
   }, [index]);
   const submit = (id?: number) => {
-    if (id && mine && !busy && !g.finished && now < g.deadline) onPick?.(id);
+    const serverNow = baseline.server + Math.max(0, performance.now() - baseline.local);
+    if (id && mine && !busy && !g.finished && serverNow < g.deadline) onPick?.(id);
   };
   return (
     <div className="chain-board">
@@ -76,7 +76,11 @@ export default function Board({
               <span>{g.scene === 'solo' ? t('chain.solo') : s.name}</span>
               <strong>
                 <Clock3 size={17} />
-                {countdown(!g.finished && s.side === g.active ? g.deadline - now : s.remaining)}
+                {!g.finished && s.side === g.active ? (
+                  <ActiveClock deadline={g.deadline} offset={offset} />
+                ) : (
+                  countdown(s.remaining)
+                )}
               </strong>
               <small>{t('chain.score', { n: s.score })}</small>
               {s.lives != null && g.maxLives != null && (

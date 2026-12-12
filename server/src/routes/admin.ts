@@ -34,7 +34,7 @@ import {
   setUserMatchmakingRestriction, setUserBan, setGuestBan,
 } from '../controllers/admin/moderation';
 import {
-  getApiTokens, addApiToken, revokeApiTokenForAdmin,
+  getAdminCounts, getApiTokens, addApiToken, revokeApiTokenForAdmin,
   addAnnouncement, updateAnnouncement, deleteAnnouncement, broadcastResourceVersion,
 } from '../controllers/admin/operations';
 
@@ -75,6 +75,8 @@ const adminResourceBroadcastLimit = rateLimit({
   key: requestIdentity,
   failClosed: true,
 });
+
+router.get('/counts', adminReadLimit, getAdminCounts);
 
 router.get('/traffic', adminReadLimit, (_req, res) => {
   res.set('Cache-Control', 'no-store').json(trafficMetrics());

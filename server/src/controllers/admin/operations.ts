@@ -2,10 +2,35 @@ import type { Server } from 'socket.io';
 import { z } from 'zod';
 import { db } from '../../db/knex';
 import { asyncHandler, HttpError } from '../../middleware/common';
-import { invalidateCached } from '../../services/queryCache';
+import { cached, invalidateCached } from '../../services/queryCache';
 import { publishResourceVersion } from '../../services/resourceVersion';
 import { createApiToken, listApiTokens, revokeApiToken } from '../../services/apiTokens';
 import { idParamsSchema } from '../../routes/adminSchemas';
+
+async function countRows(query: PromiseLike<{ count?: unknown } | undefined>): Promise<number> {
+  const row = await query;
+  return Number(row?.count ?? 0);
+}
+
+export const getAdminCounts = asyncHandler(async (_req, res) => {
+  const counts = await cached(
+    'admin:counts:v1',
+    15,
+    async () => {
+      const [reports, changes, submissions, careers, users, players] = await Promise.all([
+        countRows(db('match_reports').where('status', 'pending').count({ count: '*' }).first()),
+        countRows(db('player_change_items').where('status', 'pending').count({ count: '*' }).first()),
+        countRows(db('location_submissions').count({ count: '*' }).first()),
+        countRows(db('card_career_reviews').whereIn('status', ['pending', 'conflict']).count({ count: '*' }).first()),
+        countRows(db('users').count({ count: '*' }).first()),
+        countRows(db('players').count({ count: '*' }).first()),
+      ]);
+      return { reports, changes, submissions, careers, users, players };
+    },
+    { localTtlMs: 3_000 }
+  );
+  res.set('Cache-Control', 'no-store').json(counts);
+});
 
 export const getApiTokens = asyncHandler(async (req, res) => {
     res.json({ tokens: await listApiTokens(req.user!.id) });

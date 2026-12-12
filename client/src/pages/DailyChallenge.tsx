@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useDailyPresence } from '../hooks/useDailyPresence';
+import { useSecondTicker } from '../hooks/useCountdown';
 import {
   CalendarDays,
   CheckCircle2,
@@ -86,6 +87,17 @@ function remainingTime(target: number, now: number): string {
   return [hours, minutes, seconds].map((value) => String(value).padStart(2, '0')).join(':');
 }
 
+function RefreshCountdown({ deadline }: { deadline: number | null }) {
+  const { t } = useTranslation();
+  useSecondTicker(deadline != null);
+  const now = performance.now();
+  return (
+    <span>{t('daily.refreshIn', {
+      time: remainingTime(deadline ?? now, now),
+    })}</span>
+  );
+}
+
 export default function DailyChallenge() {
   const { t } = useTranslation();
   const { mode = '' } = useParams();
@@ -106,7 +118,6 @@ export default function DailyChallenge() {
   const [overlaySolveOrder, setOverlaySolveOrder] = useState<number | null>(null);
   const [showOverlay, setShowOverlay] = useState(false);
   const [refreshDeadline, setRefreshDeadline] = useState<number | null>(null);
-  const [now, setNow] = useState(() => performance.now());
 
   const loadLeaderboard = useCallback(async (silent = false) => {
     setLeaderboardLoading(true);
@@ -130,7 +141,6 @@ export default function DailyChallenge() {
     try {
       const response = await api.get<DailyChallengeResponse>(`/daily-challenge/${mode}`);
       const anchor = createClockAnchor(response.data.serverNow);
-      if (anchor) setNow(anchor.clientNow);
       setRefreshDeadline(localDeadline(response.data.nextRefreshAt, anchor));
       setDaily(response.data);
       setStartError(null);
@@ -157,11 +167,6 @@ export default function DailyChallenge() {
     setStoredDailyDifficulty(mode);
     void loadChallenge();
   }, [isValidMode, loadChallenge, mode, navigate]);
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(performance.now()), 1_000);
-    return () => window.clearInterval(timer);
-  }, []);
 
   useEffect(() => {
     if (refreshDeadline == null) return;
@@ -319,9 +324,7 @@ export default function DailyChallenge() {
           <CalendarDays size={14} />
           <span>{t('daily.date', { date: daily.date })}</span>
           <span className="daily-status-divider">|</span>
-          <span>{t('daily.refreshIn', {
-            time: remainingTime(refreshDeadline ?? now, now),
-          })}</span>
+          <RefreshCountdown deadline={refreshDeadline} />
         </>
       ) : undefined}
       dock={challenge?.status === 'playing' ? (

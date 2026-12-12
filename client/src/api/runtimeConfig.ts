@@ -6,6 +6,8 @@ interface SubmissionAvailability {
   failed: boolean;
 }
 
+const REFRESH_THROTTLE_MS = 2_000;
+
 /** Fail closed until the server confirms that new submissions are open. */
 export function useLocationSubmissionAvailability() {
   const [state, setState] = useState<SubmissionAvailability>({ enabled: false, loading: true, failed: false });
@@ -26,7 +28,14 @@ export function useLocationSubmissionAvailability() {
     return () => { alive = false; window.clearTimeout(timeout); controller.abort(); };
   }, [revision]);
   useEffect(() => {
-    const visibleRefresh = () => { if (document.visibilityState !== 'hidden') refresh(); };
+    let lastTriggeredAt = 0;
+    const visibleRefresh = () => {
+      if (document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      if (now - lastTriggeredAt < REFRESH_THROTTLE_MS) return;
+      lastTriggeredAt = now;
+      refresh();
+    };
     const timer = window.setInterval(visibleRefresh, 60_000);
     window.addEventListener('focus', visibleRefresh);
     document.addEventListener('visibilitychange', visibleRefresh);

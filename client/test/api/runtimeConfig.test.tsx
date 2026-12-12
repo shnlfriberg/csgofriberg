@@ -35,4 +35,18 @@ describe('submission runtime availability', () => {
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.enabled).toBe(false);
   });
+
+  it('deduplicates back-to-back visibilitychange and focus events', async () => {
+    const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ locationSubmissions: { enabled: true } }) });
+    vi.stubGlobal('fetch', fetch);
+    const { result } = renderHook(useLocationSubmissionAvailability);
+    await waitFor(() => expect(result.current.enabled).toBe(true));
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    fireEvent(document, new Event('visibilitychange'));
+    fireEvent(window, new Event('focus'));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    await new Promise(resolve => setTimeout(resolve, 25));
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
 });
