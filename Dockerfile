@@ -3,17 +3,9 @@
 FROM node:26-trixie-slim AS build
 
 ARG PNPM_VERSION=11.13.1
-ARG RESOURCE_VERSION=""
-ARG OCI_SOURCE="https://github.com/shnlfriberg/csgofriberg"
-ARG OCI_REVISION=""
-ARG OCI_VERSION=""
-ARG OCI_CREATED=""
-ARG RELEASE_TAG=""
 
 ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
-ENV RESOURCE_VERSION=$RESOURCE_VERSION
-ENV OCI_SOURCE=$OCI_SOURCE OCI_REVISION=$OCI_REVISION OCI_VERSION=$OCI_VERSION OCI_CREATED=$OCI_CREATED RELEASE_TAG=$RELEASE_TAG BUILD_REQUIRE_GIT=true
 WORKDIR /workspace
 
 RUN npm install --global "pnpm@${PNPM_VERSION}" \
@@ -38,9 +30,27 @@ COPY client client
 COPY server server
 COPY packages packages
 
+# Declare per-commit metadata after dependency installation so pnpm and
+# node_modules layers stay cacheable across normal source-only commits.
+ARG RESOURCE_VERSION=""
+ARG OCI_SOURCE="https://github.com/shnlfriberg/csgofriberg"
+ARG OCI_REVISION=""
+ARG OCI_VERSION=""
+ARG OCI_CREATED=""
+ARG RELEASE_TAG=""
+
+ENV RESOURCE_VERSION=$RESOURCE_VERSION \
+    OCI_SOURCE=$OCI_SOURCE \
+    OCI_REVISION=$OCI_REVISION \
+    OCI_VERSION=$OCI_VERSION \
+    OCI_CREATED=$OCI_CREATED \
+    RELEASE_TAG=$RELEASE_TAG \
+    BUILD_REQUIRE_GIT=true
+
 # The deployed server tree contains production dependencies, including sharp's
 # optional platform binaries. Production uses PostgreSQL; SQLite remains local.
-RUN pnpm build \
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
+    pnpm build \
  && pnpm --filter server deploy --prod --legacy /runtime/server \
  && mkdir -p /runtime/location-assets /runtime/location-assets.submissions
 

@@ -23,7 +23,78 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
+  test-client:
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
+      - name: Resolve checked out revision
+        run: echo "OCI_REVISION=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v5
+        with:
+          version: 11.13.1
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm audit
+      - run: pnpm test:version
+      - name: Run client tests
+        run: pnpm --filter client test
+
+  test-server:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag }}
+    services:
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
+      - name: Resolve checked out revision
+        run: echo "OCI_REVISION=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v5
+        with:
+          version: 11.13.1
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Run server tests (shard ${{ matrix.shard }}/2)
+        run: |
+          pnpm --filter @friberg/location-core build
+          pnpm --filter @friberg/card-link-core build
+          node scripts/build-info.cjs write-server
+          pnpm --filter server seed
+          pnpm --filter server exec vitest run --no-file-parallelism --exclude 'test/location/socket.integration.test.ts' --shard=${{ matrix.shard }}/2
+        env:
+          DB_CLIENT: sqlite
+          DB_URL: /tmp/friberg-verification/ci.sqlite3
+          LOCATION_ASSET_DIR: /tmp/friberg-ci-assets
+          # Same isolated-prefix convention as scripts/test-integrated.ps1; Redis
+          # integration suites refuse any other prefix.
+          REDIS_PREFIX: 'integration-tests:ci-${{ github.run_id }}-${{ github.run_attempt }}-s${{ matrix.shard }}:'
+          NODE_ENV: test
+
+  test-location-drill:
     runs-on: ubuntu-latest
     env:
       RELEASE_TAG: ${{ inputs.release_tag }}
@@ -51,26 +122,62 @@ jobs:
           node-version: 26
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm audit
-      - run: pnpm test:version
-      - name: Run tests against a fresh playable database
+      - name: Run location multiplayer fault-injection drill
         run: |
           pnpm --filter @friberg/location-core build
           pnpm --filter @friberg/card-link-core build
+          node scripts/build-info.cjs write-server
           pnpm --filter server seed
-          pnpm test
+          pnpm --filter server exec vitest run --no-file-parallelism test/location/socket.integration.test.ts
         env:
           DB_CLIENT: sqlite
           DB_URL: /tmp/friberg-verification/ci.sqlite3
           LOCATION_ASSET_DIR: /tmp/friberg-ci-assets
-          # Same isolated-prefix convention as scripts/test-integrated.ps1; Redis
-          # integration suites refuse any other prefix.
-          REDIS_PREFIX: 'integration-tests:ci-${{ github.run_id }}-${{ github.run_attempt }}:'
+          REDIS_PREFIX: 'integration-tests:ci-${{ github.run_id }}-${{ github.run_attempt }}-drill:'
           NODE_ENV: test
-      - run: pnpm build
+
+  docker-verify:
+    if: github.event_name == 'pull_request'
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
+      - name: Resolve checked out revision
+        run: echo "OCI_REVISION=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+          # This job uses host Node only; pnpm runs inside the Docker builder.
+          package-manager-cache: false
+      - id: build_info
+        name: Validate release and generate build identity
+        run: node scripts/build-info.cjs ci
+      - uses: docker/setup-buildx-action@v4
+      - name: Verify production Docker build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64
+          push: false
+          load: false
+          build-args: |
+            OCI_SOURCE=https://github.com/${{ github.repository }}
+            OCI_REVISION=${{ env.OCI_REVISION }}
+            OCI_VERSION=${{ steps.build_info.outputs.version }}
+            OCI_CREATED=${{ steps.build_info.outputs.created }}
+            RELEASE_TAG=${{ steps.build_info.outputs.release_tag }}
+            RESOURCE_VERSION=${{ steps.build_info.outputs.resource_version }}
+          cache-from: type=gha
+          provenance: false
+          sbom: false
 
   docker:
-    needs: test
+    if: github.event_name != 'pull_request'
+    needs: [test-client, test-server, test-location-drill]
     env:
       RELEASE_TAG: ${{ inputs.release_tag }}
     permissions:
@@ -95,7 +202,6 @@ jobs:
         run: node scripts/build-info.cjs ci
       - uses: docker/setup-buildx-action@v4
       - name: Log in to GHCR
-        if: github.event_name != 'pull_request'
         uses: docker/login-action@v4
         with:
           registry: ghcr.io
@@ -116,29 +222,8 @@ jobs:
             type=semver,pattern={{version}},value=${{ inputs.release_tag || github.ref_name }}
             type=semver,pattern={{major}}.{{minor}},value=${{ inputs.release_tag || github.ref_name }}
             type=raw,value=sha-${{ env.BUILD_SHORT_SHA }}
-      - uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: ./Dockerfile
-          platforms: linux/amd64
-          push: false
-          load: true
-          tags: friberg-candidate:${{ env.OCI_REVISION }}
-          labels: ${{ steps.meta.outputs.labels }}
-          build-args: |
-            OCI_SOURCE=https://github.com/${{ github.repository }}
-            OCI_REVISION=${{ env.OCI_REVISION }}
-            OCI_VERSION=${{ steps.build_info.outputs.version }}
-            OCI_CREATED=${{ steps.build_info.outputs.created }}
-            RELEASE_TAG=${{ steps.build_info.outputs.release_tag }}
-            RESOURCE_VERSION=${{ steps.build_info.outputs.resource_version }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-          provenance: false
-          sbom: false
-      - name: Publish verified build inputs with attestations
+      - name: Build and publish verified image with attestations
         id: publish
-        if: github.event_name != 'pull_request'
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -159,7 +244,6 @@ jobs:
           provenance: mode=max
           sbom: true
       - name: Record published version
-        if: github.event_name != 'pull_request'
         env:
           VERSION: ${{ steps.build_info.outputs.version }}
           REVISION: ${{ steps.build_info.outputs.revision }}
