@@ -1,4 +1,4 @@
-import { beforeAll, afterAll, describe, it, expect } from "vitest";
+import { beforeAll, afterAll, describe, it, expect, vi } from "vitest";
 import { randomUUID } from "crypto";
 import { db } from "../../src/db/knex";
 import { ensureSchema } from "../../src/db/schema";
@@ -28,7 +28,16 @@ describe("career JSON and incremental persistence", () => {
     const fresh = {...initial, sourceRevision:'r2', observedAt:'2026-10-27',
       tenures:[{...initial.tenures[0], end:'2026-10-28'}]};
     const payload = {playerId, expectedRevision:1, observationOnly:true as const, career:fresh};
-    expect((await submitCareer(payload,'test:proof',randomUUID())).status).toBe('observed');
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-27T04:00:00+08:00'));
+    try {
+      const key = randomUUID();
+      const future = { ...payload, career: { ...fresh, observedAt: '2026-10-28' } };
+      await expect(submitCareer(future, 'test:proof', key)).rejects.toMatchObject({code: 'CAREER_FUTURE_OBSERVATION'});
+      expect(await db('card_career_reviews').where({player_id: playerId, status:'pending'})).toHaveLength(0);
+      expect(await db('card_requests').where({scope:'test:proof',request_id:key})).toHaveLength(0);
+      expect((await submitCareer(payload,'test:proof',key)).status).toBe('observed');
+      expect((await submitCareer(payload,'test:proof',key)).status).toBe('observed');
+    } finally { clock.mockRestore(); }
     expect((await submitCareer(payload,'test:proof',randomUUID())).status).toBe('unchanged');
     expect((await queryPlayerTimelineAt(playerId,'2026-10-27'))?.teams.map(t=>t.teamId)).toEqual(['A']);
     expect((await queryPlayerTimelineAt(playerId,'2026-10-28'))?.teams).toEqual([]);

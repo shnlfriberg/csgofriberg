@@ -1,0 +1,35 @@
+.scraper-runs .scraper-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45em;
+  font-size: 0.9rem;
+  font-weight: 650;
+  line-height: 1.5;
+  white-space: normal;
+}
+.scraper-runs .scraper-state::before {
+  content: '';
+  flex: none;
+  width: 0.55em;
+  height: 0.55em;
+  background: currentColor;
+  border-radius: 50%;
+}
+.scraper-state.is-primary { color: var(--accent); }
+.scraper-state.is-success { color: var(--success); }
+.scraper-state.is-danger { color: var(--danger); }
+.scraper-state.is-warning { color: var(--warning); }
+.scraper-runs :is(.admin-panel, .admin-panel-body, .admin-stat) { min-width: 0; }
+.scraper-runs .admin-stat-value { white-space: normal; }
+.scraper-runs .admin-stat-hint, .scraper-runs .admin-stat-label {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 480px) {
+  .scraper-runs .admin-stat-value { font-size: 1.22rem; font-variant-numeric: tabular-nums; }
+}
+@media (max-width: 350px) {
+  .scraper-runs .admin-stat-grid { grid-template-columns: minmax(0, 1fr); }
+}
+.scraper-runs table { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.scraper-runs td .scraper-state { white-space: nowrap; }

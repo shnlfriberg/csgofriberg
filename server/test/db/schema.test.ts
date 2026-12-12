@@ -19,6 +19,16 @@ function createInstance() {
 }
 
 describe('database schema initialization', () => {
+  it('upgrades legacy databases without losing sync history on rerun', async () => {
+    const instance = createInstance();
+    await ensureSchema(instance);
+    await instance.schema.dropTable('scraper_runs');
+    await ensureSchema(instance);
+    const row = { token_id: 1, run_id: 'one', started_at: 1, finished_at: null, summary: '{}' };
+    await instance('scraper_runs').insert(row);
+    await ensureSchema(instance);
+    expect(await instance('scraper_runs').first()).toMatchObject(row);
+  });
   it('adds list projections while preserving historical payloads on repeated migration', async () => {
     const instance = createInstance(); await ensureSchema(instance);
     await instance.schema.alterTable('match_records', t => t.dropColumn('team_scores'));

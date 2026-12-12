@@ -17,6 +17,7 @@ import {
   playerChangeSubmissionSchema,
 } from '../services/playerChangeSubmissions';
 import { exportPlayers } from '../services/playerExport';
+import { recordScraperRun, scraperRunSchema } from '../services/scraperRuns';
 
 const router = Router();
 const idParamsSchema = z.object({ id: z.coerce.number().int().positive() });
@@ -38,6 +39,11 @@ export const externalPlayerAuth = Router();
 externalPlayerAuth.use(externalPreAuthLimit, requireApiToken);
 
 router.use(externalWriteLimit);
+
+router.post('/scraper-runs', requireApiScope('changes:submit'), requireApiScope('players:write'),
+  validateBody(scraperRunSchema), asyncHandler(async (req, res) => {
+    res.json(await recordScraperRun(req.apiToken!.id, req.body));
+  }));
 
 router.get(
   '/players/export',

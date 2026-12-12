@@ -1,4 +1,5 @@
 import type { Career } from './careers';
+import { shanghaiDay } from '../services/shanghaiDay';
 import { mergeCareer, sourceData } from './careerSync';
 
 interface Observation {
@@ -16,7 +17,7 @@ function nextDay(day: string) {
 export function observedSpells(old: Career, fresh: Career): Observation | null {
   if (old.locked || old.personKey !== fresh.personKey || old.page !== fresh.page ||
       fresh.aliases.some(name => !old.aliases.includes(name)) ||
-      fresh.observedAt < old.observedAt || fresh.observedAt > new Date().toISOString().slice(0, 10)) return null;
+      fresh.observedAt < old.observedAt || fresh.observedAt > shanghaiDay()) return null;
   const end = nextDay(fresh.observedAt);
   const merged = mergeCareer(old, fresh, false);
   if (merged.conflict || merged.career.tenures.length !== old.tenures.length) return null;

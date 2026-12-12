@@ -431,6 +431,14 @@ Linux/PostgreSQL、合入实际 TLS 主机后的完整配置、代理流量行�
 
 根目录 `package.json` 的版本必须与 `vX.Y.Z` 标签一致，否则 CI 拒绝发布。
 正式版本号链接到 GitHub Release，Release 说明由维护者随发布填写。
+
+### 每日选手同步与运行记录维护（0.5.4 起）
+
+先发布游戏服务，再更新私有爬虫。迁移服务创建 `scraper_runs` 和起始时间索引，两个应用实例启动时只核对结构。将此表与 `external_submission_requests`、`player_change_submissions`、`player_change_items`、`card_career_reviews`、`card_requests` 一同纳入 PostgreSQL 备份和恢复核验。运行记录不属于题库内容包，重放同步前应核对已有回执。
+
+正式容器启用 `SCRAPER_REPORT_RUN=1`，使用已有的提交及写入权限上报全量同步摘要。后台「选手管理 → 爬虫运行记录」只显示最近 30 次，记录不含令牌、原始日志和选手明细。每天北京时间 04:00 开始，15 分钟后仍没有上报时，同时检查定时器、容器日志和 API 连接。运行超过 90 分钟仍无完成回执时核对本地报告。上报失败不会自动重放选手提交。维护时保留现有定时器和系统时区。
+
+### 正式镜像核对
 Actions 摘要记录版本、完整 Git hash 与镜像 digest。生产环境需要准确复现
 镜像时，将 `.env` 中的 `IMAGE` 固定为：
 
