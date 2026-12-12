@@ -49,11 +49,49 @@ export function seatOf(row: SeatRow): Seat {
   parsedSeats.set(row, { raw: row.payload, seat });
   return seat;
 }
+const MATCH_GRAPH_VERSION_CACHE_MAX = 512;
+const matchGraphVersionCache = new Map<string, string>();
+function cacheMatchGraphVersion(id: string, version: string | undefined): void {
+  if (!version) return;
+  matchGraphVersionCache.delete(id);
+  matchGraphVersionCache.set(id, version);
+  if (matchGraphVersionCache.size > MATCH_GRAPH_VERSION_CACHE_MAX) {
+    const oldest = matchGraphVersionCache.keys().next().value;
+    if (oldest !== undefined) matchGraphVersionCache.delete(oldest);
+  }
+}
+function cachedMatchGraphVersion(id: string): string | undefined {
+  const version = matchGraphVersionCache.get(id);
+  if (version === undefined) return undefined;
+  matchGraphVersionCache.delete(id);
+  matchGraphVersionCache.set(id, version);
+  return version;
+}
+export async function matchMeta(
+  id: string,
+): Promise<{ scene: Scene; status: Match["status"]; variant: Variant }> {
+  const row = await db("card_matches")
+    .where({ id })
+    .first("scene", "status", "variant");
+  if (!row) throw new HttpError(404, "CARD_MATCH_NOT_FOUND");
+  return {
+    scene: row.scene as Scene,
+    status: row.status as Match["status"],
+    variant: row.variant as Variant,
+  };
+}
+export async function matchGraphVersion(id: string): Promise<string> {
+  const cached = cachedMatchGraphVersion(id);
+  if (cached) return cached;
+  return (await getMatch(id)).questions[0].graphVersion;
+}
 export { today };
 export async function getMatch(id: string) {
   const row = await db("card_matches").where({ id }).first();
   if (!row) throw new HttpError(404, "CARD_MATCH_NOT_FOUND");
-  return JSON.parse(row.payload) as Match;
+  const m = JSON.parse(row.payload) as Match;
+  cacheMatchGraphVersion(id, m.questions[0]?.graphVersion);
+  return m;
 }
 export async function saveMatch(trx: Knex.Transaction, m: Match) {
   await trx("card_matches")
@@ -206,6 +244,7 @@ export async function createMatchIn(
     payload: JSON.stringify(m),
   });
   scheduleAfterCommit(trx, m.id, () => scheduledAt(m));
+  onCommit(trx, () => cacheMatchGraphVersion(m.id, m.questions[0]?.graphVersion));
   if (day && !m.dailyPractice)
     await trx("card_daily_attempts").insert({
       day,
@@ -339,8 +378,10 @@ export async function readSnapshot(id: string) {
   const read = async (trx: Knex.Transaction) => {
     const row = await trx("card_matches").where({ id }).first();
     if (!row) throw new HttpError(404, "CARD_MATCH_NOT_FOUND");
+    const m = JSON.parse(row.payload) as Match;
+    cacheMatchGraphVersion(id, m.questions[0]?.graphVersion);
     return {
-      m: JSON.parse(row.payload) as Match,
+      m,
       rows: await rowsFor(trx, id),
     };
   };
@@ -595,10 +636,13 @@ async function executeCommand(
   options: { compact?: boolean } = {},
 ) {
   owner = await matchOwner(id, owner);
-  const before = await getMatch(id),
-    g = await loadGraph(before.questions[0].graphVersion);
+  const g = await loadGraph(await matchGraphVersion(id));
   return transaction(async (trx) => {
     const row = await lockRow(trx, "card_matches", { id });
+    if (!row) {
+      matchGraphVersionCache.delete(id);
+      throw new HttpError(404, "CARD_MATCH_NOT_FOUND");
+    }
     const m: Match = JSON.parse(row.payload);
     const rows = await rowsFor(trx, id);
     const seatRow = rows.find((r) => r.identity_key === owner.key);
@@ -687,6 +731,7 @@ export async function joinMatch(code: string, owner: Owner) {
   const row = await db("card_matches").where({ code }).first();
   if (!row) throw new HttpError(404, "CARD_MATCH_NOT_FOUND");
   const old: Match = JSON.parse(row.payload);
+  cacheMatchGraphVersion(old.id, old.questions[0]?.graphVersion);
   owner = await matchOwner(old.id, owner);
   const g = await loadGraph(old.questions[0].graphVersion);
   return transaction(async (trx) => {
@@ -710,11 +755,14 @@ export async function controlMatch(
   requestId: string,
 ) {
   owner = await matchOwner(id, owner);
-  const before = await getMatch(id),
-    g = await loadGraph(before.questions[0].graphVersion);
+  const g = await loadGraph(await matchGraphVersion(id));
   return transaction(async (trx) => {
-    const raw = await lockRow(trx, "card_matches", { id }),
-      m: Match = JSON.parse(raw.payload);
+    const raw = await lockRow(trx, "card_matches", { id });
+    if (!raw) {
+      matchGraphVersionCache.delete(id);
+      throw new HttpError(404, "CARD_MATCH_NOT_FOUND");
+    }
+    const m: Match = JSON.parse(raw.payload);
     const rows = await rowsFor(trx, id),
       row = rows.find((r) => r.identity_key === owner.key);
     if (!row) throw new HttpError(403, "FORBIDDEN");

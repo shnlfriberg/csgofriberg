@@ -15,6 +15,7 @@ import type {
   QuestionSnapshot,
 } from './types';
 
+const FALLBACK_MAX_ENTRIES = 10_000;
 const fallback = new Map<string, { value: string; expiresAt: number }>();
 function stateClient() {
   const client = redis();
@@ -41,10 +42,18 @@ export async function writeState(
   if (client)
     await client.set(redisKey(`location:${key}`), raw, { EX: seconds });
   else {
-    if (fallback.size > 10000)
+    const now = Date.now();
+    fallback.delete(key);
+    if (fallback.size >= FALLBACK_MAX_ENTRIES) {
       for (const [id, item] of fallback)
-        if (item.expiresAt < Date.now()) fallback.delete(id);
-    fallback.set(key, { value: raw, expiresAt: Date.now() + seconds * 1000 });
+        if (item.expiresAt <= now) fallback.delete(id);
+      while (fallback.size >= FALLBACK_MAX_ENTRIES) {
+        const oldest = fallback.keys().next().value;
+        if (oldest === undefined) break;
+        fallback.delete(oldest);
+      }
+    }
+    fallback.set(key, { value: raw, expiresAt: now + seconds * 1000 });
   }
 }
 export async function deleteState(key: string): Promise<void> {

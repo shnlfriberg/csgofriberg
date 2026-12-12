@@ -10,7 +10,7 @@ import { onlineIdentities, watchScope } from '../rooms/kernel/presence';
 import { kernelKey, kernelRedis } from '../rooms/kernel/state';
 import { requireNewGames } from './features';
 import { newDeck } from './catalog';
-import { expireSoloGames, gameRow, gameView, submitIn, type Owner } from './games';
+import { gameRow, gameView, submitIn, type Owner } from './games';
 import { invalidateTimelineSummary } from './stats';
 import type { Deck, HandSize, Mode } from './rules';
 import { newSeries, scoreRound, type BestOf, type Side, type Series } from './series';
@@ -58,6 +58,47 @@ async function clearDrafts(roomId: string, gameIds: string[]) {
   if (!client || !gameIds.length) return;
   await client.del(gameIds.map((gid) => draftKey(roomId, gid)));
 }
+interface DraftContextCacheEntry {
+  roomId: string;
+  ownerKey: string;
+  gameId: string;
+  deckKeys: string[];
+  validCardKeys: Set<string>;
+  deadline: number;
+  initialDraft?: { revision: number; order: string[] };
+  expiresAt: number;
+}
+const DRAFT_CACHE_MAX = 256;
+const DRAFT_CACHE_TTL_MS = 10_000;
+const draftContextCache = new Map<string, DraftContextCacheEntry>();
+const draftCacheKey = (roomId: string, round: string, ownerKey: string) => `${roomId}:${round}:${ownerKey}`;
+function getDraftContext(roomId: string, round: string, ownerKey: string, now: number): DraftContextCacheEntry | undefined {
+  const key = draftCacheKey(roomId, round, ownerKey);
+  const entry = draftContextCache.get(key);
+  if (!entry) return undefined;
+  if (entry.expiresAt <= now || entry.deadline <= now) {
+    draftContextCache.delete(key);
+    return undefined;
+  }
+  draftContextCache.delete(key);
+  draftContextCache.set(key, entry);
+  return entry;
+}
+function setDraftContext(roomId: string, round: string, ownerKey: string, entry: DraftContextCacheEntry) {
+  const key = draftCacheKey(roomId, round, ownerKey);
+  draftContextCache.delete(key);
+  draftContextCache.set(key, entry);
+  while (draftContextCache.size > DRAFT_CACHE_MAX) {
+    draftContextCache.delete(draftContextCache.keys().next().value!);
+  }
+}
+function invalidateDraftContext(roomId: string, ownerKey?: string) {
+  for (const [key, entry] of draftContextCache) {
+    if (entry.roomId !== roomId) continue;
+    if (ownerKey && entry.ownerKey !== ownerKey) continue;
+    draftContextCache.delete(key);
+  }
+}
 const unavailable = () => new HttpError(409, 'STALE_ROUND');
 async function claim(trx: Knex.Transaction, id: string, key: string) {
   const result = await claimOnce(ref(id), [key]);
@@ -88,9 +129,12 @@ async function finish(trx: Knex.Transaction, r: Room, forfeited?: Side) {
   }
   r.phase = 'finished';
   r.deadline = Date.now() + 15 * 60000;
-  onCommit(trx, () =>
-    Promise.all(r.seats.map((s) => invalidateTimelineSummary(s.key, r.mode, r.hand ?? (r.mode === 'hard' ? 7 : 5), 'friend'))),
-  );
+  onCommit(trx, () => {
+    invalidateDraftContext(r.id);
+    return Promise.all(
+      r.seats.map((s) => invalidateTimelineSummary(s.key, r.mode, r.hand ?? (r.mode === 'hard' ? 7 : 5), 'friend')),
+    );
+  });
   if (r.series) {
     if (forfeited !== undefined) {
       r.series.roundResult = { outcome: 'interrupted', winner: null };
@@ -107,7 +151,10 @@ async function finish(trx: Knex.Transaction, r: Room, forfeited?: Side) {
 async function close(trx: Knex.Transaction, r: Room) {
   r.phase = 'closed';
   const keys = live(r).map((s) => s.key);
-  onCommit(trx, () => releaseOccupancy(ref(r.id), keys));
+  onCommit(trx, () => {
+    invalidateDraftContext(r.id);
+    return releaseOccupancy(ref(r.id), keys);
+  });
 }
 async function expire(trx: Knex.Transaction, r: Room) {
   if (r.phase === 'closed' || r.deadline > Date.now()) return;
@@ -161,7 +208,10 @@ async function deal(trx: Knex.Transaction, r: Room) {
   r.deadline = Date.now() + 180000;
   r.seats = live(r);
   const oldIds = r.seats.map((s) => s.gameId).filter((v): v is string => !!v);
-  if (oldIds.length) onCommit(trx, () => clearDrafts(r.id, oldIds));
+  onCommit(trx, () => {
+    invalidateDraftContext(r.id);
+    if (oldIds.length) return clearDrafts(r.id, oldIds);
+  });
   for (const s of r.seats) {
     const row = gameRow(s, r.mode, 'friend', deck, null, null, r.id);
     s.gameId = row.id;
@@ -267,6 +317,8 @@ export async function roomView(id: string, owner: Owner) {
     me.gameId && r.phase === 'playing' ? readDraft(id, me.gameId) : Promise.resolve(undefined),
   ]);
   const oppById = new Map(oppRows.map((g) => [g.id, g]));
+  if (r.phase !== 'playing') invalidateDraftContext(id);
+  else if (mine && mine.status !== 'playing') invalidateDraftContext(id, owner.key);
   return {
     id,
     code: r.code,
@@ -314,25 +366,42 @@ export async function roomView(id: string, owner: Owner) {
 }
 export async function saveDraft(owner: Owner, a: { id: string; round: string; gameId: string; revision: number; order: string[] }) {
   if (kernelRedis()) {
-    const row = await db('timeline_rooms').where({ id: a.id }).first('payload');
-    if (!row) throw new HttpError(404, 'GAME_NOT_FOUND');
-    const r: Room = JSON.parse(row.payload);
-    const me = live(r).find((s) => s.key === owner.key);
-    if (!me) throw new HttpError(404, 'GAME_NOT_FOUND');
-    if (r.round !== a.round || a.gameId !== me.gameId || r.phase !== 'playing' || r.deadline <= Date.now()) {
-      return { closed: true } as const;
+    const now = Date.now();
+    let ctx = getDraftContext(a.id, a.round, owner.key, now);
+    if (ctx && ctx.gameId !== a.gameId) ctx = undefined;
+    if (!ctx) {
+      const row = await db('timeline_rooms').where({ id: a.id }).first('payload');
+      if (!row) throw new HttpError(404, 'GAME_NOT_FOUND');
+      const r: Room = JSON.parse(row.payload);
+      const me = live(r).find((s) => s.key === owner.key);
+      if (!me) throw new HttpError(404, 'GAME_NOT_FOUND');
+      if (r.round !== a.round || a.gameId !== me.gameId || r.phase !== 'playing' || r.deadline <= now) {
+        return { closed: true } as const;
+      }
+      const gameRowData = await db('timeline_games').where({ id: a.gameId, status: 'playing' }).first('deck');
+      if (!gameRowData) return { closed: true } as const;
+      const deckKeys = (JSON.parse(gameRowData.deck) as Deck).cards.map((c) => c.key);
+      const validCardKeys = new Set(deckKeys);
+      ctx = {
+        roomId: a.id,
+        ownerKey: owner.key,
+        gameId: a.gameId,
+        deckKeys,
+        validCardKeys,
+        deadline: r.deadline,
+        initialDraft: me.draft,
+        expiresAt: now + DRAFT_CACHE_TTL_MS,
+      };
+      setDraftContext(a.id, a.round, owner.key, ctx);
     }
-    const gameRowData = await db('timeline_games').where({ id: a.gameId, status: 'playing' }).first('deck');
-    if (!gameRowData) return { closed: true } as const;
-    const deckKeys = (JSON.parse(gameRowData.deck) as Deck).cards.map((c) => c.key);
-    const cards = new Set(deckKeys);
-    if (a.order.length !== cards.size || new Set(a.order).size !== cards.size || !a.order.every((key) => cards.has(key))) {
+    const { validCardKeys, deckKeys, deadline, initialDraft } = ctx;
+    if (a.order.length !== validCardKeys.size || new Set(a.order).size !== validCardKeys.size || !a.order.every((key) => validCardKeys.has(key))) {
       throw new HttpError(400, 'VALIDATION_FAILED');
     }
-    const current = (await readDraft(a.id, a.gameId)) ?? me.draft ?? { revision: 0, order: deckKeys };
+    const current = (await readDraft(a.id, a.gameId)) ?? initialDraft ?? { revision: 0, order: deckKeys };
     if (a.revision !== current.revision || a.order.every((key, i) => key === current.order[i])) return current;
     const next = { revision: current.revision + 1, order: a.order };
-    await writeDraft(a.id, a.gameId, next, r.deadline);
+    await writeDraft(a.id, a.gameId, next, deadline);
     return next;
   }
   return withRoom(a.id, async (trx, r) => {
@@ -377,7 +446,10 @@ export async function actRoom(owner: Owner, a: RoomAction) {
           .update({ status: 'abandoned', finished_at: Date.now() });
         onCommit(trx, () => invalidateTimelineSummary(owner.key, r.mode, r.hand ?? (r.mode === 'hard' ? 7 : 5), 'friend'));
       }
-      onCommit(trx, () => releaseOccupancy(ref(r.id), [owner.key]));
+      onCommit(trx, () => {
+        invalidateDraftContext(r.id, owner.key);
+        return releaseOccupancy(ref(r.id), [owner.key]);
+      });
       if (r.series?.status === 'active' && r.series.number > 0) {
         const side = r.seats.indexOf(me) as Side;
         r.series.status = 'forfeit';
@@ -402,6 +474,7 @@ export async function actRoom(owner: Owner, a: RoomAction) {
       a.gameId === me.gameId
     ) {
       await submitIn(trx, a.gameId, owner, 'friend', { order: a.order, requestId: a.requestId });
+      onCommit(trx, () => invalidateDraftContext(r.id, owner.key));
     } else if (a.action === 'vote' && r.phase === 'finished') me.vote = a.wanted === true;
     else throw unavailable();
     if (r.phase === 'playing') {
@@ -434,7 +507,6 @@ export async function presenceChanged(id: string, key: string, isOnline: boolean
   });
 }
 export async function expireRooms(notify: (id: string) => void) {
-  await expireSoloGames();
   const rows = await db('timeline_rooms')
     .whereIn('status', ['waiting', 'playing', 'finished'])
     .where('deadline', '<=', Date.now())
@@ -445,6 +517,8 @@ export async function expireRooms(notify: (id: string) => void) {
     await checkRoomDeadline(id);
     notify(id);
   }
+}
+export async function purgeClosedRooms() {
   const cutoff = Date.now() - 24 * 3600 * 1000;
   await db('timeline_rooms')
     .whereIn('id', db('timeline_rooms').where({ status: 'closed' }).where('deadline', '<=', cutoff).limit(100).select('id'))

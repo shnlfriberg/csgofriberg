@@ -11,6 +11,7 @@ import { HttpError } from '../middleware/common';
 import { socketAllowedWithIp } from '../socket/connection';
 import { db } from '../db/knex';
 import { transaction } from '../card-link/transaction';
+import { logTransientError } from '../services/transientLog';
 import { expireSolo, gameState, type Owner } from './games';
 import {
   act,
@@ -23,11 +24,15 @@ import {
   isMember,
   joinRoom,
   notify,
+  onRoomDeadline,
   presence,
   queue,
   sweep,
   view,
 } from './rooms';
+
+const MAX_LOCAL_DEADLINE_DELAY_MS = 310_000;
+const MAX_LOCAL_DEADLINE_TIMERS = 4096;
 
 export function setupChainSocket(io: Server) {
   const stopAdapter = activateRoomAdapter({
@@ -38,23 +43,81 @@ export function setupChainSocket(io: Server) {
     onPresence: (c) => presence(c.roomId, c.identityKey, c.online),
     cancelQueue,
   });
-  const stopListUpdates = onPlayerListChanged(() => io.emit('chain:roster-changed'));
-  let generation = -1;
-  const stopWorker = startLeasedWorker('chain-deadlines', 750, async () => {
-    await sweep();
-    await expireSolo();
-    const row = await db('chain_eligibility').sum({ n: 'generation' }).first();
-    const value = Number(row?.n ?? 0);
-    if (generation !== value) {
-      for (const r of await db('chain_games').where({ finished: false }).select('id', 'room_id')) {
-        await transaction((k) => gameState(k, r.id, null));
-        if (r.room_id) notify(r.room_id);
-      }
-      io.emit('chain:roster-changed');
-      generation = value;
-    }
-  });
   const pending = new Set<Promise<unknown>>();
+  const timers = new Map<string, { dueAt: number; timer: NodeJS.Timeout }>();
+  let closing = false;
+  function scheduleDeadline(id: string, dueAt: number | null) {
+    const existing = timers.get(id);
+    if (closing || dueAt === null) {
+      if (existing) {
+        clearTimeout(existing.timer);
+        timers.delete(id);
+      }
+      return;
+    }
+    const delay = dueAt - Date.now();
+    if (delay > MAX_LOCAL_DEADLINE_DELAY_MS) {
+      if (existing) {
+        clearTimeout(existing.timer);
+        timers.delete(id);
+      }
+      return;
+    }
+    if (existing && existing.dueAt === dueAt) return;
+    if (existing) clearTimeout(existing.timer);
+    if (!existing && timers.size >= MAX_LOCAL_DEADLINE_TIMERS) return;
+    const timer = setTimeout(() => {
+      timers.delete(id);
+      if (closing) return;
+      const task = checkDeadline(id).catch((e) => logTransientError('[chain:deadline]', e));
+      pending.add(task);
+      void task.finally(() => pending.delete(task));
+    }, Math.max(1, delay + 25));
+    timer.unref();
+    timers.set(id, { dueAt, timer });
+  }
+  const stopDeadlineHook = onRoomDeadline(scheduleDeadline);
+
+  let generation = -1;
+  let eligibilityRunning: Promise<void> | null = null;
+  let eligibilityRecheck = false;
+  function checkEligibility(): Promise<void> {
+    if (eligibilityRunning) {
+      eligibilityRecheck = true;
+      return eligibilityRunning;
+    }
+    const task = (async () => {
+      do {
+        eligibilityRecheck = false;
+        const row = await db('chain_eligibility').sum({ n: 'generation' }).first();
+        const value = Number(row?.n ?? 0);
+        if (generation !== value) {
+          for (const r of await db('chain_games').where({ finished: false }).select('id', 'room_id')) {
+            await transaction((k) => gameState(k, r.id, null));
+            if (r.room_id) notify(r.room_id);
+          }
+          io.emit('chain:roster-changed');
+          generation = value;
+        }
+      } while (eligibilityRecheck && !closing);
+    })()
+      .catch((e) => logTransientError('[chain:eligibility]', e))
+      .finally(() => {
+        eligibilityRunning = null;
+        pending.delete(task);
+      });
+    eligibilityRunning = task;
+    pending.add(task);
+    return task;
+  }
+
+  const stopListUpdates = onPlayerListChanged(() => {
+    io.emit('chain:roster-changed');
+    if (!closing) void checkEligibility();
+  });
+  const stopSweep = startLeasedWorker('chain-deadlines', 5_000, sweep);
+  const stopSolo = startLeasedWorker('chain-solo-expiry', 30_000, expireSolo);
+  const stopEligibility = startLeasedWorker('chain-eligibility', 15_000, checkEligibility);
   io.on('connection', (socket) => {
     const owner = () => socket.data.identity as Owner;
     let watched: string | null = null,
@@ -76,7 +139,11 @@ export function setupChainSocket(io: Server) {
         await attachPresence(socket.id, owner().key, watchScope('cs-chain', id));
         await presence(id, owner().key, true);
       }
-      return view(id, owner());
+      const state = await view(id, owner());
+      if (state.phase === 'confirm' || state.phase === 'playing') {
+        scheduleDeadline(id, state.until);
+      }
+      return state;
     }
     function handle<T>(name: string, schema: z.ZodType<T>, run: (data: T) => Promise<unknown>) {
       const event = 'chain:' + name;
@@ -148,9 +215,13 @@ export function setupChainSocket(io: Server) {
     });
   });
   return async () => {
+    closing = true;
+    for (const { timer } of timers.values()) clearTimeout(timer);
+    timers.clear();
+    stopDeadlineHook();
     stopListUpdates();
     stopAdapter();
-    await stopWorker();
+    await Promise.all([stopSweep(), stopSolo(), stopEligibility()]);
     await Promise.allSettled([...pending]);
   };
 }

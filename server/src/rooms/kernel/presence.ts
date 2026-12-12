@@ -16,6 +16,8 @@ import { kernelKey, kernelRedis, kernelScript } from './state';
  */
 const SCOPE_TTL_SECONDS = 6 * 60 * 60;
 const SEP = '\n';
+const REAP_SCAN_COUNT = 100;
+const REAP_MAX_ENTRIES_PER_TICK = 500;
 
 export const identityScope = (identity: string) => `id:${identity}`;
 export const watchScope = (game: string, roomId: string) => `watch:${game}:${roomId}`;
@@ -140,7 +142,10 @@ async function detachEntry(scope: string, sid: string, instance: string): Promis
 /** Detach one socket from one scope. Returns the offline transition, if any. */
 export async function detachPresence(sid: string, scope: string): Promise<PresenceTransition | null> {
   const local = localSockets.get(sid);
-  local?.scopes.delete(scope);
+  if (local) {
+    local.scopes.delete(scope);
+    if (local.scopes.size === 0) localSockets.delete(sid);
+  }
   return detachEntry(scope, sid, instanceId);
 }
 
@@ -194,22 +199,41 @@ export async function reapDeadInstances(): Promise<PresenceTransition[]> {
   const cutoff = Date.now() - INSTANCE_TTL_MS;
   const candidates = await client.zRangeByScore(instancesKey(), '-inf', cutoff, { LIMIT: { offset: 0, count: 20 } });
   const transitions: PresenceTransition[] = [];
+  let remainingBudget = REAP_MAX_ENTRIES_PER_TICK;
   for (const dead of candidates) {
+    if (remainingBudget <= 0) break;
     if (dead === instanceId) continue;
     if (await client.exists(instanceAliveKey(dead))) continue;
-    const members = await client.sMembers(instanceScopesKey(dead));
-    for (const member of members) {
-      const sep = member.lastIndexOf(SEP);
-      if (sep < 0) continue;
-      try {
-        const transition = await detachEntry(member.slice(0, sep), member.slice(sep + 1), dead);
-        if (transition) transitions.push(transition);
-      } catch (err) {
-        logTransientError('[room-kernel:reap]', err);
+    const scopesKey = instanceScopesKey(dead);
+    let cursor = '0';
+    let hadError = false;
+    do {
+      const page = await client.sScan(scopesKey, cursor, { COUNT: REAP_SCAN_COUNT });
+      cursor = String(page.cursor);
+      for (const member of page.members) {
+        remainingBudget -= 1;
+        const sep = member.lastIndexOf(SEP);
+        if (sep < 0) {
+          await client.sRem(scopesKey, member).catch((err) => {
+            hadError = true;
+            logTransientError('[room-kernel:reap]', err);
+          });
+        } else {
+          try {
+            const transition = await detachEntry(member.slice(0, sep), member.slice(sep + 1), dead);
+            if (transition) transitions.push(transition);
+          } catch (err) {
+            hadError = true;
+            logTransientError('[room-kernel:reap]', err);
+          }
+        }
+        if (remainingBudget <= 0) break;
       }
+    } while (cursor !== '0' && remainingBudget > 0);
+    if (cursor === '0' && !hadError && (await client.sCard(scopesKey)) === 0) {
+      await client.multi().del(scopesKey).zRem(instancesKey(), dead).exec();
+      countKernel('presence.reapedInstances');
     }
-    await client.multi().del(instanceScopesKey(dead)).zRem(instancesKey(), dead).exec();
-    countKernel('presence.reapedInstances');
   }
   return transitions;
 }

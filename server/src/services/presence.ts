@@ -103,25 +103,35 @@ async function readModes(): Promise<PresenceModes> {
   }
   for (let offset = 0; offset < rooms.length; offset += 100) {
     const ids = rooms.slice(offset, offset + 100);
-    const metadata = await Promise.all(ids.map(id => client.hmGet(redisKey(`room:${id}:meta`), ['status', 'gameMode'])));
-    for (let i = 0; i < metadata.length; i++) {
-      let [status, mode] = metadata[i];
-      if (!status) {
-        const raw = await client.get(redisKey(`room:${ids[i]}`));
+    const batch = client.multi();
+    for (const id of ids) batch.hmGet(redisKey(`room:${id}:meta`), ['status', 'gameMode']);
+    const rawMetadata = await batch.exec() as unknown as Array<(string | null)[]>;
+    const missingIndices: number[] = [];
+    const resolved: Array<[string | null | undefined, string | null | undefined]> = rawMetadata.map((entry, index) => {
+      const [status, mode] = Array.isArray(entry) ? entry : [null, null];
+      if (!status) missingIndices.push(index);
+      return [status, mode];
+    });
+    if (missingIndices.length) {
+      const legacyRaw = await client.mGet(missingIndices.map((index) => redisKey(`room:${ids[index]}`)));
+      for (let j = 0; j < missingIndices.length; j++) {
+        const raw = legacyRaw[j];
         if (!raw) continue;
         try {
           const room = JSON.parse(raw);
-          status = room?.status; mode = room?.gameMode;
+          resolved[missingIndices[j]] = [room?.status, room?.gameMode];
         } catch { continue; } // A corrupt legacy room must not blank all counters.
       }
+    }
+    for (const [status, mode] of resolved) {
       if (!status || !['waiting', 'starting', 'playing', 'round_over'].includes(status)) continue;
       counts[mode === 'relay' ? 'relayRooms' : mode === 'relay2v2' ? 'relay2v2Rooms' : 'classicRooms']++;
     }
   }
   for (let offset = 0; offset < locationRooms.length; offset += 100) {
     // These scores are maintenance times, NOT expiry times.
-    const existing = await Promise.all(locationRooms.slice(offset, offset + 100).map(id => client.exists(redisKey(`location:room:${id}`))));
-    counts.locationRooms += existing.filter(Boolean).length;
+    const keys = locationRooms.slice(offset, offset + 100).map(id => redisKey(`location:room:${id}`));
+    if (keys.length) counts.locationRooms += await client.exists(keys);
   }
   counts.locationRandom = await client.zCount(locationPresenceKey('random'), now + 1, '+inf');
   const scenes = { practice: 'cardSingle', friend: 'cardFriend', ranked: 'cardRanked' } as const;
@@ -132,12 +142,45 @@ async function readModes(): Promise<PresenceModes> {
   return { ...counts, ...daily };
 }
 
-export async function getPresenceStats(): Promise<PresenceStats> {
-  const [result, modes] = await Promise.all([cleanupPresence(), cached('presence:modes:v2', 5, readModes)]);
+interface PresenceSnapshot {
+  onlineUsers: number;
+  multiplayerRooms: number;
+  modes: PresenceModes;
+}
+
+async function readPresenceSnapshot(): Promise<PresenceSnapshot> {
+  const [result, modes] = await Promise.all([cleanupPresence(), readModes()]);
   return {
     onlineUsers: Number(result[0] ?? 0),
-    // Retain the legacy fields for older clients.
     multiplayerRooms: Number(result[1] ?? 0),
+    modes,
+  };
+}
+
+export async function getPresenceStats(): Promise<PresenceStats> {
+  const snapshot = await cached<PresenceSnapshot | PresenceModes>(
+    'presence:modes:v2',
+    5,
+    readPresenceSnapshot,
+    { localTtlMs: 3_000, staleSeconds: 15 }
+  );
+  let onlineUsers: number;
+  let multiplayerRooms: number;
+  let modes: PresenceModes;
+  if ('modes' in snapshot) {
+    onlineUsers = snapshot.onlineUsers;
+    multiplayerRooms = snapshot.multiplayerRooms;
+    modes = snapshot.modes;
+  } else {
+    const result = await cleanupPresence();
+    onlineUsers = Number(result[0] ?? 0);
+    multiplayerRooms = Number(result[1] ?? 0);
+    modes = snapshot;
+  }
+  return {
+    onlineUsers,
+    // Retain the legacy fields for older clients.
+    multiplayerRooms,
     singleGames: modes.classicSingle + modes.turtleSoup + modes.classicDaily,
     modes,
     updatedAt: Date.now(),

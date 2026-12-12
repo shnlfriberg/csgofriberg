@@ -6,6 +6,8 @@ import { logTransientError } from '../services/transientLog';
 import { refreshConnectionSlots } from './connection';
 import { handleScheduledGroup } from './scheduleProcessor';
 
+export const PRESENCE_SUBSCRIBERS_ROOM = 'presence:subscribers';
+
 export type HeartbeatEntry = {
   ip: string;
   identity: string;
@@ -48,9 +50,10 @@ export function createSocketWorkers(io: Server): SocketWorkers {
       };
       if (lastPresence && JSON.stringify(lastPresence) === JSON.stringify(comparable)) return;
       lastPresence = comparable;
-      for (const socketId of presenceSubscribers) io.to(socketId).emit('presence:stats', stats);
+      if (!presenceSubscribers.size) return;
+      (io.local ?? io).to(PRESENCE_SUBSCRIBERS_ROOM).emit('presence:stats', stats);
     }).catch((err) => logTransientError('[presence]', err));
-  }, 2000);
+  }, 5_000);
   presenceWorker.unref?.();
   const presenceCleanupWorker = setInterval(() => {
     void cleanupPresence().catch((err) => logTransientError('[presence:cleanup]', err));

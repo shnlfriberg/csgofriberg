@@ -88,6 +88,46 @@ export async function receipt<T>(
     request_id: id,
     fingerprint: hash,
     response: JSON.stringify(result),
+    created_at: Date.now(),
   });
   return result;
+}
+
+export async function pruneExpiredReceipts(
+  maxAgeMs = 48 * 3600_000,
+  limit = 1000,
+): Promise<number> {
+  const cutoff = Date.now() - maxAgeMs;
+  const rows = await db("card_requests")
+    .whereNotNull("created_at")
+    .where("created_at", "<", cutoff)
+    .orderBy("created_at")
+    .limit(limit)
+    .select("scope", "request_id");
+  if (!rows.length) return 0;
+  let deleted = 0;
+  const chunkSize = 200;
+  for (let i = 0; i < rows.length; i += chunkSize) {
+    const chunk = rows.slice(i, i + chunkSize);
+    const byScope = new Map<string, string[]>();
+    for (const row of chunk) {
+      const scope = String(row.scope);
+      let ids = byScope.get(scope);
+      if (!ids) {
+        ids = [];
+        byScope.set(scope, ids);
+      }
+      ids.push(String(row.request_id));
+    }
+    deleted += await db("card_requests")
+      .where((builder) => {
+        for (const [scope, ids] of byScope) {
+          builder.orWhere((sub) =>
+            sub.where("scope", scope).whereIn("request_id", ids),
+          );
+        }
+      })
+      .del();
+  }
+  return deleted;
 }

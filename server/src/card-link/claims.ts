@@ -30,7 +30,8 @@ export async function matchOwner(id: string, owner: Owner): Promise<Owner> {
   const keys = await identityKeys(owner);
   const rows = await db("card_seats")
     .where({ match_id: id })
-    .whereIn("identity_key", keys);
+    .whereIn("identity_key", keys)
+    .select("identity_key");
   const row = rows.find((r) => r.identity_key === owner.key) ?? rows[0];
   return row ? { ...owner, key: row.identity_key } : owner;
 }

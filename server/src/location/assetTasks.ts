@@ -15,6 +15,10 @@ export async function queueAssetRemoval(trx: Knex.Transaction, urls: string[]) {
 
 // A committed deletion request survives a filesystem outage or process restart.
 export async function flushAssetRemovals(limit = 20): Promise<void> {
+  const due = await db('location_asset_tasks')
+    .where('due_at', '<=', Date.now())
+    .first('url');
+  if (!due) return;
   await withKeyLock('location:asset-tasks', async () => {
     const tasks = await db('location_asset_tasks').where('due_at', '<=', Date.now()).orderBy('due_at').limit(limit);
     if (!tasks.length) return;

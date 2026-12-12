@@ -6,6 +6,7 @@ import { rateLimit, requestIdentity } from '../middleware/rateLimit';
 import { requestOwner } from '../location/identity';
 import { transaction } from '../card-link/transaction';
 import { db } from '../db/knex';
+import { cached, invalidateCached } from '../services/queryCache';
 import { storeThumbnail, checkReferences } from './media';
 import { availability } from './features';
 import { career } from './career';
@@ -93,27 +94,36 @@ timelineRoutes.use((_req, res, next) => {
   res.setHeader('Cache-Control', 'no-store');
   next();
 });
+const TIMELINE_INFO_CACHE_KEY = 'timeline:info:v1';
 timelineRoutes.get(
   '/info',
   asyncHandler(async (_req, res) => {
-    const row = await db('timeline_catalog').where({ id: 1 }).first('version', 'entry_enabled', 'games_enabled');
-    const { easy, normal, hard, historian, first, last, categories, availability: modes, availabilityByHand } =
-      await activeCatalogSummary(db, row.version);
-    res.json({
-      entry: Boolean(row.entry_enabled),
-      newGames: Boolean(row.games_enabled),
-      rule: ruleVersion,
-      availability: modes,
-      availabilityByHand,
-      total: historian,
-      easy,
-      normal,
-      hard,
-      historian,
-      first,
-      last,
-      categories,
-    });
+    const info = await cached(
+      TIMELINE_INFO_CACHE_KEY,
+      10,
+      async () => {
+        const row = await db('timeline_catalog').where({ id: 1 }).first('version', 'entry_enabled', 'games_enabled');
+        const { easy, normal, hard, historian, first, last, categories, availability: modes, availabilityByHand } =
+          await activeCatalogSummary(db, row.version);
+        return {
+          entry: Boolean(row.entry_enabled),
+          newGames: Boolean(row.games_enabled),
+          rule: ruleVersion,
+          availability: modes,
+          availabilityByHand,
+          total: historian,
+          easy,
+          normal,
+          hard,
+          historian,
+          first,
+          last,
+          categories,
+        };
+      },
+      { localTtlMs: 5_000, staleSeconds: 60 },
+    );
+    res.json(info);
   }),
 );
 timelineRoutes.get(
@@ -243,6 +253,7 @@ timelineAdmin.post(
         revision: req.body.revision + 1,
       });
     if (!updated) throw new HttpError(409, 'STALE_ROUND');
+    await invalidateCached(TIMELINE_INFO_CACHE_KEY);
     res.json(await availability());
   }),
 );
@@ -288,7 +299,10 @@ timelineAdmin.post(
       else if (old.get(c.id) !== JSON.stringify(c)) changed++;
       old.delete(c.id);
     }
-    if (req.body.publish) await changeCatalog(version, req.body.revision, 'admin:' + req.user!.id, entry);
+    if (req.body.publish) {
+      await changeCatalog(version, req.body.revision, 'admin:' + req.user!.id, entry);
+      await invalidateCached(TIMELINE_INFO_CACHE_KEY);
+    }
     res.json({ version, ...entry.summary, added, changed, removed: old.size });
   }),
 );
@@ -300,6 +314,8 @@ timelineAdmin.post(
       .strict(),
   ),
   asyncHandler(async (req, res) => {
-    res.json(await changeCatalog(req.body.version, req.body.revision, 'admin:' + req.user!.id));
+    const result = await changeCatalog(req.body.version, req.body.revision, 'admin:' + req.user!.id);
+    await invalidateCached(TIMELINE_INFO_CACHE_KEY);
+    res.json(result);
   }),
 );

@@ -3,6 +3,7 @@ import { getPresenceStats } from '../../services/presence';
 import { dailySignal, setDailyPresence } from '../../services/dailyPresence';
 import { logTransientError } from '../../services/transientLog';
 import { registerSocketEvent, SocketAck } from '../event';
+import { PRESENCE_SUBSCRIBERS_ROOM } from '../workers';
 import { SocketEventContext } from './context';
 
 type PresenceEventContext = SocketEventContext & {
@@ -20,8 +21,14 @@ export async function handlePresenceSubscribe(
     ack?.({ code: 'FORBIDDEN' });
     return;
   }
+  if (!socket.connected) return;
   presenceSubscribers.add(socket.id);
+  await socket.join(PRESENCE_SUBSCRIBERS_ROOM);
   const stats = await getPresenceStats();
+  if (!socket.connected) {
+    presenceSubscribers.delete(socket.id);
+    return;
+  }
   socket.emit('presence:stats', stats);
   ack?.({ ok: true, stats });
 }
@@ -32,6 +39,7 @@ export async function handlePresenceUnsubscribe(
   ack?: SocketAck
 ): Promise<void> {
   context.presenceSubscribers.delete(context.socket.id);
+  await context.socket.leave(PRESENCE_SUBSCRIBERS_ROOM);
   ack?.({ ok: true });
 }
 

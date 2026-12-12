@@ -20,6 +20,17 @@ const ref = (id: string) => ({ game: GAME, roomId: id });
 export const channel = (id: string) => 'chain:' + id;
 export const notify = (id: string) => getKernelIo()?.to(channel(id)).emit('chain:changed', { id });
 export const online = async (id: string) => (await onlineIdentities([watchScope(GAME, id)]))[0];
+type DeadlineListener = (id: string, dueAt: number | null) => void;
+const deadlineListeners = new Set<DeadlineListener>();
+export function onRoomDeadline(listener: DeadlineListener) {
+  deadlineListeners.add(listener);
+  return () => {
+    deadlineListeners.delete(listener);
+  };
+}
+function emitDeadline(id: string, dueAt: number | null) {
+  for (const listener of deadlineListeners) listener(id, dueAt);
+}
 interface Seat extends Owner {
   ready: boolean;
   vote: boolean;
@@ -54,10 +65,14 @@ const due = (r: Room) =>
   );
 async function save(k: Knex.Transaction, r: Room) {
   r.revision++;
+  const nextDue = due(r);
   await k('chain_rooms')
     .where({ id: r.id })
-    .update({ status: r.phase, due_at: due(r), payload: JSON.stringify(r) });
-  onCommit(k, () => notify(r.id));
+    .update({ status: r.phase, due_at: nextDue, payload: JSON.stringify(r) });
+  onCommit(k, () => {
+    emitDeadline(r.id, nextDue);
+    notify(r.id);
+  });
 }
 async function claim(k: Knex.Transaction, id: string, keys: string[]) {
   const result = await claimOnce(ref(id), keys);
@@ -72,6 +87,7 @@ async function remove(k: Knex.Transaction, r: Room, keys: string[]) {
     const rest = r.seats.map((s) => s.key);
     await k('chain_rooms').where({ id: r.id }).del();
     onCommit(k, async () => {
+      emitDeadline(r.id, null);
       await releaseOccupancy(ref(r.id), rest);
       notify(r.id);
     });
@@ -95,10 +111,11 @@ async function insertRoom(
     until: Date.now() + (scene === 'friend' ? WAIT : GRACE),
     revision: 0,
   };
+  const nextDue = due(r);
   for (let i = 0; i < 50; i++) {
     r.code = scene === 'friend' ? codeFactory() : null;
     const saved = await k('chain_rooms')
-      .insert({ id, code: r.code, status: r.phase, due_at: due(r), payload: JSON.stringify(r) })
+      .insert({ id, code: r.code, status: r.phase, due_at: nextDue, payload: JSON.stringify(r) })
       .onConflict('code')
       .ignore()
       .returning('id');
@@ -114,6 +131,7 @@ async function insertRoom(
           owners.map((o) => o.key),
         )
         .del();
+      onCommit(k, () => emitDeadline(id, nextDue));
       return id;
     }
   }

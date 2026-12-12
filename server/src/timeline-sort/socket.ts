@@ -9,8 +9,19 @@ import { socketAllowedWithIp } from '../socket/connection';
 import { HttpError } from '../middleware/common';
 import { difficulty, handSize } from './rules';
 import { bestOf } from './series';
-import type { Owner } from './games';
-import { actRoom, checkRoomDeadline, createRoom, expireRooms, joinRoom, presenceChanged, roomMember, roomView, saveDraft } from './rooms';
+import { expireSoloGames, type Owner } from './games';
+import {
+  actRoom,
+  checkRoomDeadline,
+  createRoom,
+  expireRooms,
+  joinRoom,
+  presenceChanged,
+  purgeClosedRooms,
+  roomMember,
+  roomView,
+  saveDraft,
+} from './rooms';
 import { logTransientError } from '../services/transientLog';
 
 const uid = z.string().uuid();
@@ -28,7 +39,9 @@ export function setupTimelineSocket(io: Server) {
       notify(c.roomId);
     },
   });
-  const stop = startLeasedWorker('timeline-expiry', 2000, () => expireRooms(notify));
+  const stopRoomExpiry = startLeasedWorker('timeline-expiry', 5_000, () => expireRooms(notify));
+  const stopSoloExpiry = startLeasedWorker('timeline-solo-expiry', 30_000, expireSoloGames);
+  const stopClosedPurge = startLeasedWorker('timeline-closed-purge', 600_000, purgeClosedRooms, 60_000);
   const pending = new Set<Promise<unknown>>();
   const timers = new Map<string, { round: string; timer: NodeJS.Timeout }>();
   let closing = false;
@@ -42,7 +55,7 @@ export function setupTimelineSocket(io: Server) {
         const task = checkRoomDeadline(id).then(() => notify(id)).catch((e) => logTransientError('[timeline:deadline]', e));
         pending.add(task);
         void task.finally(() => pending.delete(task));
-      }, Math.max(1, view.deadline - Date.now()));
+      }, Math.max(1, view.deadline - Date.now() + 25));
       timer.unref();
       timers.set(id, { round: view.round, timer });
     } else if (scheduled && scheduled.round === view.round && view.phase !== 'playing') {
@@ -160,7 +173,7 @@ export function setupTimelineSocket(io: Server) {
     for (const { timer } of timers.values()) clearTimeout(timer);
     timers.clear();
     unregister();
-    await stop();
+    await Promise.all([stopRoomExpiry(), stopSoloExpiry(), stopClosedPurge()]);
     await Promise.allSettled([...pending]);
   };
 }

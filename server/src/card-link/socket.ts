@@ -4,7 +4,8 @@ import type { Server } from "socket.io";
 import { assertSocketIdentity, consumePacketIdentityVerified } from "../socket/middleware";
 import { socketAllowedWithIp } from "../socket/connection";
 import { HttpError } from "../middleware/common";
-import { readView, readSnapshot, advanceById, needsAdvance, scheduledAt, rematchMatch, createMatch, joinMatch, controlMatch, commandMatch } from "./matches";
+import { readView, readSnapshot, matchMeta, matchGraphVersion, advanceById, needsAdvance, scheduledAt, rematchMatch, createMatch, joinMatch, controlMatch, commandMatch } from "./matches";
+import { pruneExpiredReceipts } from "./transaction";
 import { z } from 'zod';
 import { requestId, createMatchSchema, commandSchema, variantSchema } from './validation';
 import { queueMatch, cancelQueue, heartbeatQueue, QUEUE_LEASE_MS } from './matchmaking';
@@ -238,6 +239,7 @@ export function setupCardSocket(server: Server) {
     startLeasedWorker('card-link-reconcile', 30_000, reconcilePresence),
     startLeasedWorker('card-link-settle', 30_000, flushSettlements),
     startLeasedWorker('card-link-builds', 5_000, maybeProcessBuilds),
+    startLeasedWorker('card-link-receipt-prune', 600_000, () => pruneExpiredReceipts()),
   ];
   let stopping = false;
   const pending = new Set<Promise<unknown>>();
@@ -271,12 +273,15 @@ export function setupCardSocket(server: Server) {
     });
     const idSchema = z.object({ id: z.string().uuid() });
     const multiplayer = async (id: string, subscribed = false) => {
-      const { m, rows } = await readSnapshot(id);
+      const meta = await matchMeta(id);
       const me = await matchOwner(id, owner());
-      if (!rows.some(row => row.identity_key === me.key)) throw new HttpError(403, 'FORBIDDEN');
-      if (!['friend', 'ranked'].includes(m.scene)) throw new HttpError(409, 'CARD_ROOM_UNAVAILABLE');
+      const seat = await db('card_seats')
+        .where({ match_id: id, identity_key: me.key })
+        .first('identity_key');
+      if (!seat) throw new HttpError(403, 'FORBIDDEN');
+      if (!['friend', 'ranked'].includes(meta.scene)) throw new HttpError(409, 'CARD_ROOM_UNAVAILABLE');
       if (subscribed && socket.data.cardMatchId !== id) throw new HttpError(409, 'CARD_ROOM_UNAVAILABLE');
-      return m;
+      return meta;
     };
     handle('card-link:config', z.object({}).strict(), () => cachedCardConfig());
     handle('card-link:active', z.object({}).strict(), async () => {
@@ -299,8 +304,9 @@ export function setupCardSocket(server: Server) {
       return readView(data.id, owner());
     });
     handle('card-link:directory', idSchema.strict(), async data => {
-      const m = await multiplayer(data.id);
-      return (await cachedCardDirectory(m.questions[0].graphVersion, m.variant)).data;
+      const meta = await multiplayer(data.id);
+      const graphVersion = await matchGraphVersion(data.id);
+      return (await cachedCardDirectory(graphVersion, meta.variant)).data;
     });
     handle('card-link:command', idSchema.extend(commandSchema.shape).strict(), async data => {
       await multiplayer(data.id, true);

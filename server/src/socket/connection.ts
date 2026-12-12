@@ -8,15 +8,23 @@ const MAX_CONNECTIONS_PER_IDENTITY = 3;
 const MAX_CONNECTIONS_PER_IP = 20;
 const LOCAL_GUESS_LIMIT = 12;
 const LOCAL_GUESS_WINDOW_MS = 10_000;
+const MAX_LOCAL_BUCKETS = 10_000;
 const localGuessBuckets = new Map<string, { count: number; expiresAt: number }>();
 
 export function allowLocalGuess(identity: string): boolean {
   const now = Date.now();
   const current = localGuessBuckets.get(identity);
   if (!current || current.expiresAt <= now) {
-    if (localGuessBuckets.size >= 10_000) {
+    if (current) localGuessBuckets.delete(identity);
+    if (localGuessBuckets.size >= MAX_LOCAL_BUCKETS) {
       for (const [key, bucket] of localGuessBuckets) {
-        if (bucket.expiresAt <= now) localGuessBuckets.delete(key);
+        if (bucket.expiresAt > now) break;
+        localGuessBuckets.delete(key);
+      }
+      while (localGuessBuckets.size >= MAX_LOCAL_BUCKETS) {
+        const oldest = localGuessBuckets.keys().next().value;
+        if (oldest === undefined) break;
+        localGuessBuckets.delete(oldest);
       }
     }
     localGuessBuckets.set(identity, { count: 1, expiresAt: now + LOCAL_GUESS_WINDOW_MS });

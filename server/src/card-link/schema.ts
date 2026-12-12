@@ -33,7 +33,7 @@ export const CARD_REQUIRED_COLUMNS: Record<string, string[]> = {
     "payload",
   ],
   card_seats: ["match_id", "identity_key", "revision", "payload"],
-  card_requests: ["scope", "request_id", "fingerprint", "response"],
+  card_requests: ["scope", "request_id", "fingerprint", "response", "created_at"],
   card_daily_attempts: ["day", "variant", "identity_key", "match_id"],
   card_claims: ["guest_key", "user_id"],
   card_daily: ["day", "variant", "payload"],
@@ -155,8 +155,12 @@ export async function ensureCardSchema(k: Knex): Promise<void> {
     t.string("request_id", 64).notNullable();
     t.string("fingerprint", 64).notNullable();
     t.text("response").notNullable();
+    t.bigInteger("created_at").nullable();
     t.primary(["scope", "request_id"]);
   });
+  if (!(await k.schema.hasColumn("card_requests", "created_at")))
+    await k.schema.alterTable("card_requests", (t) => t.bigInteger("created_at").nullable());
+  await k.raw("CREATE INDEX IF NOT EXISTS card_requests_created_at_idx ON card_requests (created_at)");
   await create("card_daily", (t) => {
     t.string("day", 10).notNullable();
     t.string("variant", 16).notNullable();
@@ -240,7 +244,7 @@ export async function ensureCardSchema(k: Knex): Promise<void> {
   if (!(await k.schema.hasColumn('card_graphs', 'published_at'))) {
     await k.schema.alterTable('card_graphs', t => t.bigInteger('published_at').nullable());
   }
-  {
+  if (await k('card_graphs').whereNull('published_at').first('version')) {
     // Evidence of actual use is sufficient for legacy published versions. Do
     // not label every saved candidate as published, or rewrite graph payloads.
     const versions = new Set<string>();
