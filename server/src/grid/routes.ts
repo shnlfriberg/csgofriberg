@@ -12,7 +12,7 @@ import { activateEdition, change, editionSchema, readEdition, buildRoster } from
 import { directory } from './directory';
 import { databaseRoutes } from './database';
 import { difficultySchema, archive, dailyDistribution, detail, gridSolo, modeSchema } from './games';
-import { replayPage, summary } from './stats';
+import { replayPage, statistics } from './stats';
 import { dayAt, generate } from './rules';
 
 export const gridRoutes = Router(),
@@ -107,7 +107,7 @@ gridStats.get(
   validateQuery(statsFilters),
   asyncHandler(async (req, res) => {
     const { difficulty, mode } = req.query as unknown as z.infer<typeof statsFilters>;
-    res.json(await summary(requestOwner(req).key, difficulty, mode));
+    res.json(await statistics(requestOwner(req).key, difficulty, mode));
   }),
 );
 gridStats.get(

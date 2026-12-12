@@ -8,7 +8,7 @@ import { requestOwner } from '../location/identity';
 import { rateLimit, requestIdentity } from '../middleware/rateLimit';
 import { buildCatalog, defaults, publish, readCatalog, type Options } from './catalog';
 import { gameState } from './games';
-import { career, history, operations } from './stats';
+import { history, operations, statistics } from './stats';
 
 export const chainStats = Router(),
   chainAdmin = Router();
@@ -30,7 +30,7 @@ chainStats.get(
   validateQuery(filters),
   asyncHandler(async (req, res) => {
     const f = filters.parse(req.query);
-    res.json(await career(requestOwner(req).key, f.scene));
+    res.json(await statistics(requestOwner(req).key, f.scene));
   }),
 );
 chainStats.get(

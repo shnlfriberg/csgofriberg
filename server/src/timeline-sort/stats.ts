@@ -1,4 +1,5 @@
 import { db } from '../db/knex';
+import { cached } from '../services/queryCache';
 import { HttpError } from '../middleware/common';
 import { gameView } from './games';
 import type { HandSize } from './rules';
@@ -16,34 +17,65 @@ function snapshotRule(column: string) {
     [column],
   );
 }
-function history(owner: string, filters: Filters) {
+function history(owner: string | null, filters: Filters) {
   const q = db('timeline_games');
-  if (owner.startsWith('u:')) q.where({ user_id: Number(owner.slice(2)) });
-  else q.where({ owner }).whereNull('user_id');
+  if (owner !== null) {
+    if (owner.startsWith('u:')) q.where({ user_id: Number(owner.slice(2)) });
+    else q.where({ owner }).whereNull('user_id');
+  }
   if (filters.mode) q.where({ mode: filters.mode });
   if (filters.hand) q.where({ size: filters.hand });
   if (filters.scene) q.where({ scene: filters.scene });
   return q;
 }
-export async function summary(owner: string, filters: Filters = {}) {
-  const row = await history(owner, filters)
-    .where({ status: 'finished' })
-    .first()
+async function aggregate(owner: string | null, filters: Filters) {
+  const rows = await history(owner, filters)
+    .whereIn('status', ['finished', 'abandoned'])
+    .groupBy('scene', 'status')
+    .select('scene', 'status')
     .count({ completed: 'id' })
     .sum({ score: 'score', positions: 'size', pairs: 'pairs' })
     .sum({ perfect: db.raw('case when score = size then 1 else 0 end') })
-    .sum({ pairTotal: db.raw('size * (size - 1) / 2') });
-  const left = await history(owner, filters).where({ status: 'abandoned' }).count({ n: 'id' }).first();
-  const completed = Number(row?.completed ?? 0),
-    perfect = Number(row?.perfect ?? 0);
+    .sum<Array<{
+      scene: string; status: string; completed: number | string; perfect: number | string;
+      score: number | string | null; positions: number | string; pairs: number | string | null; pairTotal: number | string;
+    }>>({ pairTotal: db.raw('size * (size - 1) / 2') });
+  const modes: Record<string, number> = {};
+  let completed = 0, abandoned = 0, perfect = 0, score = 0, positions = 0, pairs = 0, pairTotal = 0;
+  for (const row of rows) {
+    const count = Number(row.completed);
+    if (row.status === 'abandoned') {
+      abandoned += count;
+      continue;
+    }
+    modes[row.scene] = count;
+    completed += count;
+    perfect += Number(row.perfect);
+    score += Number(row.score);
+    positions += Number(row.positions);
+    pairs += Number(row.pairs);
+    pairTotal += Number(row.pairTotal);
+  }
   return {
     completed,
     perfect,
-    abandoned: Number(left?.n ?? 0),
-    hitRate: row?.positions ? Number(row.score) / Number(row.positions) : 0,
-    pairRate: row?.pairTotal ? Number(row.pairs) / Number(row.pairTotal) : 0,
+    modes,
+    abandoned,
+    hitRate: positions ? score / positions : 0,
+    pairRate: pairTotal ? pairs / pairTotal : 0,
     perfectRate: completed ? perfect / completed : 0,
   };
+}
+export function summary(owner: string, filters: Filters = {}) {
+  return aggregate(owner, filters);
+}
+export async function statistics(owner: string, filters: Filters) {
+  const key = `timeline:stats:v1:${filters.mode ?? 'all'}:${filters.hand ?? 'all'}:${filters.scene ?? 'all'}`;
+  const [personal, global] = await Promise.all([
+    summary(owner, filters),
+    cached(key, 60, () => aggregate(null, filters)),
+  ]);
+  return { ...personal, global };
 }
 export async function replays(owner: string, filters: Filters, page: number) {
   const rows = await history(owner, filters)

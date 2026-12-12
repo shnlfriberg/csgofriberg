@@ -1,27 +1,39 @@
 import { db } from '../db/knex';
+import { cached } from '../services/queryCache';
 import type { Scene } from './games';
-function records(owner: string, scene?: Scene) {
+function records(owner: string | null, scene?: Scene) {
   const q = db('chain_seats as s')
     .join('chain_games as g', 'g.id', 's.game_id')
-    .where({ 's.career_owner': owner, 'g.finished': true });
+    .where({ 'g.finished': true });
+  if (owner !== null) q.where('s.career_owner', owner);
   return scene ? q.where('g.scene', scene) : q;
 }
-export async function career(owner: string, scene?: Scene) {
+async function aggregate(owner: string | null, scene?: Scene) {
+  const outcomeCount = (value: string) => db.raw('case when s.outcome = ? then 1 else 0 end', [value]);
   const rows = await records(owner, scene)
-    .groupBy('g.scene', 's.outcome')
-    .select('g.scene', 's.outcome')
+    .groupBy('g.scene')
+    .select('g.scene')
+    .countDistinct({ games: 'g.id' })
     .count({ n: 'g.id' })
-    .sum({ total: 's.score' })
+    .sum({
+      total: 's.score', win: outcomeCount('win'), loss: outcomeCount('loss'),
+      draw: outcomeCount('draw'), full: outcomeCount('full'),
+    })
     .max<
       Array<{
         scene: Scene;
-        outcome: string;
+        games: string | number;
+        win: string | number;
+        loss: string | number;
+        draw: string | number;
+        full: string | number;
         n: string | number;
         total: string | number;
         best: string | number;
       }>
     >({ best: 's.score' });
   const blank = () => ({
+    games: 0,
     played: 0,
     total: 0,
     best: 0,
@@ -34,17 +46,29 @@ export async function career(owner: string, scene?: Scene) {
   });
   const result = { solo: blank(), friend: blank(), match: blank() };
   for (const row of rows) {
-    const s = result[row.scene as Scene],
-      n = Number(row.n);
-    s.played += n;
-    s.total += Number(row.total);
-    s.best = Math.max(s.best, Number(row.best));
-    if (['win', 'loss', 'draw', 'full'].includes(row.outcome))
-      s[row.outcome as 'win' | 'loss' | 'draw' | 'full'] += n;
+    const s = result[row.scene];
+    s.games = Number(row.games);
+    s.played = Number(row.n);
+    s.total = Number(row.total);
+    s.best = Number(row.best);
+    s.win = Number(row.win);
+    s.loss = Number(row.loss);
+    s.draw = Number(row.draw);
+    s.full = Number(row.full);
     s.average = s.total / s.played;
     s.winRate = s.win / s.played;
   }
   return result;
+}
+export function career(owner: string, scene?: Scene) {
+  return aggregate(owner, scene);
+}
+export async function statistics(owner: string, scene?: Scene) {
+  const [personal, global] = await Promise.all([
+    career(owner, scene),
+    cached(`chain:stats:v1:${scene ?? 'all'}`, 60, () => aggregate(null, scene)),
+  ]);
+  return { ...personal, global };
 }
 export async function history(owner: string, scene: Scene | undefined, page: number, size = 20) {
   const rows = await records(owner, scene)

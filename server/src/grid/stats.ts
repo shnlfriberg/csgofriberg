@@ -1,23 +1,25 @@
 import { db } from '../db/knex';
+import { cached } from '../services/queryCache';
 import { dayAt, type Difficulty } from './rules';
 
 export type GridLevel = Difficulty | 'all';
 type Mode = 'practice' | 'daily';
 type ModeTotal = { mode: Mode; played: number | string; points: number | string; best: number; perfect: number | string };
 
-function completed(owner: string, level: GridLevel, mode?: Mode) {
-  const query = db('grid_games').where({ owner }).andWhere(scope => {
+function completed(owner: string | null, level: GridLevel, mode?: Mode) {
+  const query = db('grid_games').where(scope => {
     scope.where({ mode: 'practice', finished: true }).orWhere(daily => {
       daily.where({ mode: 'daily' }).whereNotNull('slot')
         .andWhere(end => end.where({ finished: true }).orWhere('day', '<', dayAt()));
     });
   });
+  if (owner !== null) query.where({ owner });
   if (level !== 'all') query.where({ difficulty: level });
   if (mode) query.where({ mode });
   return query;
 }
 
-export async function career(owner: string, level: GridLevel = 'all', mode?: Mode) {
+async function aggregate(owner: string | null, level: GridLevel, mode?: Mode) {
   const rows = await completed(owner, level, mode).groupBy('mode').select('mode')
     .count({ played: 'id' }).sum({ points: 'score' }).max({ best: 'score' })
     .sum<ModeTotal[]>({ perfect: db.raw('case when score = 9 then 1 else 0 end') });
@@ -30,7 +32,12 @@ export async function career(owner: string, level: GridLevel = 'all', mode?: Mod
     perfect += Number(row.perfect);
     return { mode: row.mode, played: count, average: sum / count, best: high };
   });
-  return { personal: { played, average: played ? points / played : 0, best, perfect }, totals };
+  return { played, average: played ? points / played : 0, best, perfect, totals };
+}
+
+export async function career(owner: string, level: GridLevel = 'all', mode?: Mode) {
+  const { totals, ...personal } = await aggregate(owner, level, mode);
+  return { personal, totals };
 }
 
 export async function summary(owner: string, level: GridLevel = 'normal', mode?: Mode) {
@@ -48,6 +55,16 @@ export async function summary(owner: string, level: GridLevel = 'normal', mode?:
   }
   if (last < dayAt(Date.now() - 86400000)) streak = 0;
   return { ...stats, days: daily.length, streak, best };
+}
+
+export async function statistics(owner: string, level: GridLevel = 'normal', mode?: Mode) {
+  // Unfinished daily boards become final at Beijing midnight, even without a write.
+  const key = `grid:stats:v1:${dayAt()}:${level}:${mode ?? 'all'}`;
+  const [personal, global] = await Promise.all([
+    summary(owner, level, mode),
+    cached(key, 60, () => aggregate(null, level, mode)),
+  ]);
+  return { ...personal, global };
 }
 
 export async function replayPage(owner: string, level: GridLevel, mode: Mode | undefined, page: number, size = 20) {

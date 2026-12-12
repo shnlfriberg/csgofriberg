@@ -21,7 +21,7 @@ import {
 } from '../../src/timeline-sort/catalog';
 import { draw, grade, manifest, type Deck } from '../../src/timeline-sort/rules';
 import { expireSoloGames, dailyDeck, start, submitIn, timelineSolo } from '../../src/timeline-sort/games';
-import { summary, replay, dailyBoard, replays } from '../../src/timeline-sort/stats';
+import { summary, replay, dailyBoard, replays, statistics } from '../../src/timeline-sort/stats';
 import { claimTimeline } from '../../src/timeline-sort/claims';
 import sharp from 'sharp';
 import { storeThumbnail, checkReferences } from '../../src/timeline-sort/media';
@@ -143,6 +143,16 @@ describe('timeline rules, catalog and durable records', () => {
     expect(next.gameId).not.toBe(v.gameId);
     await timelineSolo.giveup!(ctx(a), next.gameId, {});
     expect(await summary(a.key)).toMatchObject({ abandoned: 1, completed: 1 });
+    const filter = { mode: 'normal', hand: 5, scene: 'practice' } as const;
+    const stats = await statistics(b.key, filter);
+    expect(stats).toMatchObject({
+      completed: 0, abandoned: 0,
+      global: { modes: { practice: 1 }, completed: 1, abandoned: 1, hitRate: 0.6, pairRate: 0.9 },
+    });
+    expect(await statistics(a.key, filter)).toMatchObject({ completed: 1, global: stats.global });
+    for (const change of [{ hand: 7 } as const, { scene: 'daily' }, { mode: 'hard' }]) {
+      expect((await statistics(a.key, { ...filter, ...change })).global.completed).toBe(0);
+    }
   });
   it('retains a saved solo order for thirty minutes after exit and never renews it on read or exit retry', async () => {
     const a = who(), context = ctx(a);
