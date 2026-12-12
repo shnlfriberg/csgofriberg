@@ -1,6 +1,6 @@
 {
   "name": "csgofriberg",
-  "version": "0.5.8",
+  "version": "0.5.9",
   "packageManager": "pnpm@11.13.1",
   "engines": {
     "node": ">=26"
