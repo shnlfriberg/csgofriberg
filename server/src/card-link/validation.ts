@@ -22,12 +22,12 @@ export const commandSchema = z
         .object({
           type: z.literal("play"),
           playerId: id,
-          index: z.number().int().min(0).max(10000),
+          index: z.number().int().min(0).max(64),
         })
         .strict(),
       z.object({ type: z.literal("remove"), playerId: id }).strict(),
       z
-        .object({ type: z.literal("reorder"), board: z.array(id).max(10000) })
+        .object({ type: z.literal("reorder"), board: z.array(id).max(64) })
         .strict(),
       z.object({ type: z.literal("swap"), playerId: id }).strict(),
       z.object({ type: z.literal("refresh") }).strict(),

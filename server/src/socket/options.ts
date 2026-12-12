@@ -26,6 +26,14 @@ export function socketServerOptions(): Partial<ServerOptions> {
       const now = Date.now();
       if (ips.size >= 10_000) for (const [key, item] of ips) if (!item.active && item.until <= now) ips.delete(key);
       let entry = ips.get(ip);
+      if (!entry && ips.size >= 10_000) {
+        for (const [key, item] of ips) {
+          if (item.active === 0) {
+            ips.delete(key);
+            break;
+          }
+        }
+      }
       if (!entry && ips.size >= 10_000) return reject();
       if (!entry) { entry = { active: 0, attempts: 0, until: now + 60_000 }; ips.set(ip, entry); }
       if (entry.until <= now) { entry.attempts = 0; entry.until = now + 60_000; }

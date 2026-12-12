@@ -8,6 +8,7 @@ import { rateLimit, requestIdentity } from '../middleware/rateLimit';
 import { requestOwner } from '../location/identity';
 import { db } from '../db/knex';
 import { lockRow, transaction } from '../card-link/transaction';
+import { cached } from '../services/queryCache';
 import { activateEdition, change, editionSchema, readEdition, buildRoster } from './catalog';
 import { directory } from './directory';
 import { databaseRoutes } from './database';
@@ -28,14 +29,36 @@ function level(value: unknown) {
   return parsed.data;
 }
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
+const mediaCache = new Map<string, Buffer>();
+function getMediaCache(key: string) {
+  const hit = mediaCache.get(key);
+  if (!hit) return undefined;
+  mediaCache.delete(key);
+  mediaCache.set(key, hit);
+  return hit;
+}
+function setMediaCache(key: string, buf: Buffer) {
+  mediaCache.delete(key);
+  mediaCache.set(key, buf);
+  while (mediaCache.size > 500) mediaCache.delete(mediaCache.keys().next().value!);
+}
 gridMedia.get(
   '/:hash',
+  rateLimit({ name: 'grid-media', limit: 120, windowSeconds: 60, key: requestIdentity, failClosed: true }),
   validateParams(z.object({ hash })),
   asyncHandler(async (req, res) => {
+    const cachedBuf = getMediaCache(req.params.hash);
+    if (cachedBuf) {
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      res.type('image/webp').send(cachedBuf);
+      return;
+    }
     const row = await db('grid_media').where({ hash: req.params.hash }).first('bytes');
     if (!row) throw new HttpError(404, 'NOT_FOUND');
+    const buf = Buffer.from(row.bytes);
+    setMediaCache(req.params.hash, buf);
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-    res.type('image/webp').send(Buffer.from(row.bytes));
+    res.type('image/webp').send(buf);
   }),
 );
 gridRoutes.use(
@@ -49,12 +72,17 @@ gridRoutes.use((_req, res, next) => {
 gridRoutes.get(
   '/days',
   asyncHandler(async (req, res) => {
-    const rows = await db('grid_puzzles')
-      .where({ difficulty: level(req.query.difficulty) })
-      .whereBetween('day', [dayAt(Date.now() - 6 * 86400000), dayAt()])
-      .orderBy('day', 'desc')
-      .select('day');
-    res.json({ today: dayAt(), days: rows.map((r) => r.day) });
+    const today = dayAt();
+    const difficulty = level(req.query.difficulty);
+    const days = await cached(`grid:days:${today}:${difficulty}`, 60, async () => {
+      const rows = await db('grid_puzzles')
+        .where({ difficulty })
+        .whereBetween('day', [dayAt(Date.now() - 6 * 86400000), today])
+        .orderBy('day', 'desc')
+        .select('day');
+      return rows.map((r) => r.day);
+    });
+    res.json({ today, days });
   }),
 );
 gridRoutes.get(
@@ -87,11 +115,16 @@ gridRoutes.get(
   '/distribution/:day',
   validateParams(date),
   asyncHandler(async (req, res) => {
-    const { scores, total } = await dailyDistribution(req.params.day, level(req.query.difficulty));
+    const day = req.params.day;
+    if (day > dayAt() || day < dayAt(Date.now() - 6 * 86400000)) throw new HttpError(404, 'NOT_FOUND');
+    const { scores, total } = await dailyDistribution(day, level(req.query.difficulty));
     res.json({ scores, total });
   }),
 );
 gridStats.use((req, _res, next) => (req.query.variant === 'grid' ? next() : next('router')));
+gridStats.use(
+  rateLimit({ name: 'grid-stats', limit: 100, windowSeconds: 60, key: requestIdentity, failClosed: true }),
+);
 gridStats.use((_req, res, next) => {
   res.setHeader('Cache-Control', 'no-store');
   next();
@@ -101,7 +134,7 @@ const statsFilters = z.object({
   difficulty: z.enum(['all', 'beginner', 'normal']).default('normal'),
   mode: modeSchema.optional(),
 });
-const replayFilters = statsFilters.extend({ page: z.coerce.number().int().min(1).max(10000).default(1) });
+const replayFilters = statsFilters.extend({ page: z.coerce.number().int().min(1).max(500).default(1) });
 gridStats.get(
   '/me',
   validateQuery(statsFilters),

@@ -5,6 +5,8 @@ type Client = RedisClientType<any, any, any, 2>;
 
 let commandClient: Client | null = null;
 let stateClient: Client | null = null;
+let timeoutCommandClient: Client | null = null;
+let timeoutStateClient: Client | null = null;
 let publisherClient: Client | null = null;
 let subscriberClient: Client | null = null;
 let available = false;
@@ -55,6 +57,8 @@ export async function initRedis(): Promise<boolean> {
   if (commandClient?.isReady) return true;
   commandClient = makeClient('command');
   stateClient = duplicateClient('state');
+  timeoutCommandClient = commandClient.withCommandOptions({ timeout: config.redisCommandTimeoutMs }) as Client;
+  timeoutStateClient = stateClient.withCommandOptions({ timeout: config.redisCommandTimeoutMs }) as Client;
   publisherClient = duplicateClient('publisher');
   subscriberClient = duplicateClient('subscriber');
   try {
@@ -81,14 +85,14 @@ export function isRedisAvailable(): boolean {
 }
 
 export function redis(): Client | null {
-  if (!isRedisAvailable() || !commandClient) return null;
-  return commandClient.withCommandOptions({ timeout: config.redisCommandTimeoutMs }) as Client;
+  if (!isRedisAvailable() || !timeoutCommandClient) return null;
+  return timeoutCommandClient;
 }
 
 /** Isolate room and matchmaking state from HTTP, presence, and rate-limit traffic. */
 export function redisState(): Client | null {
-  if (!isRedisAvailable() || !stateClient) return null;
-  return stateClient.withCommandOptions({ timeout: config.redisCommandTimeoutMs }) as Client;
+  if (!isRedisAvailable() || !timeoutStateClient) return null;
+  return timeoutStateClient;
 }
 
 async function evalCachedScript(
@@ -186,6 +190,8 @@ export async function closeRedis(): Promise<void> {
   await Promise.allSettled(clients.map((client) => (client.isOpen ? client.quit() : undefined)));
   commandClient = null;
   stateClient = null;
+  timeoutCommandClient = null;
+  timeoutStateClient = null;
   publisherClient = null;
   subscriberClient = null;
   available = false;

@@ -1,7 +1,8 @@
 import type { Knex } from "knex";
 import { db } from "../db/knex";
 import { HttpError } from "../middleware/common";
-import { lockRow, transaction } from "./transaction";
+import { lockRow, onCommit, transaction } from "./transaction";
+import { cached, invalidateCached } from "../services/queryCache";
 import type { Owner } from "./types";
 
 export async function identityKeys(
@@ -9,6 +10,14 @@ export async function identityKeys(
   reader: Knex | Knex.Transaction = db,
 ): Promise<string[]> {
   if (!owner.userId) return [owner.key];
+  if (reader === db) {
+    return cached(`card:claims:v1:${owner.userId}`, 30, async () => {
+      const claims = await db("card_claims")
+        .where({ user_id: owner.userId! })
+        .select("guest_key");
+      return [owner.key, ...claims.map((row) => `g:${row.guest_key}`)];
+    });
+  }
   const claims = await reader("card_claims")
     .where({ user_id: owner.userId })
     .select("guest_key");
@@ -51,6 +60,7 @@ export async function claimCardResults(
         .onConflict(["day", "variant", "identity_key"])
         .ignore();
     }
+    onCommit(trx, () => invalidateCached(`card:claims:v1:${userId}`));
     return trx("card_participants")
       .where({ identity_key: identity })
       .whereNull("user_id")

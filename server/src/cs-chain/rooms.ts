@@ -122,7 +122,6 @@ async function insertRoom(
 export async function createRoom(owner: Owner, id: string, codeFactory?: () => string) {
   await resolveOccupancy(owner.key);
   return transaction(async (k) => {
-    await lockRow(k, 'chain_catalog', { id: 1 });
     const existing = await k('chain_rooms').where({ id }).first('payload');
     if (existing) {
       if (!(JSON.parse(existing.payload) as Room).seats.some((s) => s.key === owner.key)) throw missing();
@@ -237,11 +236,12 @@ export const actionSchema = z
   })
   .strict();
 export async function act(o: Owner, a: z.infer<typeof actionSchema>) {
-  await checkDeadline(a.id);
   return transaction(async (k) => {
     const r = await room(k, a.id),
       s = r.seats.find((s) => s.key === o.key);
     if (!s) throw missing();
+    const now = Date.now();
+    if (r.phase !== 'playing' && r.until <= now) throw stale();
     if (r.round !== a.round) throw stale();
     if (a.action === 'guess') {
       if (!r.gameId || a.gameId !== r.gameId || !a.guess) throw stale();
@@ -253,6 +253,13 @@ export async function act(o: Owner, a: z.infer<typeof actionSchema>) {
         await save(k, r);
       }
       return { feedback: g.feedback };
+    }
+    if (r.phase === 'playing' && r.gameId && due(r) <= now) {
+      const g = await gameState(k, r.gameId, null);
+      if (g.finished) {
+        r.phase = 'finished';
+        r.until = now + RESULT;
+      } else r.until = g.deadline;
     }
     if (a.action === 'leave') {
       if (r.phase === 'playing') throw new HttpError(409, 'CHAIN_CLOCK_RUNNING');
@@ -319,10 +326,16 @@ export async function view(id: string, o: Owner) {
     };
   });
 }
-// Pair selection and ticket cancellation share the catalog lock across application instances.
+// Dedicated matchmaking lock (separate from chain_catalog) so 2 instances never double-pair.
+const CHAIN_QUEUE_LOCK_ID = 84729101;
+async function lockChainQueue(k: Knex.Transaction) {
+  if (k.client.config.client === 'pg') {
+    await k.raw('SELECT pg_advisory_xact_lock(?)', [CHAIN_QUEUE_LOCK_ID]);
+  }
+}
 export async function cancelQueue(owner: string, ticket?: string) {
   await transaction(async (k) => {
-    await lockRow(k, 'chain_catalog', { id: 1 });
+    await lockChainQueue(k);
     const entry = k('chain_queue').where({ owner });
     if (ticket) entry.where({ ticket });
     await entry.del();
@@ -334,8 +347,10 @@ export async function queue(o: Owner, ticket: string, renew: boolean) {
     if (occupied.game === GAME) return { id: occupied.roomId };
     throw new HttpError(409, 'ALREADY_IN_ROOM', { occupied });
   }
+  await requireRanked({ ...o, userId: o.userId ?? null }, db);
+  if (await getMatchmakingCooldown(o.key)) throw new HttpError(409, 'MATCHMAKING_COOLDOWN');
   return transaction(async (k) => {
-    await lockRow(k, 'chain_catalog', { id: 1 });
+    await lockChainQueue(k);
     await requireRanked({ ...o, userId: o.userId ?? null }, k);
     if (await getMatchmakingCooldown(o.key)) throw new HttpError(409, 'MATCHMAKING_COOLDOWN');
     const now = Date.now();
@@ -347,22 +362,36 @@ export async function queue(o: Owner, ticket: string, renew: boolean) {
       .orderBy('joined_at')
       .orderBy('owner')
       .limit(32);
-    for (const row of group) {
-      const peer: Owner = JSON.parse(row.payload);
-      try {
-        await requireRanked({ ...peer, userId: peer.userId ?? null }, k);
-      } catch (e) {
-        if (!(e instanceof HttpError)) throw e;
-        await k('chain_queue').where({ owner: peer.key }).del();
+    const peers = group.map((row) => JSON.parse(row.payload) as Owner);
+    const userIds = [...new Set(peers.map((p) => p.userId).filter((id): id is number => id != null))];
+    const usersById = new Map(
+      (userIds.length ? await k('users').whereIn('id', userIds) : []).map((u) => [Number(u.id), u]),
+    );
+    const invalidPeers: string[] = [];
+    let matchedPeer: Owner | null = null;
+    for (const peer of peers) {
+      const user = peer.userId ? usersById.get(peer.userId) : null;
+      if (
+        !peer.userId ||
+        !user ||
+        user.banned_at ||
+        !user.email ||
+        !user.email_verified_at ||
+        user.matchmaking_restricted ||
+        (await lookupOccupancy(peer.key)) ||
+        (await getMatchmakingCooldown(peer.key))
+      ) {
+        invalidPeers.push(peer.key);
         continue;
       }
-      if ((await lookupOccupancy(peer.key)) || (await getMatchmakingCooldown(peer.key))) {
-        await k('chain_queue').where({ owner: peer.key }).del();
-        continue;
-      }
-      const id = await insertRoom(k, [peer, o], 'match', randomUUID());
+      matchedPeer = peer;
+      break;
+    }
+    if (invalidPeers.length) await k('chain_queue').whereIn('owner', invalidPeers).del();
+    if (matchedPeer) {
+      const id = await insertRoom(k, [matchedPeer, o], 'match', randomUUID());
       onCommit(k, () =>
-        getKernelIo()?.to(identityChannel(peer.key)).emit('room-kernel:found', { game: GAME, roomId: id }),
+        getKernelIo()?.to(identityChannel(matchedPeer!.key)).emit('room-kernel:found', { game: GAME, roomId: id }),
       );
       return { id };
     }

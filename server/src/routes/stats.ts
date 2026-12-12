@@ -14,7 +14,7 @@ import { getPlayer, isDifficultyAvailable } from '../services/playerCache';
 import { getPlayerPerformance } from '../services/playerPerformance';
 import { GuessFeedback, Player } from '../types';
 import { rateLimit, requestIdentity } from '../middleware/rateLimit';
-import { globalStatsCacheKey, personalStatsCacheKey } from '../services/statsCache';
+import { globalStatsGroupedCacheKey, personalStatsCacheKey } from '../services/statsCache';
 import { DIFFICULTY_LEVELS } from '../difficulties';
 import { locationReplays, locationReplaysQuery, locationStatistics, locationStatsQuery } from '../location/statistics';
 import { replay as locationReplay } from '../location/games';
@@ -23,6 +23,10 @@ import { cardReplayDetail, cardReplays, cardStats } from '../card-link/stats';
 import { variantSchema as cardHandSchema } from '../card-link/validation';
 
 const router = Router();
+router.use((_req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store');
+  next();
+});
 router.use(optionalAuth);
 router.use(timelineStats);
 router.use(gridStats);
@@ -135,29 +139,165 @@ function answerView(target: Player) {
   };
 }
 
-async function globalStats(difficulties: string[], variant: SingleGameVariant) {
-  return cached(globalStatsCacheKey(difficulties, variant), 10, async () => {
-    const [single, multi, multiGuesses, users, firstGuess] = await Promise.all([
-      singleAggregate(db('games').where('variant', variant).whereIn('mode', difficulties), variant),
-      db('match_records').whereIn('db_type', difficulties).where('game_mode', 'classic').count({ total: 'id' }).first(),
-      db('match_players as mp')
-        .join('match_records as m', 'm.id', 'mp.match_id')
-        .whereIn('m.db_type', difficulties)
-        .where('m.game_mode', 'classic')
-        .first()
-        .sum({ winningGuessSum: 'mp.winning_guess_sum' })
-        .sum({ winningRounds: 'mp.winning_rounds' }),
-      db('users').count({ total: 'id' }).first(),
-      firstGuessSummary(db('games').where('variant', variant).whereIn('mode', difficulties)),
-    ]);
-    return {
-      ...singleSummary(single),
-      multiGames: Number(multi?.total ?? 0),
-      multiAvgWinningGuesses: multiAvgWinningGuesses(multiGuesses),
-      registeredUsers: Number(users?.total ?? 0),
-      firstGuess,
+interface GroupedGlobalStats {
+  singleByMode: Record<string, {
+    totalGames: number;
+    wins: number;
+    winGuessSum: number;
+    bestGuesses: number | null;
+  }>;
+  multiByMode: Record<string, {
+    total: number;
+    winningGuessSum: number;
+    winningRounds: number;
+  }>;
+  firstGuessByMode: Record<string, Array<{ playerId: number; count: number }>>;
+  registeredUsers: number;
+}
+
+async function loadGroupedGlobalStats(variant: SingleGameVariant): Promise<GroupedGlobalStats> {
+  const countExpr = variant === 'turtle-soup'
+    ? db.raw('coalesce(??, 0) + ??', ['question_count', 'guess_count'])
+    : db.ref('guess_count');
+  const [singleRows, multiRows, multiGuessRows, users, firstGuessRows] = await Promise.all([
+    db('games')
+      .where('variant', variant)
+      .whereNot('status', 'playing')
+      .select('mode')
+      .count({ totalGames: 'id' })
+      .sum({ wins: db.raw("case when status = 'won' then 1 else 0 end") })
+      .sum({ winGuessSum: db.raw("case when status = 'won' then ? else 0 end", [countExpr]) })
+      .min({ bestGuesses: db.raw("case when status = 'won' then ? else null end", [countExpr]) })
+      .groupBy('mode') as Promise<Array<Record<string, unknown>>>,
+    db('match_records')
+      .where('game_mode', 'classic')
+      .select('db_type as mode')
+      .count({ total: 'id' })
+      .groupBy('db_type') as Promise<Array<Record<string, unknown>>>,
+    db('match_players as mp')
+      .join('match_records as m', 'm.id', 'mp.match_id')
+      .where('m.game_mode', 'classic')
+      .select('m.db_type as mode')
+      .sum({ winningGuessSum: 'mp.winning_guess_sum' })
+      .sum({ winningRounds: 'mp.winning_rounds' })
+      .groupBy('m.db_type') as Promise<Array<Record<string, unknown>>>,
+    db('users').count({ total: 'id' }).first(),
+    db('games')
+      .where('variant', variant)
+      .where('first_guess_player_id', '>', 0)
+      .select('mode', { playerId: 'first_guess_player_id' })
+      .count({ count: '*' })
+      .groupBy('mode', 'first_guess_player_id') as Promise<Array<Record<string, unknown>>>,
+  ]);
+
+  const singleByMode: GroupedGlobalStats['singleByMode'] = {};
+  for (const row of singleRows) {
+    const mode = String(row.mode ?? '');
+    if (!mode) continue;
+    singleByMode[mode] = {
+      totalGames: Number(row.totalGames ?? 0),
+      wins: Number(row.wins ?? 0),
+      winGuessSum: Number(row.winGuessSum ?? 0),
+      bestGuesses: row.bestGuesses != null ? Number(row.bestGuesses) : null,
     };
-  });
+  }
+
+  const multiByMode: GroupedGlobalStats['multiByMode'] = {};
+  for (const row of multiRows) {
+    const mode = String(row.mode ?? '');
+    if (!mode) continue;
+    multiByMode[mode] = {
+      total: Number(row.total ?? 0),
+      winningGuessSum: 0,
+      winningRounds: 0,
+    };
+  }
+  for (const row of multiGuessRows) {
+    const mode = String(row.mode ?? '');
+    if (!mode) continue;
+    const entry = multiByMode[mode] ?? { total: 0, winningGuessSum: 0, winningRounds: 0 };
+    entry.winningGuessSum = Number(row.winningGuessSum ?? 0);
+    entry.winningRounds = Number(row.winningRounds ?? 0);
+    multiByMode[mode] = entry;
+  }
+
+  const firstGuessByMode: GroupedGlobalStats['firstGuessByMode'] = {};
+  for (const row of firstGuessRows) {
+    const mode = String(row.mode ?? '');
+    const playerId = Number(row.playerId);
+    const count = Number(row.count);
+    if (!mode || !Number.isInteger(playerId) || playerId <= 0 || count <= 0) continue;
+    (firstGuessByMode[mode] ??= []).push({ playerId, count });
+  }
+
+  return {
+    singleByMode,
+    multiByMode,
+    firstGuessByMode,
+    registeredUsers: Number(users?.total ?? 0),
+  };
+}
+
+async function globalStats(difficulties: string[], variant: SingleGameVariant) {
+  const grouped = await cached(
+    globalStatsGroupedCacheKey(variant),
+    10,
+    () => loadGroupedGlobalStats(variant),
+    { localTtlMs: 3000 }
+  );
+
+  let totalGames = 0;
+  let wins = 0;
+  let winGuessSum = 0;
+  let bestGuesses: number | null = null;
+  let multiGames = 0;
+  let winningGuessSum = 0;
+  let winningRounds = 0;
+  const firstGuessCounts = new Map<number, number>();
+
+  for (const mode of difficulties) {
+    const single = grouped.singleByMode[mode];
+    if (single) {
+      totalGames += single.totalGames;
+      wins += single.wins;
+      winGuessSum += single.winGuessSum;
+      if (single.bestGuesses != null) {
+        bestGuesses = bestGuesses == null ? single.bestGuesses : Math.min(bestGuesses, single.bestGuesses);
+      }
+    }
+    const multi = grouped.multiByMode[mode];
+    if (multi) {
+      multiGames += multi.total;
+      winningGuessSum += multi.winningGuessSum;
+      winningRounds += multi.winningRounds;
+    }
+    for (const entry of grouped.firstGuessByMode[mode] ?? []) {
+      if (!getPlayer(entry.playerId)) continue;
+      firstGuessCounts.set(entry.playerId, (firstGuessCounts.get(entry.playerId) ?? 0) + entry.count);
+    }
+  }
+
+  const firstGuessEntries = Array.from(firstGuessCounts, ([playerId, count]) => ({ playerId, count }));
+  const firstGuessTotal = firstGuessEntries.reduce((sum, row) => sum + row.count, 0);
+  const topFirstGuess = firstGuessEntries.sort((a, b) => b.count - a.count || a.playerId - b.playerId)[0];
+
+  return {
+    totalGames,
+    wins,
+    winRate: totalGames ? wins / totalGames : 0,
+    avgGuesses: wins > 0 ? winGuessSum / wins : null,
+    bestGuesses,
+    multiGames,
+    multiAvgWinningGuesses: winningRounds ? winningGuessSum / winningRounds : null,
+    registeredUsers: grouped.registeredUsers,
+    firstGuess: topFirstGuess && firstGuessTotal
+      ? {
+          playerId: topFirstGuess.playerId,
+          nickname: getPlayer(topFirstGuess.playerId)!.nickname,
+          percentage: topFirstGuess.count / firstGuessTotal,
+        }
+      : null,
+  };
 }
 
 async function personalStats(owner: Owner, identityKey: string, difficulties: string[], variant: SingleGameVariant) {
@@ -239,7 +379,7 @@ const locationReplayListQuery = locationReplaysQuery.extend({ variant: z.literal
 const cardSummaryQuery = z.object({ variant: z.literal('card-link'), hand: cardHandSchema.default('unlimited') }).strict();
 const cardReplayListQuery = cardSummaryQuery.extend({
   scene: z.enum(['all', 'practice', 'daily', 'friend', 'ranked']).default('all'),
-  page: z.coerce.number().int().min(1).max(100000).default(1),
+  page: z.coerce.number().int().min(1).max(500).default(1),
 }).strict();
 const entertainmentReplayParams = z.object({ id: z.string().regex(/^[\w-]{1,128}$/) });
 function parseQuery<T>(schema: z.ZodType<T>, value: unknown): T {
@@ -344,6 +484,17 @@ router.get(
     if (type === 'single') {
       const owner = ownerFor(req);
       if (!owner) throw new HttpError(400, 'GUEST_KEY_REQUIRED');
+      const selectColumns = [
+        'g.id',
+        'g.mode',
+        'g.variant',
+        'g.status',
+        'g.guess_count as guessCount',
+        'g.question_count as questionCount',
+        'g.finished_at as finishedAt',
+        'p.nickname as answer',
+      ];
+      if (variant === 'turtle-soup') selectColumns.push('g.answer_snapshot');
       const rows = await db('games as g')
         .join('players as p', 'p.id', 'g.target_player_id')
         .where(qualifiedOwner(owner, 'g'))
@@ -353,27 +504,23 @@ router.get(
         .orderBy('g.id', 'desc')
         .offset(offset)
         .limit(pageSize + 1)
-        .select(
-          'g.id',
-          'g.mode',
-          'g.variant',
-          'g.status',
-          'g.guess_count as guessCount',
-          'g.question_count as questionCount',
-          'g.answer_snapshot',
-          'g.finished_at as finishedAt',
-          'p.nickname as answer'
-        );
+        .select(...selectColumns);
       const hasNext = rows.length > pageSize;
       return res.json({
         type,
         page,
         pageSize,
         hasNext,
-        items: rows.slice(0, pageSize).map(({ answer_snapshot, ...row }) => ({
-          type: 'single', ...row, answer: variant === 'turtle-soup' && answer_snapshot
-            ? JSON.parse(answer_snapshot).nickname : row.answer,
-        })),
+        items: rows.slice(0, pageSize).map((row) => {
+          const { answer_snapshot, ...rest } = row as typeof row & { answer_snapshot?: string | null };
+          return {
+            type: 'single',
+            ...rest,
+            answer: variant === 'turtle-soup' && answer_snapshot
+              ? JSON.parse(answer_snapshot).nickname
+              : rest.answer,
+          };
+        }),
       });
     }
 

@@ -3,10 +3,11 @@ import { randomUUID, randomInt } from 'node:crypto';
 import { z } from 'zod';
 import { db } from '../db/knex';
 import { HttpError } from '../middleware/common';
-import { transaction, lockRow, fingerprint } from '../card-link/transaction';
+import { transaction, lockRow, fingerprint, onCommit } from '../card-link/transaction';
 import type { SoloVariantAdapter } from '../services/soloGames';
-import { buildCatalog, drawTopic, MIN_PEOPLE, readCatalog } from './catalog';
+import { buildCatalog, drawTopic, MIN_PEOPLE, readCatalog, type Catalog } from './catalog';
 import { LOCAL_ID_MIN } from '../grid/directory';
+import { onPlayerListChanged } from '../services/playerCache';
 
 export type Scene = 'solo' | 'friend' | 'match';
 export interface Owner {
@@ -40,6 +41,35 @@ export const guessSchema = z
   .strict();
 type Guess = z.infer<typeof guessSchema>;
 const missing = () => new HttpError(404, 'GAME_NOT_FOUND');
+const catalogCache = new Map<string, { version: string; edition: Catalog; expiresAt: number }>();
+onPlayerListChanged(() => {
+  catalogCache.clear();
+});
+
+async function getCachedCatalog(
+  k: Knex.Transaction,
+  rulesVersion: string,
+  gridVersion: string | null,
+  options: Catalog['options'],
+): Promise<{ version: string; edition: Catalog }> {
+  const key = `${rulesVersion}:${gridVersion ?? ''}`;
+  const hit = catalogCache.get(key);
+  if (hit && hit.expiresAt > Date.now()) return { version: hit.version, edition: hit.edition };
+  // Grid profiles and difficulty membership can change independently of the chain's published topic rules.
+  const edition = await buildCatalog(k, options);
+  const version = fingerprint(edition);
+  if (version !== rulesVersion) {
+    await k('chain_editions')
+      .insert({ version, payload: JSON.stringify(edition), actor: 'grid-roster', created_at: Date.now() })
+      .onConflict('version')
+      .ignore();
+  }
+  onCommit(k, () => {
+    catalogCache.set(key, { version, edition, expiresAt: Date.now() + 60_000 });
+    if (catalogCache.size > 16) catalogCache.delete(catalogCache.keys().next().value!);
+  });
+  return { version, edition };
+}
 export async function eligibility(k: Knex, lock = false) {
   const query = k('players as p')
     .leftJoin('chain_eligibility as e', 'e.player_id', 'p.id')
@@ -61,21 +91,17 @@ export async function createGame(
   roomId: string | null,
   previous?: { family: string; first: number },
 ) {
-  const ptr = await lockRow(k, 'chain_catalog', { id: 1 });
-  if (!ptr.version) throw new HttpError(503, 'CHAIN_NO_TOPIC');
+  const ptrQuery = k('chain_catalog').where({ id: 1 });
+  if (k.client.config.client === 'pg') ptrQuery.forShare();
+  const ptr = await ptrQuery.first('version');
+  if (!ptr?.version) throw new HttpError(503, 'CHAIN_NO_TOPIC');
   const rules = await readCatalog(k, ptr.version);
-  if (k.client.config.client === 'pg') await k('grid_catalog').where({id:1}).forShare().first('id');
+  const gridQuery = k('grid_catalog').where({ id: 1 });
+  if (k.client.config.client === 'pg') gridQuery.forShare();
+  const gridPtr = await gridQuery.first('version');
   const published = new Set(rules.topics.filter((t) => t.enabled).map((t) => t.key));
   const enabled = await eligibility(k, true);
-  // Grid profiles and difficulty membership can change independently of the chain's published topic rules.
-  const edition = await buildCatalog(k, rules.options);
-  const version = fingerprint(edition);
-  if (version !== ptr.version) {
-    await k('chain_editions')
-      .insert({ version, payload: JSON.stringify(edition), actor: 'grid-roster', created_at: Date.now() })
-      .onConflict('version')
-      .ignore();
-  }
+  const { version, edition } = await getCachedCatalog(k, ptr.version, gridPtr?.version ?? null, rules.options);
   const roster: RosterItem[] = edition.people.flatMap((p) =>
     p.ids.flatMap((id, i) =>
       enabled.has(id) ? [{ id, nickname: p.names[i], person: p.key, generation: enabled.get(id)! }] : [],
@@ -301,7 +327,6 @@ export const chainSolo: SoloVariantAdapter = {
   start: ({ owner }, mode) =>
     transaction(async (k) => {
       if (mode !== 'practice') throw new HttpError(400, 'VALIDATION_FAILED');
-      await lockRow(k, 'chain_catalog', { id: 1 });
       const old = await k('chain_games').where({ slot: owner.key }).first('id');
       if (old) {
         const v = await gameState(k, old.id, owner.key);
@@ -332,7 +357,6 @@ export async function claimChain(guest: string, userId: number) {
   const old = 'g:' + guest,
     next = 'u:' + userId;
   return transaction(async (k) => {
-    await lockRow(k, 'chain_catalog', { id: 1 });
     const active = await k('chain_games').where({ slot: old }).first('id');
     if (active) {
       await lockRow(k, 'chain_games', { id: active.id });

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { optionalAuth, userNameFromUsername } from '../middleware/auth';
 import { asyncHandler, HttpError, validateBody, validateParams } from '../middleware/common';
 import { rateLimit, requestIdentity } from '../middleware/rateLimit';
+import { redis, redisKey } from '../redis';
 import {
   isSingleGameVariant,
   listRoomGameModes,
@@ -39,6 +40,12 @@ import { cardSoloAdapter } from '../card-link/soloGame';
  */
 const router = Router();
 router.use(optionalAuth);
+router.use((req, res, next) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.setHeader('Cache-Control', 'no-store');
+  }
+  next();
+});
 
 const soloAdapters: Partial<Record<string, SoloVariantAdapter>> = {
   'timeline-sort': timelineSolo,
@@ -91,25 +98,66 @@ function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   return parsed.data;
 }
 
+const GAME_VARIANT_REDIS_TTL_SECONDS = 86_400;
+const SINGLE_STORE_MARKER = '__single__';
+
 // Which entertainment variant holds a game, remembered per identity and id once
 // ownership was verified, so frequent moves skip the lookups. Another identity
 // (or instance) probes again and gets the same GAME_NOT_FOUND as before.
 const knownVariants = new Map<string, string>();
-function rememberVariant(ownerKey: string, id: string, variant: string) {
+function rememberLocalVariant(ownerKey: string, id: string, variant: string) {
   const key = `${ownerKey}|${id}`;
   knownVariants.delete(key);
   knownVariants.set(key, variant);
   if (knownVariants.size > 20_000) knownVariants.delete(knownVariants.keys().next().value!);
 }
 
+async function rememberVariant(ownerKey: string, id: string, variant: string) {
+  rememberLocalVariant(ownerKey, id, variant);
+  const client = redis();
+  if (!client) return;
+  try {
+    await client.set(
+      redisKey(`game:variant:${id}`),
+      JSON.stringify({ variant, ownerKey }),
+      { EX: GAME_VARIANT_REDIS_TTL_SECONDS }
+    );
+  } catch {
+    // Redis hint is best-effort; L1 and DB probing remain intact.
+  }
+}
+
+async function resolveVariantHint(ownerKey: string, id: string): Promise<string | null> {
+  const local = knownVariants.get(`${ownerKey}|${id}`);
+  if (local) return local;
+  const client = redis();
+  if (!client) return null;
+  try {
+    const raw = await client.get(redisKey(`game:variant:${id}`));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { variant?: unknown; ownerKey?: unknown };
+    if (parsed.ownerKey === ownerKey && typeof parsed.variant === 'string' && parsed.variant) {
+      rememberLocalVariant(ownerKey, id, parsed.variant);
+      return parsed.variant;
+    }
+  } catch {
+    // Ignore malformed/transient Redis entries and fall back to probing.
+  }
+  return null;
+}
+
 /** The entertainment adapter owning `id`, or null for the shared single-game store. */
 async function adapterFor(id: string, ctx: SoloContext): Promise<SoloVariantAdapter | null> {
-  const known = knownVariants.get(`${ctx.owner.key}|${id}`);
+  const known = await resolveVariantHint(ctx.owner.key, id);
+  if (known === SINGLE_STORE_MARKER) return null;
   if (known) return soloAdapters[known] ?? null;
-  if (await ownsSingleGame(id, ctx.owner.key)) return null;
+  if (await ownsSingleGame(id, ctx.owner.key)) {
+    await rememberVariant(ctx.owner.key, id, SINGLE_STORE_MARKER);
+    return null;
+  }
   for (const [variant, adapter] of Object.entries(soloAdapters)) {
     if (adapter && await adapter.owns(id, ctx.owner)) {
-      rememberVariant(ctx.owner.key, id, variant);
+      await rememberVariant(ctx.owner.key, id, variant);
       return adapter;
     }
   }
@@ -138,15 +186,19 @@ router.get('/:id/question-options', validateParams(gameIdParams), asyncHandler(a
   res.json(options);
 }));
 
-router.get('/:id/state', validateParams(gameIdParams), asyncHandler(async (req, res) => {
-  const ctx = soloContext(req);
-  const adapter = await adapterFor(req.params.id, ctx);
-  const state = adapter
-    ? await adapter.state(ctx, req.params.id)
-    : await singleGameState(req.params.id, ctx.owner.key);
-  res.setHeader('Cache-Control', 'no-store');
-  res.json(state);
-}));
+router.get('/:id/state',
+  rateLimit({ name: 'game-state', limit: 120, windowSeconds: 60, key: requestIdentity, failClosed: true }),
+  validateParams(gameIdParams),
+  asyncHandler(async (req, res) => {
+    const ctx = soloContext(req);
+    const adapter = await adapterFor(req.params.id, ctx);
+    const state = adapter
+      ? await adapter.state(ctx, req.params.id)
+      : await singleGameState(req.params.id, ctx.owner.key);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(state);
+  })
+);
 
 router.post('/:id/question',
   rateLimit({ name: 'game-question', limit: 40, windowSeconds: 60, key: requestIdentity, failClosed: true }),
@@ -165,13 +217,16 @@ router.post('/start',
     const ctx = soloContext(req);
     const { mode, variant, ...options } = req.body as z.infer<typeof startBody>;
     if (isSingleGameVariant(variant)) {
-      res.json(await startSingleGame(requireOwner(req), mode, variant));
+      const started = await startSingleGame(requireOwner(req), mode, variant);
+      const id = (started as { gameId?: unknown }).gameId;
+      if (typeof id === 'string') await rememberVariant(ctx.owner.key, id, SINGLE_STORE_MARKER);
+      res.json(started);
       return;
     }
     const adapter = soloAdapters[variant] ?? unavailable();
     const started = await adapter.start(ctx, mode, options);
     const id = (started as { gameId?: unknown }).gameId;
-    if (typeof id === 'string') rememberVariant(ctx.owner.key, id, variant);
+    if (typeof id === 'string') await rememberVariant(ctx.owner.key, id, variant);
     res.json(started);
   })
 );
@@ -182,17 +237,19 @@ router.post('/:id/guess',
   validateParams(gameIdParams),
   asyncHandler(async (req, res, next) => {
     const ctx = soloContext(req);
-    const chain = knownVariants.get(ctx.owner.key+'|'+req.params.id) === 'cs-chain' ||
-      (req.body?.variant === 'cs-chain' && await chainSolo.owns(req.params.id,ctx.owner));
-    if (chain && req.body?.variant === 'cs-chain') delete req.body.variant;
-    await (chain ? chainGuessLimit : classicGuessLimit)(req,res,next);
+    const knownVariant = await resolveVariantHint(ctx.owner.key, req.params.id);
+    const chain = knownVariant === 'cs-chain';
+    await (chain ? chainGuessLimit : classicGuessLimit)(req, res, next);
   }),
   validateBody(anyBody),
   asyncHandler(async (req, res) => {
     const ctx = soloContext(req);
     const adapter = await adapterFor(req.params.id, ctx);
     if (adapter) {
-      res.json(await (adapter.guess ?? unavailable)(ctx, req.params.id, req.body));
+      const payload = req.body && typeof req.body === 'object' && 'variant' in req.body
+        ? (({ variant: _variant, ...rest }) => rest)(req.body as Record<string, unknown>)
+        : req.body;
+      res.json(await (adapter.guess ?? unavailable)(ctx, req.params.id, payload));
       return;
     }
     const body = parse(guessBody, req.body);
@@ -229,12 +286,16 @@ router.post('/:id/giveup',
   })
 );
 
-router.post('/:id/exit', validateParams(gameIdParams), asyncHandler(async (req, res) => {
-  const ctx = soloContext(req);
-  const adapter = await adapterFor(req.params.id, ctx);
-  if (adapter) await adapter.exit(ctx, req.params.id);
-  else await exitSingleGame(req.params.id, ctx.owner.key);
-  res.json({ ok: true });
-}));
+router.post('/:id/exit',
+  rateLimit({ name: 'game-exit', limit: 30, windowSeconds: 60, key: requestIdentity, failClosed: true }),
+  validateParams(gameIdParams),
+  asyncHandler(async (req, res) => {
+    const ctx = soloContext(req);
+    const adapter = await adapterFor(req.params.id, ctx);
+    if (adapter) await adapter.exit(ctx, req.params.id);
+    else await exitSingleGame(req.params.id, ctx.owner.key);
+    res.json({ ok: true });
+  })
+);
 
 export default router;

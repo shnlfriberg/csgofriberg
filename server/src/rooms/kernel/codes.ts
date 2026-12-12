@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { kernelKey, kernelRedis } from './state';
 
 /**
@@ -25,7 +26,7 @@ export function registerCodeNamespace(name: string, namespace: CodeNamespace): (
 }
 
 export function randomRoomCode(): string {
-  return Array.from({ length: 5 }, () => ROOM_ID_CHARS[Math.floor(Math.random() * ROOM_ID_CHARS.length)]).join('');
+  return Array.from({ length: 5 }, () => ROOM_ID_CHARS[randomInt(ROOM_ID_CHARS.length)]).join('');
 }
 
 /**

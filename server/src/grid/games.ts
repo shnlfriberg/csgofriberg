@@ -4,9 +4,11 @@ import type { Knex } from 'knex';
 import { db } from '../db/knex';
 import { HttpError } from '../middleware/common';
 import { fingerprint, lockRow, transaction } from '../card-link/transaction';
+import { cached } from '../services/queryCache';
 import type { SoloVariantAdapter } from '../services/soloGames';
 import { SINGLE_GAME_TTL_SECONDS } from '../services/singleGameStore';
 import { buildRoster, readEdition, type FrozenRoster } from './catalog';
+import { hasRosterPlayer, readCatalogVersion } from './playerList';
 import {
   dayAt,
   gameSlot,
@@ -45,15 +47,43 @@ export async function expire(k: Knex) {
     .where('day', '<', dayAt())
     .update({ finished: true, version: k.raw('version + 1') });
 }
+const MAX_MOVES_PER_GAME = 50;
+const puzzleCache = new Map<string, { puzzle: Puzzle; roster: string }>();
+const rosterCache = new Map<string, FrozenRoster>();
+
+function touchLru<K, V>(map: Map<K, V>, key: K, value: V, max: number): V {
+  map.delete(key);
+  map.set(key, value);
+  while (map.size > max) map.delete(map.keys().next().value!);
+  return value;
+}
+
 async function puzzleData(k: Knex, id: string) {
+  const hit = puzzleCache.get(id);
+  if (hit) return touchLru(puzzleCache, id, hit, 128);
   const result = await k('grid_puzzles').where({ id }).first('payload', 'roster');
   if (!result) throw new HttpError(404, 'GAME_NOT_FOUND');
-  return { puzzle: JSON.parse(result.payload) as Puzzle, roster: result.roster as string };
+  const data = { puzzle: JSON.parse(result.payload) as Puzzle, roster: result.roster as string };
+  if (k === db) touchLru(puzzleCache, id, data, 128);
+  return data;
 }
 async function frozenRoster(k: Knex, hash: string): Promise<FrozenRoster> {
+  const hit = rosterCache.get(hash);
+  if (hit) return touchLru(rosterCache, hash, hit, 16);
   const row = await k('grid_rosters').where({ hash }).first('payload');
   if (!row) throw new HttpError(404, 'GAME_NOT_FOUND');
-  return JSON.parse(row.payload);
+  const parsed: FrozenRoster = JSON.parse(row.payload);
+  if (k === db) touchLru(rosterCache, hash, parsed, 16);
+  return parsed;
+}
+async function readOwnerGame(id: string, owner: string): Promise<BoardRow> {
+  const row = await db('grid_games').where({ id, owner }).first();
+  if (!row || overdue(row) || (row.slot === null && (row.mode === 'daily' || !row.finished)))
+    throw new HttpError(404, 'GAME_NOT_FOUND');
+  if (!row.finished && row.day && row.day < dayAt()) {
+    return { ...row, finished: true, version: row.version + 1 };
+  }
+  return row;
 }
 async function ownerGame(k: Knex.Transaction, id: string, owner: string): Promise<BoardRow> {
   const row = await lockRow(k, 'grid_games', { id, owner });
@@ -89,23 +119,99 @@ function view(row: BoardRow, puzzle: Puzzle, roster: string) {
     } : {}),
   };
 }
-async function current(k: Knex.Transaction, id: string, owner: string) {
-  const row = await ownerGame(k, id, owner);
-  const { puzzle, roster } = await puzzleData(k, row.puzzle);
-  return view(row, puzzle, roster);
+type PreparedPuzzle = {
+  id: string;
+  puzzle: Puzzle;
+  roster: string;
+  frozen: FrozenRoster;
+};
+
+async function preparePuzzle(
+  k: Knex,
+  version: string | null,
+  day: string | null,
+  difficulty: Difficulty,
+  owner?: string,
+): Promise<PreparedPuzzle> {
+  const { frozen, pool } = await buildRoster(k, await readEdition(k, version), difficulty);
+  const recent = await k('grid_puzzles as p')
+    .where('p.difficulty', difficulty)
+    .modify((q) => {
+      if (day) q.whereNotNull('p.day').orderBy('p.day', 'desc');
+      else
+        q.join('grid_games as g', 'g.puzzle', 'p.id')
+          .where({ 'g.owner': owner, 'g.mode': 'practice' })
+          .orderBy('g.created_at', 'desc');
+    })
+    .limit(6)
+    .select('p.payload');
+  const puzzle = generate(
+    pool,
+    version,
+    recent.map((r: { payload: string }) => signature(JSON.parse(r.payload).headers)),
+  );
+  const roster = fingerprint(frozen);
+  const id = fingerprint([day, difficulty, roster, puzzle]);
+  return { id, puzzle, roster, frozen };
 }
-async function start(k: Knex.Transaction, mode: 'practice' | 'daily', owner: string, difficulty: Difficulty, catalogVersion: string | null) {
-  const day = mode === 'daily' ? dayAt() : null,
-    slot = gameSlot(owner, mode, day, difficulty);
-  const existing = await lockRow(k, 'grid_games', { slot });
-  if (existing && !overdue(existing)) {
-    if (mode === 'practice' && existing.left_at != null)
-      await k('grid_games').where({ id: existing.id }).update({ left_at: null, expires_at: deadline() });
-    return current(k, existing.id, owner);
+
+async function persistPreparedPuzzle(
+  k: Knex,
+  prepared: PreparedPuzzle,
+  day: string | null,
+  difficulty: Difficulty,
+): Promise<{ id: string; puzzle: Puzzle; roster: string }> {
+  await k('grid_rosters')
+    .insert({ hash: prepared.roster, payload: JSON.stringify(prepared.frozen) })
+    .onConflict('hash')
+    .ignore();
+  if (day) {
+    await k('grid_puzzles')
+      .insert({ id: prepared.id, roster: prepared.roster, day, difficulty, payload: JSON.stringify(prepared.puzzle) })
+      .onConflict(['day', 'difficulty'])
+      .ignore();
+    const row = await k('grid_puzzles').where({ day, difficulty }).first('id', 'payload', 'roster');
+    if (row) {
+      const data = { puzzle: JSON.parse(row.payload) as Puzzle, roster: row.roster as string };
+      touchLru(puzzleCache, row.id, data, 128);
+      return { id: row.id, ...data };
+    }
+  } else {
+    await k('grid_puzzles')
+      .insert({ id: prepared.id, roster: prepared.roster, day: null, difficulty, payload: JSON.stringify(prepared.puzzle) })
+      .onConflict('id')
+      .ignore();
   }
-  if (existing) await k('grid_games').where({ id: existing.id }).update(released);
-  const puzzleId = await resolvePuzzle(k, catalogVersion, day, difficulty, owner);
+  const data = { puzzle: prepared.puzzle, roster: prepared.roster };
+  touchLru(puzzleCache, prepared.id, data, 128);
+  return { id: prepared.id, ...data };
+}
+
+async function insertGame(
+  k: Knex.Transaction,
+  mode: 'practice' | 'daily',
+  owner: string,
+  slot: string,
+  difficulty: Difficulty,
+  day: string | null,
+  resolved: { id: string; puzzle: Puzzle; roster: string },
+) {
   const id = randomUUID();
+  const created_at = Date.now();
+  const expires_at = mode === 'practice' ? deadline() : null;
+  const newRow: BoardRow = {
+    id,
+    owner,
+    mode,
+    difficulty,
+    day,
+    puzzle: resolved.id,
+    version: 0,
+    moves: '[]',
+    score: 0,
+    finished: false,
+    expires_at,
+  };
   await k('grid_games').insert({
     id,
     owner,
@@ -113,77 +219,95 @@ async function start(k: Knex.Transaction, mode: 'practice' | 'daily', owner: str
     slot,
     difficulty,
     day,
-    puzzle: puzzleId,
+    puzzle: resolved.id,
     version: 0,
     moves: '[]',
     score: 0,
     finished: false,
-    expires_at: mode === 'practice' ? deadline() : null,
-    created_at: Date.now(),
+    expires_at,
+    created_at,
   });
-  return current(k, id, owner);
+  return view(newRow, resolved.puzzle, resolved.roster);
 }
-async function resolvePuzzle(
-  k: Knex.Transaction,
-  version: string | null,
-  day: string | null,
-  difficulty: Difficulty,
-  owner?: string,
-) {
-  let puzzleId = day ? (await k('grid_puzzles').where({ day, difficulty }).first('id'))?.id : undefined;
-  if (!puzzleId) {
-    const { frozen, pool } = await buildRoster(k, await readEdition(k, version), difficulty);
-    const recent = await k('grid_puzzles as p')
-      .where('p.difficulty', difficulty)
-      .modify((q) => {
-        if (day) q.whereNotNull('p.day').orderBy('p.day', 'desc');
-        else
-          q.join('grid_games as g', 'g.puzzle', 'p.id')
-            .where({ 'g.owner': owner, 'g.mode': 'practice' })
-            .orderBy('g.created_at', 'desc');
-      })
-      .limit(6)
-      .select('p.payload');
-    const puzzle = generate(
-      pool,
-      version,
-      recent.map((r: { payload: string }) => signature(JSON.parse(r.payload).headers)),
-    );
-    const hash = fingerprint(frozen);
-    puzzleId = fingerprint([day, difficulty, hash, puzzle]);
-    await k('grid_rosters')
-      .insert({ hash, payload: JSON.stringify(frozen) })
-      .onConflict('hash')
-      .ignore();
-    await k('grid_puzzles')
-      .insert({ id: puzzleId, roster: hash, day, difficulty, payload: JSON.stringify(puzzle) })
-      .onConflict('id')
-      .ignore();
+
+export async function prepareDaily(now: number) {
+  const version = await readCatalogVersion();
+  if (!version) return;
+  const day = dayAt(now);
+  for (const difficulty of ['beginner', 'normal'] as const) {
+    const exists = await db('grid_puzzles').where({ day, difficulty }).first('id');
+    if (exists) continue;
+    const prepared = await preparePuzzle(db, version, day, difficulty);
+    await transaction((k) => persistPreparedPuzzle(k, prepared, day, difficulty));
   }
-  return puzzleId;
+  await expire(db);
 }
-export function prepareDaily(now: number) {
-  return transaction(async (k) => {
-    const ptr = await lockRow(k, 'grid_catalog', { id: 1 });
-    if (!ptr.version) return;
-    const day = dayAt(now);
-    for (const difficulty of ['beginner', 'normal'] as const)
-      await resolvePuzzle(k, ptr.version, day, difficulty);
-    await expire(k);
-  });
-}
+
 export const gridSolo: SoloVariantAdapter = {
   owns: async (id, owner) => Boolean(await db('grid_games').where({ id, owner: owner.key }).first('id')),
   start: async (ctx, mode, options) => {
     const level = difficultySchema.safeParse(options.difficulty);
     if (!level.success) throw new HttpError(400, 'VALIDATION_FAILED');
     if (!modeSchema.safeParse(mode).success) throw new HttpError(400, 'VALIDATION_FAILED');
+    const difficulty = level.data;
+    const gameMode = mode as 'daily' | 'practice';
+    const owner = ctx.owner.key;
+    const day = gameMode === 'daily' ? dayAt() : null;
+    const slot = gameSlot(owner, gameMode, day, difficulty);
+
+    // Pre-read active slot and generate any needed puzzle outside the write transaction.
+    const existingPre = await db('grid_games').where({ slot }).first('id', 'expires_at');
+    let preResolved: { id: string; puzzle: Puzzle; roster: string } | undefined;
+    let prepared: PreparedPuzzle | undefined;
+    if (!existingPre || overdue(existingPre)) {
+      if (day) {
+        const dp = await db('grid_puzzles').where({ day, difficulty }).first('id', 'payload', 'roster');
+        if (dp) {
+          const data = { puzzle: JSON.parse(dp.payload) as Puzzle, roster: dp.roster as string };
+          touchLru(puzzleCache, dp.id, data, 128);
+          preResolved = { id: dp.id, ...data };
+        }
+      }
+      if (!preResolved) {
+        const version = await readCatalogVersion();
+        prepared = await preparePuzzle(db, version, day, difficulty, owner);
+      }
+    }
+
     return transaction(async (k) => {
-      const catalog = await lockRow(k, 'grid_catalog', { id: 1 });
-      return start(k, mode as 'daily' | 'practice', ctx.owner.key, level.data, catalog.version);
+      const existing = await lockRow(k, 'grid_games', { slot });
+      if (existing && !overdue(existing)) {
+        if (gameMode === 'practice' && existing.left_at != null) {
+          existing.left_at = null;
+          existing.expires_at = deadline();
+          await k('grid_games').where({ id: existing.id }).update({ left_at: null, expires_at: existing.expires_at });
+        }
+        const { puzzle, roster } = await puzzleData(k, existing.puzzle);
+        return view(existing, puzzle, roster);
+      }
+      if (existing) await k('grid_games').where({ id: existing.id }).update(released);
+      let resolved = preResolved;
+      if (!resolved) {
+        if (!prepared) {
+          if (day) {
+            const dp = await k('grid_puzzles').where({ day, difficulty }).first('id', 'payload', 'roster');
+            if (dp) resolved = { id: dp.id, puzzle: JSON.parse(dp.payload) as Puzzle, roster: dp.roster as string };
+          }
+          if (!resolved) {
+            const version = await readCatalogVersion(k);
+            prepared = await preparePuzzle(k, version, day, difficulty, owner);
+          }
+        }
+        if (!resolved && prepared) resolved = await persistPreparedPuzzle(k, prepared, day, difficulty);
+      }
+      return insertGame(k, gameMode, owner, slot, difficulty, day, resolved!);
     });
   },
-  state: (ctx, id) => transaction((k) => current(k, id, ctx.owner.key)),
+  state: async (ctx, id) => {
+    const row = await readOwnerGame(id, ctx.owner.key);
+    const { puzzle, roster } = await puzzleData(db, row.puzzle);
+    return view(row, puzzle, roster);
+  },
   exit: async (ctx, id) => {
     await transaction(async (k) => {
       const row = await ownerGame(k, id, ctx.owner.key);
@@ -191,23 +315,60 @@ export const gridSolo: SoloVariantAdapter = {
         await k('grid_games').where({ id }).whereNull('left_at').update({ left_at: Date.now(), expires_at: deadline() });
     });
   },
-  command: (ctx, id, input) => transaction(async (k) => {
+  command: async (ctx, id, input) => {
     const parsed = restart.safeParse(input);
     if (!parsed.success) throw new HttpError(400, 'VALIDATION_FAILED');
-    // Match the lock order used by starts and guest claims, including retries from another tab.
-    const catalog = await lockRow(k, 'grid_catalog', { id: 1 });
     const owner = ctx.owner.key;
-    const row = await lockRow(k, 'grid_games', { id, owner });
-    if (!row || overdue(row)) throw new HttpError(404, 'GAME_NOT_FOUND');
-    if (row.mode !== 'practice') throw new HttpError(409, 'GAME_VARIANT_UNAVAILABLE');
-    if (row.replacement_id) return current(k, row.replacement_id, owner);
-    if (!row.finished && !row.slot) throw new HttpError(404, 'GAME_NOT_FOUND');
-    if (row.version !== parsed.data.version) throw new HttpError(409, 'STALE_ROUND');
-    if (!row.finished) await k('grid_games').where({ id }).update(released);
-    const next = await start(k, 'practice', owner, row.difficulty, catalog.version);
-    await k('grid_games').where({ id }).update({ replacement_id: next.gameId });
-    return next;
-  }),
+    const pre = await db('grid_games').where({ id, owner }).first();
+    if (!pre || overdue(pre)) throw new HttpError(404, 'GAME_NOT_FOUND');
+    if (pre.mode !== 'practice') throw new HttpError(409, 'GAME_VARIANT_UNAVAILABLE');
+    if (pre.replacement_id) {
+      const rep = await readOwnerGame(pre.replacement_id, owner);
+      const { puzzle, roster } = await puzzleData(db, rep.puzzle);
+      return view(rep, puzzle, roster);
+    }
+    if (!pre.finished && !pre.slot) throw new HttpError(404, 'GAME_NOT_FOUND');
+    if (pre.version !== parsed.data.version) throw new HttpError(409, 'STALE_ROUND');
+
+    const version = await readCatalogVersion();
+    const prepared = await preparePuzzle(db, version, null, pre.difficulty, owner);
+
+    return transaction(async (k) => {
+      const slot = gameSlot(owner, 'practice', null, pre.difficulty);
+      const slotPre = await k('grid_games').where({ slot }).first('id');
+      if (slotPre && slotPre.id !== id && slotPre.id < id) {
+        await lockRow(k, 'grid_games', { id: slotPre.id });
+      }
+      const row = await lockRow(k, 'grid_games', { id, owner });
+      if (!row || overdue(row)) throw new HttpError(404, 'GAME_NOT_FOUND');
+      if (row.mode !== 'practice') throw new HttpError(409, 'GAME_VARIANT_UNAVAILABLE');
+      if (row.replacement_id) {
+        const rep = await ownerGame(k, row.replacement_id, owner);
+        const { puzzle, roster } = await puzzleData(k, rep.puzzle);
+        return view(rep, puzzle, roster);
+      }
+      if (!row.finished && !row.slot) throw new HttpError(404, 'GAME_NOT_FOUND');
+      if (row.version !== parsed.data.version) throw new HttpError(409, 'STALE_ROUND');
+      if (!row.finished) await k('grid_games').where({ id }).update(released);
+
+      const existing = await lockRow(k, 'grid_games', { slot });
+      if (existing && !overdue(existing)) {
+        if (existing.left_at != null) {
+          existing.left_at = null;
+          existing.expires_at = deadline();
+          await k('grid_games').where({ id: existing.id }).update({ left_at: null, expires_at: existing.expires_at });
+        }
+        await k('grid_games').where({ id }).update({ replacement_id: existing.id });
+        const { puzzle, roster } = await puzzleData(k, existing.puzzle);
+        return view(existing, puzzle, roster);
+      }
+      if (existing) await k('grid_games').where({ id: existing.id }).update(released);
+      const resolved = await persistPreparedPuzzle(k, prepared, null, row.difficulty);
+      const next = await insertGame(k, 'practice', owner, slot, row.difficulty, null, resolved);
+      await k('grid_games').where({ id }).update({ replacement_id: next.gameId });
+      return next;
+    });
+  },
   guess: (ctx, id, input) =>
     transaction(async (k) => {
       const parsed = submit.safeParse(input);
@@ -222,7 +383,8 @@ export const gridSolo: SoloVariantAdapter = {
       if (duplicate || row.finished) return view(row, puzzle, roster);
       if (row.version !== body.version || finalMoves(moves)[body.cell]?.correct)
         throw new HttpError(409, 'STALE_ROUND');
-      if (!(await frozenRoster(k, roster)).people.some(p => p.id === body.playerId)) throw new HttpError(400, 'VALIDATION_FAILED');
+      if (moves.length >= MAX_MOVES_PER_GAME) throw new HttpError(409, 'MAX_GUESSES_REACHED');
+      if (!(await hasRosterPlayer(k, roster, body.playerId))) throw new HttpError(400, 'VALIDATION_FAILED');
       const correct = puzzle.answers[body.cell].includes(body.playerId);
       moves.push({ cell: body.cell, playerId: body.playerId, requestId: body.requestId, correct });
       row.moves = JSON.stringify(moves);
@@ -250,22 +412,30 @@ export const gridSolo: SoloVariantAdapter = {
       const row = await ownerGame(k, id, ctx.owner.key);
       if (!row.finished) {
         if (row.version !== parsed.data.version) throw new HttpError(409, 'STALE_ROUND');
+        row.finished = true;
+        row.version += 1;
+        if (row.mode === 'practice') {
+          row.expires_at = null;
+        }
         await k('grid_games')
           .where({ id })
           .update({
             finished: true,
-            version: row.version + 1,
+            version: row.version,
             ...(row.mode === 'practice' ? released : {}),
           });
       }
-      return current(k, id, ctx.owner.key);
+      const { puzzle, roster } = await puzzleData(k, row.puzzle);
+      return view(row, puzzle, roster);
     }),
 };
 export async function archive(day: string, owner: string, difficulty: Difficulty = 'normal') {
   if (day >= dayAt() || day < dayAt(Date.now() - 6 * 86400000)) throw new HttpError(404, 'NOT_FOUND');
-  const found = await db('grid_puzzles').where({ day, difficulty }).first('id');
+  const found = await db('grid_puzzles').where({ day, difficulty }).first('id', 'payload', 'roster');
   if (!found) throw new HttpError(404, 'NOT_FOUND');
-  const { puzzle, roster } = await puzzleData(db, found.id);
+  const puzzle = JSON.parse(found.payload) as Puzzle;
+  const roster = found.roster as string;
+  touchLru(puzzleCache, found.id, { puzzle, roster }, 128);
   const row = await db('grid_games').where({ day, owner, difficulty }).whereNotNull('slot').first();
   return view(
     row
@@ -291,22 +461,23 @@ export async function detail(
   cell: number,
   selector: { day: string; difficulty?: Difficulty } | { id: string },
 ) {
-  let id: string, day: string | null, difficulty: Difficulty;
+  let day: string | null, difficulty: Difficulty, puzzle: Puzzle, roster: string;
   if ('id' in selector) {
-    const row = await transaction((k) => ownerGame(k, selector.id, owner));
+    const row = await readOwnerGame(selector.id, owner);
     if (!row.finished) throw new HttpError(409, 'GAME_NOT_FINISHED');
-    id = row.puzzle;
     day = row.day;
     difficulty = row.difficulty;
+    ({ puzzle, roster } = await puzzleData(db, row.puzzle));
   } else {
     day = selector.day;
     difficulty = selector.difficulty ?? 'normal';
     if (day >= dayAt() || day < dayAt(Date.now() - 6 * 86400000)) throw new HttpError(404, 'NOT_FOUND');
-    const p = await db('grid_puzzles').where({ day, difficulty }).first('id');
+    const p = await db('grid_puzzles').where({ day, difficulty }).first('id', 'payload', 'roster');
     if (!p) throw new HttpError(404, 'NOT_FOUND');
-    id = p.id;
+    puzzle = JSON.parse(p.payload) as Puzzle;
+    roster = p.roster as string;
+    touchLru(puzzleCache, p.id, { puzzle, roster }, 128);
   }
-  const { puzzle, roster } = await puzzleData(db, id);
   const { groups } = await frozenRoster(db, roster);
   const distribution = day ? await dailyDistribution(day, difficulty) : null;
   const counts = distribution?.picks[cell] ?? {};
@@ -324,25 +495,29 @@ export async function detail(
   };
 }
 export async function dailyDistribution(day: string, difficulty: Difficulty = 'normal') {
-  const rows = await db('grid_games')
-    .where({ day, difficulty })
-    .whereNotNull('slot')
-    .modify((q) => {
-      if (day >= dayAt()) q.where({ finished: true });
-    })
-    .select('score', 'moves');
-  const scores = Array<number>(10).fill(0),
-    correct = Array<number>(9).fill(0),
-    picks = Array.from({ length: 9 }, () => ({}) as Record<number, number>);
-  for (const row of rows) {
-    scores[row.score]++;
-    finalMoves(JSON.parse(row.moves)).forEach((m, i) => {
-      if (m) {
-        picks[i][m.playerId] = (picks[i][m.playerId] ?? 0) + 1;
-        if (m.correct) correct[i]++;
-      }
-    });
-  }
-  return { total: rows.length, scores, correct, picks };
+  const today = dayAt();
+  const ttl = day < today ? 86400 : 30;
+  return cached(`grid:dist:${day}:${difficulty}`, ttl, async () => {
+    const rows = await db('grid_games')
+      .where({ day, difficulty })
+      .whereNotNull('slot')
+      .modify((q) => {
+        if (day >= today) q.where({ finished: true });
+      })
+      .select('score', 'moves');
+    const scores = Array<number>(10).fill(0),
+      correct = Array<number>(9).fill(0),
+      picks = Array.from({ length: 9 }, () => ({}) as Record<number, number>);
+    for (const row of rows) {
+      scores[row.score]++;
+      finalMoves(JSON.parse(row.moves)).forEach((m, i) => {
+        if (m) {
+          picks[i][m.playerId] = (picks[i][m.playerId] ?? 0) + 1;
+          if (m.correct) correct[i]++;
+        }
+      });
+    }
+    return { total: rows.length, scores, correct, picks };
+  });
 }
 export { summary } from './stats';

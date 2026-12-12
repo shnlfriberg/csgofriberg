@@ -1,24 +1,72 @@
+import type { Knex } from 'knex';
 import { db } from '../db/knex';
 import { HttpError } from '../middleware/common';
 import { readEdition, type FrozenRoster } from './catalog';
 
+const CATALOG_VERSION_TTL_MS = 5000;
+let cachedVersion: { version: string | null; expiresAt: number } | undefined;
+
+export async function readCatalogVersion(k: Knex = db): Promise<string | null> {
+  if (k === db && cachedVersion && cachedVersion.expiresAt > Date.now()) {
+    return cachedVersion.version;
+  }
+  const row = await k('grid_catalog').where({ id: 1 }).first('version');
+  const version = (row?.version as string | null | undefined) ?? null;
+  if (k === db) {
+    cachedVersion = { version, expiresAt: Date.now() + CATALOG_VERSION_TTL_MS };
+  }
+  return version;
+}
+
+export function invalidateCatalogVersion(): void {
+  cachedVersion = undefined;
+}
+
 // Retain only public picker fields from immutable snapshots. The clue evidence can be large.
 const snapshots = new Map<string, Map<number, FrozenRoster['people'][number]>>();
+const rosterPlayerIds = new Map<string, Set<number>>();
+
+function touch<K, V>(map: Map<K, V>, key: K, value: V, max: number): V {
+  map.delete(key);
+  map.set(key, value);
+  while (map.size > max) map.delete(map.keys().next().value!);
+  return value;
+}
+
 async function snapshot(hash: string) {
-  const cached = snapshots.get(hash);
-  if (cached) return cached;
+  const hit = snapshots.get(hash);
+  if (hit) return touch(snapshots, hash, hit, 8);
   const row = await db('grid_rosters').where({ hash }).first('payload');
   if (!row) throw new HttpError(404, 'NOT_FOUND');
   const roster: FrozenRoster = JSON.parse(row.payload);
   const players = new Map(roster.people.map(p => [p.id, p]));
-  if (snapshots.size >= 8) snapshots.delete(snapshots.keys().next().value!);
-  snapshots.set(hash, players);
-  return players;
+  touch(rosterPlayerIds, hash, new Set(roster.people.map(p => p.id)), 64);
+  return touch(snapshots, hash, players, 8);
+}
+
+export async function hasRosterPlayer(k: Knex, hash: string, playerId: number): Promise<boolean> {
+  const hit = rosterPlayerIds.get(hash);
+  if (hit) {
+    touch(rosterPlayerIds, hash, hit, 64);
+    return hit.has(playerId);
+  }
+  const snap = snapshots.get(hash);
+  if (snap) {
+    const ids = new Set(snap.keys());
+    touch(rosterPlayerIds, hash, ids, 64);
+    return ids.has(playerId);
+  }
+  const row = await k('grid_rosters').where({ hash }).first('payload');
+  if (!row) throw new HttpError(404, 'GAME_NOT_FOUND');
+  const roster: FrozenRoster = JSON.parse(row.payload);
+  const ids = new Set(roster.people.map(p => p.id));
+  touch(rosterPlayerIds, hash, ids, 64);
+  return ids.has(playerId);
 }
 
 let current: { version: string | null; photos: Map<number, string> } | undefined;
 async function publishedPhotos() {
-  const { version } = await db('grid_catalog').where({ id: 1 }).first('version');
+  const version = await readCatalogVersion();
   if (current && current.version === version) return current;
   const edition = await readEdition(db, version);
   const photos = new Map<number, string>();

@@ -10,6 +10,7 @@ import { db } from '../../src/db/knex';
 import { initDb } from '../../src/db/init';
 import { config } from '../../src/config';
 import { initRedis } from '../../src/redis';
+import { invalidateCached } from '../../src/services/queryCache';
 import { signToken } from '../../src/middleware/auth';
 import { errorHandler } from '../../src/middleware/common';
 import { rejectOversizedBody } from '../../src/middleware/jsonBody';
@@ -241,6 +242,7 @@ describe('community question submissions', () => {
     const stats = await locationStatistics(user.key, ['hard']);
     expect(stats.personal.acceptedSubmissions).toBe(3); // independent of played difficulty
     await db('users').where({ id: user.userId }).update({ leaderboard_hidden: true });
+    await invalidateCached('location:contributor-leaderboard');
     expect((await contributorLeaderboard(user, 1)).items.some(r => r.me)).toBe(false);
     expect((await contributorLeaderboard(user, 1)).currentUser.accepted).toBe(3);
   });

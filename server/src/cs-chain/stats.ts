@@ -86,13 +86,15 @@ export async function history(owner: string, scene: Scene | undefined, page: num
   };
 }
 export async function operations() {
-  const count = async (q: ReturnType<typeof db>) => Number((await q.count({ n: '*' }).first())?.n ?? 0);
-  const [solo, queue, waiting, playing, overdue] = await Promise.all([
-    count(db('chain_games').where({ scene: 'solo', finished: false })),
-    count(db('chain_queue').where('expires_at', '>', Date.now())),
-    count(db('chain_rooms').whereIn('status', ['waiting', 'confirm'])),
-    count(db('chain_rooms').where({ status: 'playing' })),
-    count(db('chain_games').where({ finished: false }).where('deadline', '<=', Date.now())),
-  ]);
-  return { solo, queue, waiting, playing, overdue };
+  return cached('chain:operations:v1', 15, async () => {
+    const count = async (q: ReturnType<typeof db>) => Number((await q.count({ n: '*' }).first())?.n ?? 0);
+    const [solo, queue, waiting, playing, overdue] = await Promise.all([
+      count(db('chain_games').where({ scene: 'solo', finished: false })),
+      count(db('chain_queue').where('expires_at', '>', Date.now())),
+      count(db('chain_rooms').whereIn('status', ['waiting', 'confirm'])),
+      count(db('chain_rooms').where({ status: 'playing' })),
+      count(db('chain_games').where({ finished: false }).where('deadline', '<=', Date.now())),
+    ]);
+    return { solo, queue, waiting, playing, overdue };
+  });
 }

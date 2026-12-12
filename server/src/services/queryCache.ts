@@ -34,11 +34,31 @@ function localGeneration(key: string): string {
   return fence.version;
 }
 
-export async function cached<T>(key: string, ttlSeconds: number, loader: () => Promise<T>): Promise<T> {
-  return cachedAt(redisKey(`cache:${key}`), ttlSeconds, loader);
+export interface CacheOptions {
+  localTtlMs?: number;
 }
 
-async function cachedAt<T>(fullKey: string, ttlSeconds: number, loader: () => Promise<T>): Promise<T> {
+export async function cached<T>(
+  key: string,
+  ttlSeconds: number,
+  loader: () => Promise<T>,
+  options?: CacheOptions
+): Promise<T> {
+  return cachedAt(redisKey(`cache:${key}`), ttlSeconds, loader, options);
+}
+
+async function cachedAt<T>(
+  fullKey: string,
+  ttlSeconds: number,
+  loader: () => Promise<T>,
+  options?: CacheOptions
+): Promise<T> {
+  const localTtlMs = options?.localTtlMs && options.localTtlMs > 0 ? options.localTtlMs : 0;
+  if (localTtlMs > 0) {
+    const localHit = local.get(fullKey);
+    if (localHit && localHit.expiresAt > Date.now()) return localHit.value as T;
+    local.delete(fullKey);
+  }
   const generationKey = `${fullKey}:generation`;
   const client = redis();
   const fenceTtl = Math.max(CACHE_GENERATION_TTL_SECONDS, ttlSeconds + 1);
@@ -46,7 +66,14 @@ async function cachedAt<T>(fullKey: string, ttlSeconds: number, loader: () => Pr
   if (client) {
     const [hit, version] = await evalCommandScript('query-cache-read-v2', read,
       [fullKey, generationKey], [randomUUID(), String(fenceTtl)]) as [string | null, string];
-    if (hit !== null) return JSON.parse(String(hit)) as T;
+    if (hit !== null) {
+      const parsed = JSON.parse(String(hit)) as T;
+      if (localTtlMs > 0) {
+        local.set(fullKey, { value: parsed, expiresAt: Date.now() + localTtlMs });
+        bound(local);
+      }
+      return parsed;
+    }
     generation = `redis:${version}`;
   } else {
     const hit = local.get(fullKey);
@@ -58,9 +85,14 @@ async function cachedAt<T>(fullKey: string, ttlSeconds: number, loader: () => Pr
   if (existing?.generation === generation) return existing.promise as Promise<T>;
   if (!existing && inFlight.size >= MAX_LOCAL_ENTRIES) return loader();
   const promise = Promise.resolve().then(loader).then(async value => {
-    if (client) await evalCommandScript('query-cache-publish-v2', publish,
-      [fullKey, generationKey], [generation.slice(6), JSON.stringify(value), String(ttlSeconds), String(fenceTtl)]);
-    else if (generations.get(fullKey)?.version === generation.slice(6) && generations.get(fullKey)!.expiresAt > Date.now()) {
+    if (client) {
+      await evalCommandScript('query-cache-publish-v2', publish,
+        [fullKey, generationKey], [generation.slice(6), JSON.stringify(value), String(ttlSeconds), String(fenceTtl)]);
+      if (localTtlMs > 0) {
+        local.set(fullKey, { value, expiresAt: Date.now() + localTtlMs });
+        bound(local);
+      }
+    } else if (generations.get(fullKey)?.version === generation.slice(6) && generations.get(fullKey)!.expiresAt > Date.now()) {
       local.set(fullKey, { value, expiresAt: Date.now() + ttlSeconds * 1000 }); bound(local);
     }
     return value;
@@ -98,8 +130,18 @@ export async function expireLegacyCacheGenerations(): Promise<void> {
   if (!client) return;
   const page = await client.scan(cleanupCursor, { MATCH: redisKey('cache:*:generation'), COUNT: 100 });
   cleanupCursor = String(page.cursor);
-  for (const key of page.keys) await client.eval(
-    `if redis.call('TTL', KEYS[1]) == -1 then return redis.call('EXPIRE', KEYS[1], ARGV[1]) end return 0`,
-    { keys: [key], arguments: [String(CACHE_GENERATION_TTL_SECONDS)] }
-  );
+  if (page.keys.length > 0) {
+    await evalCommandScript(
+      'query-cache-expire-legacy-generations',
+      `local count = 0
+for _, key in ipairs(KEYS) do
+  if redis.call('TTL', key) == -1 then
+    count = count + redis.call('EXPIRE', key, ARGV[1])
+  end
+end
+return count`,
+      page.keys,
+      [String(CACHE_GENERATION_TTL_SECONDS)]
+    );
+  }
 }

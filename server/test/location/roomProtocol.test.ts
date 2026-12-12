@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { emitRevision, v2View } from '../../src/location/roomProtocol';
 import { advance, answer, newChanges } from '../../src/location/roomEngine';
+import { publicMaps } from '../../src/location/publicIdentity';
 import { roomView } from '../../src/location/roomView';
 import type { CompactRoundResult, MapDefinition, RoomPatchSectionsV2, RoomState, RoomView, RoomViewV2, RoundResult } from '../../src/location/types';
 
@@ -67,7 +68,8 @@ describe('图寻 room protocol on the room kernel', () => {
   it('reveals compact results that hydrate to exactly the original full view', () => {
     const room = eightSeats();
     const before = v2View(room, 'g:3');
-    const baseline = hydrateRoomView(before, room.maps);
+    const maps = publicMaps(room.maps);
+    const baseline = hydrateRoomView(before, maps);
     expect(baseline).toEqual({ ...roomView(room, 'g:3', before.serverNow) });
     const question = room.questions[0].question;
     for (const [index, p] of room.players.entries()) {
@@ -82,7 +84,7 @@ describe('图寻 room protocol on the room kernel', () => {
     const sections = patch.sections as RoomPatchSectionsV2;
     expect(sections.resultsAppend).toHaveLength(8);
     expect(JSON.stringify(sections)).not.toContain('"calibration"');
-    const merged = applyRoomPatchV2(baseline, sections, patch.rev, patch.serverNow, room.maps)!;
+    const merged = applyRoomPatchV2(baseline, sections, patch.rev, patch.serverNow, maps)!;
     const expected = roomView(room, 'g:3', patch.serverNow);
     expect({ ...merged, myGuess: expected.myGuess }).toEqual(expected);
   });

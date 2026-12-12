@@ -26,22 +26,24 @@ export function globalStatsCacheKey(difficulties: readonly string[], variant: Si
   return `stats:global:v4:${variant}:${selectionKey(difficulties)}`;
 }
 
+export function globalStatsGroupedCacheKey(variant: SingleGameVariant = 'classic'): string {
+  return `stats:global:v5:${variant}:grouped`;
+}
+
 export function personalStatsCacheKey(identityKey: string, difficulties: readonly string[], variant: SingleGameVariant = 'classic'): string {
   return `stats:personal:v3:${identityKey}:${variant}:${selectionKey(difficulties)}`;
 }
 
 export function allGlobalStatsCacheKeys(): string[] {
-  return variants.flatMap((variant) => allSelections().map((selection) => globalStatsCacheKey(selection, variant)));
+  return variants.map((variant) => globalStatsGroupedCacheKey(variant));
 }
 
 export function allPersonalStatsCacheKeys(identityKey: string): string[] {
   return variants.flatMap((variant) => allSelections().map((difficulties) => personalStatsCacheKey(identityKey, difficulties, variant)));
 }
 
-export function globalStatsCacheKeysForDifficulty(difficulty: string, variant: SingleGameVariant = 'classic'): string[] {
-  return allSelections()
-    .filter((selection) => selection.includes(difficulty))
-    .map((selection) => globalStatsCacheKey(selection, variant));
+export function globalStatsCacheKeysForDifficulty(_difficulty: string, variant: SingleGameVariant = 'classic'): string[] {
+  return [globalStatsGroupedCacheKey(variant)];
 }
 
 export function personalStatsCacheKeysForDifficulty(identityKey: string, difficulty: string, variant: SingleGameVariant = 'classic'): string[] {

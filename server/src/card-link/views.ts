@@ -7,8 +7,8 @@ import {
 } from "@friberg/card-link-core";
 import type { Match, Seat, SeatRow } from "./types";
 const evidenceIndexes = new WeakMap<GraphData, Map<string, GraphData["edges"][number]>>();
-const edgeKey = (a: number, b: number) => `${Math.min(a, b)}:${Math.max(a, b)}`;
-function evidenceIndex(data: GraphData) {
+export const edgeKey = (a: number, b: number) => `${Math.min(a, b)}:${Math.max(a, b)}`;
+export function evidenceIndex(data: GraphData) {
   let indexed = evidenceIndexes.get(data);
   if (!indexed) {
     indexed = new Map(data.edges.map(edge => [edgeKey(edge.a, edge.b), edge]));

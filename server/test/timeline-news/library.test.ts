@@ -39,6 +39,7 @@ it('upgrades a populated binary snapshot without changing its records or revisio
     for (const field of ['historical', 'routine', 'reference']) {
       await old.raw('alter table timeline_news_versions drop column ??', [field]);
     }
+    await old.raw('drop index if exists timeline_news_rows_body_review');
     for (const field of ['body_review', 'body_review_reason', 'related_news_ids', 'occurrence_number', 'occurrence_scope']) {
       await old.raw('alter table timeline_news_rows drop column ??', [field]);
     }

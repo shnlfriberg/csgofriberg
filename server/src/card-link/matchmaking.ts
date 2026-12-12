@@ -5,7 +5,7 @@ import { db } from "../db/knex";
 import { HttpError } from "../middleware/common";
 import { activeGraph, loadGraph } from "./graphs";
 import { createMatchIn } from "./matches";
-import { lockRow, transaction } from "./transaction";
+import { transaction } from "./transaction";
 import type { Owner } from "./types";
 import { activeReservation, clearEndedReservations, pendingRanked } from './reservations';
 import { requireScene, sceneFlags } from './operations';
@@ -38,6 +38,8 @@ export async function requireRanked(
   if (user.matchmaking_restricted)
     throw new HttpError(403, "MATCHMAKING_RESTRICTED");
 }
+// Dedicated matchmaking lock (separate from card_catalog) so 2 instances never double-pair.
+const CARD_QUEUE_LOCK_ID = 84729102;
 export async function queueMatch(owner: Owner, variant: Variant) {
   try {
     await requireRanked(owner);
@@ -48,7 +50,13 @@ export async function queueMatch(owner: Owner, variant: Variant) {
   await assertFreeSeat(owner);
   let g = await activeGraph();
   return transaction(async (trx) => {
-    const catalog = await lockRow(trx, "card_catalog", { id: 1 });
+    if (trx.client.config.client === 'pg') {
+      await trx.raw('SELECT pg_advisory_xact_lock(?)', [CARD_QUEUE_LOCK_ID]);
+    }
+    const catQuery = trx('card_catalog').where({ id: 1 });
+    if (trx.client.config.client === 'pg') catQuery.forShare();
+    const catalog = await catQuery.first();
+    if (!catalog) throw new HttpError(503, 'CARD_NOT_READY');
     if (g.data.version !== catalog.graph_version)
       g = await loadGraph(catalog.graph_version, trx);
     await requireRanked(owner, trx);
@@ -58,34 +66,78 @@ export async function queueMatch(owner: Owner, variant: Variant) {
     if (playing) return { id: String(playing.match_id) };
     requireScene(catalog, 'ranked');
     if (await pendingRanked(trx, keys, variant)) throw new HttpError(409, 'CARD_SETTLEMENT_PENDING');
+    const now = Date.now();
     await trx("card_queue")
-      .where("queued_at", "<", Date.now() - 120000)
+      .where("queued_at", "<", now - 120000)
       .delete();
     const candidates = await trx("card_queue")
       .where({ variant })
       .whereNot({ identity_key: owner.key })
       .orderBy("queued_at")
       .limit(30);
-    for (const row of candidates) {
-      const other: QueuedOwner = JSON.parse(row.payload);
-      const user = await trx("users").where({ id: other.userId }).first();
+    const others = candidates.map((row) => JSON.parse(row.payload) as QueuedOwner);
+    const userIds = [...new Set(others.map((o) => o.userId).filter((id): id is number => id != null))];
+    const [users, claims] = await Promise.all([
+      userIds.length ? trx('users').whereIn('id', userIds) : Promise.resolve([]),
+      userIds.length ? trx('card_claims').whereIn('user_id', userIds).select('user_id', 'guest_key') : Promise.resolve([]),
+    ]);
+    const usersById = new Map(users.map((u) => [Number(u.id), u]));
+    const claimsByUserId = new Map<number, string[]>();
+    for (const c of claims) {
+      const uid = Number(c.user_id);
+      const list = claimsByUserId.get(uid) ?? [];
+      list.push(String(c.guest_key));
+      claimsByUserId.set(uid, list);
+    }
+    const keysFor = (o: QueuedOwner) =>
+      o.userId ? [o.key, ...(claimsByUserId.get(o.userId) ?? []).map((gk) => `g:${gk}`)] : [o.key];
+    const allOtherKeys = [...new Set(others.flatMap(keysFor))];
+    const [activeRows, pendingRows] = allOtherKeys.length
+      ? await Promise.all([
+          trx('card_reservations as r')
+            .join('card_matches as m', 'm.id', 'r.match_id')
+            .whereIn('r.identity_key', allOtherKeys)
+            .whereIn('m.status', ['waiting', 'preparing', 'playing', 'roundOver'])
+            .select('r.identity_key'),
+          trx('card_seats as s')
+            .join('card_matches as m', 'm.id', 's.match_id')
+            .leftJoin('card_results as r', 'r.match_id', 'm.id')
+            .whereIn('s.identity_key', allOtherKeys)
+            .where({ 'm.scene': 'ranked', 'm.variant': variant, 'm.status': 'finished' })
+            .whereNull('r.match_id')
+            .select('s.identity_key'),
+        ])
+      : [[], []];
+    const activeKeySet = new Set(activeRows.map((r) => String(r.identity_key)));
+    const pendingKeySet = new Set(pendingRows.map((r) => String(r.identity_key)));
+    const invalidKeys: string[] = [];
+    let matched: QueuedOwner | null = null;
+    for (const other of others) {
+      const user = other.userId ? usersById.get(other.userId) : undefined;
+      const otherKeys = keysFor(other);
       if (
-        !other.heartbeatAt || other.heartbeatAt <= Date.now() - QUEUE_LEASE_MS ||
+        !other.heartbeatAt || other.heartbeatAt <= now - QUEUE_LEASE_MS ||
         !user?.email ||
         !user?.email_verified_at ||
         user.banned_at ||
         user.matchmaking_restricted ||
-        (await activeReservation(trx, await identityKeys(other, trx))) ||
-        (await pendingRanked(trx, await identityKeys(other, trx), variant)) ||
+        otherKeys.some((k) => activeKeySet.has(k) || pendingKeySet.has(k)) ||
         // Redis-only check (classic/图寻 seats): safe inside this transaction.
         (await foreignOccupancy(other.key, 'card-link'))
       ) {
-        await trx("card_queue").where({ identity_key: other.key }).delete();
+        invalidKeys.push(other.key);
         continue;
       }
+      matched = other;
+      break;
+    }
+    if (invalidKeys.length) {
+      await trx("card_queue").whereIn("identity_key", invalidKeys).delete();
+    }
+    if (matched) {
       const m = await createMatchIn(
         trx,
-        [{ key: other.key, userId: other.userId, name: other.name }, owner],
+        [{ key: matched.key, userId: matched.userId, name: matched.name }, owner],
         "ranked",
         variant,
         "normal",
@@ -93,11 +145,11 @@ export async function queueMatch(owner: Owner, variant: Variant) {
         g,
       );
       await trx("card_queue")
-        .whereIn("identity_key", [owner.key, other.key])
+        .whereIn("identity_key", [owner.key, matched.key])
         .delete();
       // Push the pairing to the waiting player instead of relying on heartbeat polling.
       onCommit(trx, () => {
-        getKernelIo()?.to(identityChannel(other.key)).emit('room-kernel:found', { game: 'card-link', roomId: m.id });
+        getKernelIo()?.to(identityChannel(matched!.key)).emit('room-kernel:found', { game: 'card-link', roomId: m.id });
       });
       return { id: m.id };
     }

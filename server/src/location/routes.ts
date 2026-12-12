@@ -5,8 +5,9 @@ import {
   optionalAuth,
   userNameFromUsername,
 } from '../middleware/auth';
-import { asyncHandler, HttpError, validateBody } from '../middleware/common';
+import { asyncHandler, HttpError, validateBody, validateParams } from '../middleware/common';
 import { rateLimit, requestIdentity } from '../middleware/rateLimit';
+import { cached } from '../services/queryCache';
 import {
   abandonGame,
   answerGame,
@@ -20,10 +21,19 @@ import { maps } from './store';
 import { answerSchema, difficultySchema } from './validation';
 import { requestOwner } from './identity';
 export { requestOwner } from './identity';
+import { publicMaps } from './publicIdentity';
 import { config } from '../config';
 
 /** 图寻 daily. 单人 (random) runs on /api/game; statistics and replays on /api/stats. */
 const dailyStartSchema = z.object({ mode: z.literal('daily'), difficulty: difficultySchema }).strict();
+const gameIdParams = z.object({ id: z.string().uuid() });
+const gameRateLimit = rateLimit({
+  name: 'location-game',
+  limit: 120,
+  windowSeconds: 60,
+  key: requestIdentity,
+  failClosed: true,
+});
 
 const router = Router();
 router.use(optionalAuth);
@@ -37,7 +47,7 @@ router.get(
     // Public map catalogue: a short private cache plus Express's ETag lets
     // repeated lobby visits revalidate with a 304 instead of a fresh body.
     res.set('Cache-Control', 'private, max-age=60');
-    res.json((await maps()).filter((map) => map.enabled));
+    res.json(publicMaps((await maps()).filter((map) => map.enabled)));
   })
 );
 router.post(
@@ -47,6 +57,7 @@ router.post(
     limit: 30,
     windowSeconds: 60,
     key: requestIdentity,
+    failClosed: true,
   }),
   // 单人 (random) starts through the shared single-player API (/api/game).
   validateBody(dailyStartSchema),
@@ -56,12 +67,16 @@ router.post(
 );
 router.get(
   '/games/:id',
+  gameRateLimit,
+  validateParams(gameIdParams),
   asyncHandler(async (req, res) =>
     res.json(await readGame(req.params.id, requestOwner(req)))
   )
 );
 router.post(
   '/games/:id/answers',
+  gameRateLimit,
+  validateParams(gameIdParams),
   validateBody(answerSchema),
   asyncHandler(async (req, res) =>
     res.json(await answerGame(req.params.id, requestOwner(req), req.body))
@@ -69,6 +84,8 @@ router.post(
 );
 router.post(
   '/games/:id/abandon',
+  gameRateLimit,
+  validateParams(gameIdParams),
   asyncHandler(async (req, res) => {
     await abandonGame(req.params.id, requestOwner(req));
     res.json({ ok: true });
@@ -76,21 +93,30 @@ router.post(
 );
 router.post(
   '/games/:id/submit',
+  gameRateLimit,
+  validateParams(gameIdParams),
   asyncHandler(async (req, res) =>
     res.json(await submitDaily(req.params.id, requestOwner(req)))
   )
 );
 router.get(
   '/daily',
+  rateLimit({
+    name: 'location-daily',
+    limit: 60,
+    windowSeconds: 60,
+    key: requestIdentity,
+    failClosed: true,
+  }),
   asyncHandler(async (req, res) => {
     const owner = requestOwner(req);
     const window = dayWindow();
     const attempts = await db('location_daily_attempts')
       .where({ identity_key: owner.key, date: window.date })
-      .select();
+      .select('difficulty');
     const progress = await db('location_progress')
       .where({ identity_key: owner.key, date: window.date })
-      .select();
+      .select('difficulty', 'status');
     let available = true;
     try {
       await ensureDaily();
@@ -114,7 +140,7 @@ router.get(
           : progress.some(
                 (row) =>
                   row.difficulty === difficulty &&
-                  JSON.parse(row.payload).status !== 'abandoned'
+                  row.status !== 'abandoned'
               )
             ? 'playing'
             : 'not_started',
@@ -124,46 +150,61 @@ router.get(
 );
 router.get(
   '/leaderboard',
+  rateLimit({
+    name: 'location-leaderboard',
+    limit: 60,
+    windowSeconds: 60,
+    key: requestIdentity,
+    failClosed: true,
+  }),
   asyncHandler(async (req, res) => {
     if (!config.showLeaderboard)
       throw new HttpError(403, 'LEADERBOARD_DISABLED');
     const difficulty = difficultySchema
       .catch('normal')
       .parse(req.query.difficulty);
+    const today = dayWindow().date;
     const date = z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/)
-      .catch(dayWindow().date)
+      .catch(today)
       .parse(req.query.date);
     if (
-      date === dayWindow().date &&
+      date === today &&
       !(await db('location_daily_attempts')
         .where({ identity_key: requestOwner(req).key, date, difficulty })
         .first())
     )
       throw new HttpError(409, 'LOCATION_INCOMPLETE');
-    const rows = await db('location_results as r')
-      .join('users as u', 'u.id', 'r.user_id')
-      .where({
-        'r.mode': 'daily',
-        'r.date': date,
-        'r.difficulty': difficulty,
-        'u.leaderboard_hidden': false,
-      })
-      .whereNull('u.banned_at')
-      .orderBy('r.score', 'desc')
-      .orderBy('r.finished_at', 'asc')
-      .orderBy('u.id', 'asc')
-      .limit(100)
-      .select('r.score', 'u.username', 'u.id');
-    res.json({
-      date,
-      difficulty,
-      items: rows.map((row) => ({
+    const ttl = date === today ? 45 : 3600;
+    const cachedRows = await cached(`location:leaderboard:${date}:${difficulty}`, ttl, async () => {
+      const rows = await db('location_results as r')
+        .join('users as u', 'u.id', 'r.user_id')
+        .where({
+          'r.mode': 'daily',
+          'r.date': date,
+          'r.difficulty': difficulty,
+          'u.leaderboard_hidden': false,
+        })
+        .whereNull('u.banned_at')
+        .orderBy('r.score', 'desc')
+        .orderBy('r.finished_at', 'asc')
+        .orderBy('u.id', 'asc')
+        .limit(100)
+        .select('r.score', 'u.username', 'u.id');
+      return rows.map((row) => ({
         name: userNameFromUsername(row.username),
         score: Number(row.score),
         rank: rows.findIndex((r) => Number(r.score) === Number(row.score)) + 1,
-        me: req.user?.id === Number(row.id),
+        userId: Number(row.id),
+      }));
+    });
+    res.json({
+      date,
+      difficulty,
+      items: cachedRows.map(({ userId, ...item }) => ({
+        ...item,
+        me: req.user?.id === userId,
       })),
     });
   })

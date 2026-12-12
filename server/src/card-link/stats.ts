@@ -7,7 +7,7 @@ import { loadGraph } from './graphs';
 import { cached } from '../services/queryCache';
 import { identityKeys } from './claims';
 import { decodeReplay } from './replay';
-import { seatId } from './views';
+import { edgeKey, evidenceIndex, seatId } from './views';
 import type { Owner } from './types';
 import { variantSchema } from './validation';
 import { replaySummary, replaySummarySchema } from './replaySummary';
@@ -15,7 +15,7 @@ import { replaySummary, replaySummarySchema } from './replaySummary';
 export const statsQuery = z.object({ variant: variantSchema.default('unlimited') }).strict();
 export const replaysQuery = statsQuery.extend({
   scene: z.enum(['all', 'practice', 'daily', 'friend', 'ranked']).default('all'),
-  page: z.coerce.number().int().min(1).max(100000).default(1),
+  page: z.coerce.number().int().min(1).max(500).default(1),
 });
 async function aggregate(variant: Variant, keys?: string[]) {
   const query = db('card_participants').where({ variant });
@@ -74,21 +74,37 @@ export async function cardReplayDetail(id: string, owner: Owner) {
   const row = await db('card_results').where({ match_id: id }).first();
   const result = decodeReplay(row.payload);
   const g = await loadGraph(result.match.graphVersion);
+  const referencedIds = new Set<number>();
+  for (const q of result.match.questions as { start: number; end: number }[]) {
+    referencedIds.add(q.start);
+    referencedIds.add(q.end);
+  }
+  const indexed = evidenceIndex(g.data);
+  const seenEdges = new Set<string>();
+  const evidence: typeof g.data.edges = [];
+  for (const p of result.players as { results: ({ path: number[] } | null)[] }[]) {
+    for (const r of p.results) {
+      if (!r?.path) continue;
+      for (let i = 0; i < r.path.length; i++) {
+        referencedIds.add(r.path[i]);
+        if (i > 0) {
+          const key = edgeKey(r.path[i - 1], r.path[i]);
+          if (!seenEdges.has(key)) {
+            seenEdges.add(key);
+            const edge = indexed.get(key);
+            if (edge) evidence.push(edge);
+          }
+        }
+      }
+    }
+  }
   return {
     ...result,
-    playersDirectory: await cardDirectory(g.data.players, result.match.variant),
-    evidence: g.data.edges.filter((e) =>
-      result.players.some((p: { results: ({ path: number[] } | null)[] }) =>
-        p.results.some((r) =>
-          r?.path.some(
-            (pid, i) =>
-              i > 0 &&
-              ((pid === e.a && r.path[i - 1] === e.b) ||
-                (pid === e.b && r.path[i - 1] === e.a)),
-          ),
-        ),
-      ),
+    playersDirectory: await cardDirectory(
+      g.data.players.filter((p) => referencedIds.has(p.id)),
+      result.match.variant,
     ),
+    evidence,
   };
 }
 

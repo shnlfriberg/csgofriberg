@@ -213,16 +213,37 @@ if (!isMainThread && workerData?.task === 'timeline-fact-review') {
   parentPort!.postMessage(writeReview(workerData.filename, workerData.reviewFile, workerData.input, workerData.actor));
 }
 
-function runCatalogWorker<T>(request: { task: string; filter?: FactFilter; input?: ReviewRequest; actor?: string }): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(__filename, {
-      workerData: { ...request, filename: factCatalogPath(), reviewFile: factReviewPath() },
-      execArgv: __filename.endsWith('.ts') ? ['--disable-warning=MODULE_TYPELESS_PACKAGE_JSON'] : [],
+const MAX_CATALOG_WORKERS = 2;
+let activeWorkers = 0;
+const workerQueue: Array<() => void> = [];
+function acquireWorker(): Promise<void> {
+  if (activeWorkers < MAX_CATALOG_WORKERS) {
+    activeWorkers++;
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => workerQueue.push(() => { activeWorkers++; resolve(); }));
+}
+function releaseWorker() {
+  activeWorkers--;
+  const next = workerQueue.shift();
+  if (next) next();
+}
+
+async function runCatalogWorker<T>(request: { task: string; filter?: FactFilter; input?: ReviewRequest; actor?: string }): Promise<T> {
+  await acquireWorker();
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      const worker = new Worker(__filename, {
+        workerData: { ...request, filename: factCatalogPath(), reviewFile: factReviewPath() },
+        execArgv: __filename.endsWith('.ts') ? ['--disable-warning=MODULE_TYPELESS_PACKAGE_JSON'] : [],
+      });
+      worker.once('message', resolve);
+      worker.once('error', reject);
+      worker.once('exit', code => { if (code !== 0) reject(new Error('Fact catalog worker exited: ' + code)); });
     });
-    worker.once('message', resolve);
-    worker.once('error', reject);
-    worker.once('exit', code => { if (code !== 0) reject(new Error('Fact catalog worker exited: ' + code)); });
-  });
+  } finally {
+    releaseWorker();
+  }
 }
 
 export function factCatalogPage(filter: FactFilter) {

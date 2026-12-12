@@ -1,8 +1,17 @@
 import { randomUUID } from 'crypto';
 import type { Knex } from 'knex';
-import type { Scene } from '@friberg/card-link-core';
-import { transaction, lockRow } from './transaction';
+import { RULES, type Scene } from '@friberg/card-link-core';
+import { db } from '../db/knex';
+import { cached, invalidateCached } from '../services/queryCache';
+import { transaction, lockRow, onCommit } from './transaction';
 import { HttpError } from '../middleware/common';
+
+export async function cachedCardConfig() {
+  return cached('card:config:v1', 15, async () => {
+    const c = await db('card_catalog').where({ id: 1 }).first();
+    return { enabled: Boolean(c?.enabled && c.graph_version), scenes: sceneFlags(c ?? {}), rules: RULES };
+  });
+}
 
 export const scenes = ['practice', 'daily', 'friend', 'ranked'] as const;
 export function sceneFlags(catalog: Record<string, unknown>) {
@@ -24,6 +33,7 @@ export async function configureScenes(input: { enabled?: boolean; scenes?: Parti
     await trx('card_catalog').where({ id: 1 }).update(update);
     if (input.enabled === false || input.scenes?.ranked === false) await trx('card_queue').delete();
     await auditOperation(trx, 'configure', actor, { before: { enabled: Boolean(before.enabled), scenes: sceneFlags(before) }, changes: input });
+    onCommit(trx, () => invalidateCached('card:config:v1'));
     return { ok: true };
   });
 }

@@ -52,15 +52,23 @@ export async function ensureLocationProjections(db: Knex) {
     await db.schema.createTable('location_catalog_revision', t => { t.integer('id').primary(); t.bigInteger('revision').notNullable(); });
   }
   await db('location_catalog_revision').insert({ id: 1, revision: 0 }).onConflict('id').ignore();
-  await db('location_catalog_revision').insert({ id: 2, revision: 0 }).onConflict('id').ignore();
-  for (const table of ['location_maps', 'location_questions', 'location_capture_drafts', 'location_results', 'location_contributions']) {
-    const revisionId = ['location_results', 'location_contributions'].includes(table) ? 2 : 1;
-    const updateEvent = table === 'location_contributions' ? 'update' : 'update of payload';
+  for (const table of ['location_results', 'location_contributions']) {
     if (pg) {
-      await db.raw(`create or replace function location_catalog_changed_${revisionId}() returns trigger language plpgsql as $$ begin update location_catalog_revision set revision = revision + 1 where id = ${revisionId}; return null; end $$`);
       await db.raw(`drop trigger if exists ${table}_revision on ${table}`);
-      await db.raw(`create trigger ${table}_revision after insert or delete or ${updateEvent} on ${table} for each row execute function location_catalog_changed_${revisionId}()`);
+    } else {
+      for (const event of ['insert', 'delete', 'update']) {
+        await db.raw(`drop trigger if exists ${table}_revision_${event}`);
+      }
+    }
+  }
+  if (pg) await db.raw('drop function if exists location_catalog_changed_2()');
+  for (const table of ['location_maps', 'location_questions', 'location_capture_drafts']) {
+    const updateEvent = 'update of payload';
+    if (pg) {
+      await db.raw(`create or replace function location_catalog_changed_1() returns trigger language plpgsql as $$ begin update location_catalog_revision set revision = revision + 1 where id = 1; return null; end $$`);
+      await db.raw(`drop trigger if exists ${table}_revision on ${table}`);
+      await db.raw(`create trigger ${table}_revision after insert or delete or ${updateEvent} on ${table} for each row execute function location_catalog_changed_1()`);
     } else for (const event of ['insert', 'delete', updateEvent]) await db.raw(
-      `create trigger if not exists ${table}_revision_${event.split(' ')[0]} after ${event} on ${table} begin update location_catalog_revision set revision = revision + 1 where id = ${revisionId}; end`);
+      `create trigger if not exists ${table}_revision_${event.split(' ')[0]} after ${event} on ${table} begin update location_catalog_revision set revision = revision + 1 where id = 1; end`);
   }
 }

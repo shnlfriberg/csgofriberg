@@ -64,6 +64,27 @@ export async function decodeProgress(payload: string, connection: Knex = db): Pr
   return await decodeReplay(payload, connection) as unknown as GameState;
 }
 
+const MAX_SNAPSHOT_CACHE = 500;
+const CONTENT_HASH = /^[a-f0-9]{64}$/;
+const snapshotCache = new Map<string, any>();
+
+function getSnapshotCache(hash: string): any | undefined {
+  if (!snapshotCache.has(hash)) return undefined;
+  const val = snapshotCache.get(hash);
+  snapshotCache.delete(hash);
+  snapshotCache.set(hash, val);
+  return val;
+}
+
+function setSnapshotCache(hash: string, val: any): void {
+  if (!CONTENT_HASH.test(hash)) return;
+  snapshotCache.delete(hash);
+  snapshotCache.set(hash, val);
+  while (snapshotCache.size > MAX_SNAPSHOT_CACHE) {
+    snapshotCache.delete(snapshotCache.keys().next().value!);
+  }
+}
+
 export async function decodeReplay(payload: string, connection: Knex = db): Promise<ReplayRecord> {
   const record = JSON.parse(payload);
   if (record.storageVersion !== 2) return record;
@@ -77,18 +98,34 @@ export async function decodeReplay(payload: string, connection: Knex = db): Prom
   references(record, pending);
   // Load each reference layer in bounded batches, including nested snapshots.
   while (pending.size) {
-    const hashes = [...pending];
-    pending = new Set();
-    for (let i = 0; i < hashes.length; i += 100) {
-      const batch = hashes.slice(i, i + 100);
-      const rows = await connection('location_replay_snapshots').whereIn('hash', batch).select('hash', 'payload');
-      for (const row of rows) snapshots.set(row.hash, JSON.parse(row.payload));
-      for (const hash of batch) {
-        if (!snapshots.has(hash)) throw new Error(`LOCATION_REPLAY_SNAPSHOT_MISSING:${hash}`);
-        references(snapshots.get(hash), pending);
+    const uncached: string[] = [];
+    for (const hash of pending) {
+      const hit = getSnapshotCache(hash);
+      if (hit !== undefined) {
+        snapshots.set(hash, hit);
+        references(hit, pending);
+      } else {
+        uncached.push(hash);
       }
     }
     for (const hash of snapshots.keys()) pending.delete(hash);
+    if (!uncached.length) break;
+    const nextPending = new Set<string>();
+    for (let i = 0; i < uncached.length; i += 100) {
+      const batch = uncached.slice(i, i + 100);
+      const rows = await connection('location_replay_snapshots').whereIn('hash', batch).select('hash', 'payload');
+      for (const row of rows) {
+        const parsed = JSON.parse(row.payload);
+        setSnapshotCache(row.hash, parsed);
+        snapshots.set(row.hash, parsed);
+      }
+      for (const hash of batch) {
+        if (!snapshots.has(hash)) throw new Error(`LOCATION_REPLAY_SNAPSHOT_MISSING:${hash}`);
+        references(snapshots.get(hash), nextPending);
+      }
+    }
+    for (const hash of snapshots.keys()) nextPending.delete(hash);
+    pending = nextPending;
   }
   const cache = new Map<string, any>();
   const unpack = (value: any, path = new Set<string>()): any => {

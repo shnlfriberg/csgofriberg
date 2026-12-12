@@ -4,6 +4,7 @@ import type { Knex } from 'knex';
 import { db } from '../db/knex';
 import { HttpError } from '../middleware/common';
 import { guestNameFromKey, userNameFromUsername } from '../services/identityDisplay';
+import { cached, invalidateCached } from '../services/queryCache';
 import { withKeyLock } from './lock';
 import { maps } from './store';
 import { saveQuestion } from './admin/questions';
@@ -234,48 +235,65 @@ export async function reviewSubmission(id: string, rawInput: z.infer<typeof subm
   // Reclaim private source files right after releasing the submission lock;
   // public asset reference scans stay on the background asset-removals worker.
   if (shouldCleanupPrivate) {
+    await invalidateCached('location:contributor-leaderboard');
     await cleanupSubmissionAssets(20, { flushPublic: false }).catch(error => console.error('[location:submission-cleanup]', error));
   }
   return result;
 }
 
 export async function claimSubmissions(guestKey: string, userId: number, name: string): Promise<number> {
-  return withKeyLock('location:submissions', () => db.transaction(async trx => {
-    let claimed = 0;
+  const claimed = await withKeyLock('location:submissions', () => db.transaction(async trx => {
+    let count = 0;
     for (const table of ['location_submissions', 'location_contributions']) {
-      claimed += Number(await trx(table).where({ identity_key: `g:${guestKey}` })
+      count += Number(await trx(table).where({ identity_key: `g:${guestKey}` })
         .update({ identity_key: `u:${userId}`, user_id: userId, guest_key: null, name }));
     }
     await trx('location_submission_reviews').where({ identity_key: `g:${guestKey}` }).update({ identity_key: `u:${userId}` });
-    return claimed;
+    return count;
   }));
+  if (claimed > 0) await invalidateCached('location:contributor-leaderboard');
+  return claimed;
 }
 
 export async function contributorLeaderboard(owner: Identity, page: number): Promise<ContributorBoard> {
-  const counts = db('location_contributions as c')
-    .leftJoin('users as u', 'u.id', 'c.user_id').leftJoin('guest_accounts as g', 'g.guest_key', 'c.guest_key')
-    .where(q => q.whereNull('c.user_id').orWhere('u.leaderboard_hidden', false))
-    .whereNull('u.banned_at').whereNull('g.banned_at')
-    .select('c.identity_key', 'c.user_id', 'c.guest_key', 'u.username').min({ name: 'c.name' })
-    .groupBy('c.identity_key', 'c.user_id', 'c.guest_key', 'u.username').count({ accepted: 'c.id' });
-  const ranked = () => db.with('ranked', db.from(counts.clone().as('counts')).select('*', db.raw('rank() over (order by accepted desc) as rank'))).from('ranked');
-  const rows = await ranked().orderBy('accepted', 'desc').orderBy('identity_key').offset((page - 1) * 50).limit(51);
-  const pageRows = rows.slice(0, 50);
-  const ownInPage = pageRows.find(row => row.identity_key === owner.key);
+  const rankedRows = await cached('location:contributor-leaderboard', 60, async () => {
+    const counts = db('location_contributions as c')
+      .leftJoin('users as u', 'u.id', 'c.user_id').leftJoin('guest_accounts as g', 'g.guest_key', 'c.guest_key')
+      .where(q => q.whereNull('c.user_id').orWhere('u.leaderboard_hidden', false))
+      .whereNull('u.banned_at').whereNull('g.banned_at')
+      .select('c.identity_key', 'c.user_id', 'c.guest_key', 'u.username').min({ name: 'c.name' })
+      .groupBy('c.identity_key', 'c.user_id', 'c.guest_key', 'u.username').count({ accepted: 'c.id' });
+    const rows = await db.with('ranked', db.from(counts.as('counts')).select('*', db.raw('rank() over (order by accepted desc) as rank')))
+      .from('ranked')
+      .orderBy('accepted', 'desc')
+      .orderBy('identity_key');
+    return rows.map((row: any) => ({
+      identityKey: String(row.identity_key),
+      id: createHash('sha256').update(row.identity_key).digest('hex').slice(0, 24),
+      displayId: row.username ? userNameFromUsername(row.username) : row.guest_key ? guestNameFromKey(row.guest_key) : row.name,
+      accepted: Number(row.accepted),
+      rank: Number(row.rank),
+    }));
+  });
+  const start = (page - 1) * 50;
+  const pageRows = rankedRows.slice(start, start + 50);
+  const ownEntry = rankedRows.find(row => row.identityKey === owner.key);
   let ownAccepted: number;
   let ownRank: number | null;
-  if (ownInPage) {
-    ownAccepted = Number(ownInPage.accepted);
-    ownRank = Number(ownInPage.rank);
+  if (ownEntry) {
+    ownAccepted = ownEntry.accepted;
+    ownRank = ownEntry.rank;
   } else {
     ownAccepted = await acceptedSubmissionCount(owner.key);
-    const own = ownAccepted > 0 ? await ranked().where({ identity_key: owner.key }).first() : null;
-    ownRank = own ? Number(own.rank) : null;
+    ownRank = null;
   }
-  return { items: pageRows.map(row => ({
-    id: createHash('sha256').update(row.identity_key).digest('hex').slice(0, 24),
-    displayId: row.username ? userNameFromUsername(row.username) : row.guest_key ? guestNameFromKey(row.guest_key) : row.name,
-    accepted: Number(row.accepted), rank: Number(row.rank), me: row.identity_key === owner.key,
-  })), currentUser: { displayId: owner.name, accepted: ownAccepted, rank: ownRank },
-  page, hasNext: rows.length > 50 };
+  return {
+    items: pageRows.map(({ identityKey, ...row }) => ({
+      ...row,
+      me: identityKey === owner.key,
+    })),
+    currentUser: { displayId: owner.name, accepted: ownAccepted, rank: ownRank },
+    page,
+    hasNext: rankedRows.length > start + 50,
+  };
 }

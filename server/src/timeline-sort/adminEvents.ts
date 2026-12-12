@@ -30,23 +30,51 @@ function eventRow(card: SourceCard) {
   return { id, text_cn, text_en, date, category, news_url, importance: card.importance ?? null, enabled: card.enabled !== false };
 }
 
+interface EventIndex {
+  version: string;
+  playableCount: number;
+  entries: Array<{
+    card: SourceCard;
+    search: string;
+    importance: string;
+    enabled: boolean;
+  }>;
+}
+let cachedIndex: EventIndex | undefined;
+function getEventIndex(version: string, cards: SourceCard[]): EventIndex {
+  if (cachedIndex?.version === version) return cachedIndex;
+  const sorted = [...cards].sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id, 'en'));
+  let playableCount = 0;
+  const entries = sorted.map((card) => {
+    if (difficulties.some((mode) => playable(card, mode))) playableCount++;
+    const search = [
+      card.id, card.text_cn, card.text_en, card.date, card.category, card.event_key,
+      card.news_url, card.news_source_id, ...card.entities, ...(card.subject_names ?? []),
+    ]
+      .join(' ')
+      .toLowerCase();
+    return { card, search, importance: card.importance ?? 'ungraded', enabled: card.enabled !== false };
+  });
+  cachedIndex = { version, playableCount, entries };
+  return cachedIndex;
+}
+
 export async function listEvents(query: z.output<typeof eventQuery>) {
   const current = await db('timeline_catalog').where({ id: 1 }).first('version', 'revision');
   const { cards } = await loadRelease(db, current.version);
+  const index = getEventIndex(current.version, cards);
   const terms = query.q.toLowerCase().split(/\s+/u).filter(Boolean);
-  const matches = cards.filter(card => {
-    if (query.importance && (card.importance ?? 'ungraded') !== query.importance) return false;
-    if (query.status && (card.enabled !== false) !== (query.status === 'enabled')) return false;
-    if (!terms.length) return true;
-    const text = [card.id, card.text_cn, card.text_en, card.date, card.category, card.event_key,
-      card.news_url, card.news_source_id, ...card.entities, ...(card.subject_names ?? [])].join(' ').toLowerCase();
-    return terms.every(term => text.includes(term));
-  });
-  matches.sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id, 'en'));
+  const matches: SourceCard[] = [];
+  for (const entry of index.entries) {
+    if (query.importance && entry.importance !== query.importance) continue;
+    if (query.status && entry.enabled !== (query.status === 'enabled')) continue;
+    if (terms.length && !terms.every((term) => entry.search.includes(term))) continue;
+    matches.push(entry.card);
+  }
   const offset = (query.page - 1) * query.pageSize;
   return {
     version: current.version, revision: Number(current.revision), page: query.page, pageSize: query.pageSize,
-    playableCount: cards.filter(card => difficulties.some(mode => playable(card, mode))).length,
+    playableCount: index.playableCount,
     total: matches.length, items: matches.slice(offset, offset + query.pageSize).map(eventRow),
   };
 }

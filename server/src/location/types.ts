@@ -7,6 +7,8 @@ export interface RoomState extends CoreRoomState {
   mapsHash?: string | null;
   /** Identities with a page still on protocol v1 (opened before the upgrade). */
   v1Seats?: string[];
+  /** Epoch ms deadline for automatic rematch polling after a game finishes. */
+  rematchUntil?: number;
 }
 
 /**

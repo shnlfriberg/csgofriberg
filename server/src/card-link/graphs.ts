@@ -13,7 +13,8 @@ import {
 } from "@friberg/card-link-core";
 import { db } from "../db/knex";
 import { HttpError } from "../middleware/common";
-import { fingerprint, lockRow, transaction } from "./transaction";
+import { fingerprint, lockRow, onCommit, transaction } from "./transaction";
+import { invalidateCached } from '../services/queryCache';
 import { careerSchema, type Career } from "./careers";
 import { auditOperation } from './operations';
 import { observe } from './metrics';
@@ -24,21 +25,22 @@ export async function loadGraph(
   version: string,
   reader: Knex | Knex.Transaction = db,
 ): Promise<Loaded> {
+  const cachedTask = cache.get(version);
+  if (cachedTask) {
+    observe('graph_cache_hit');
+    cache.delete(version);
+    cache.set(version, cachedTask);
+    return cachedTask;
+  }
+  observe('graph_cache_miss');
   if (reader !== db) {
+    // Do not populate the shared cache from an uncommitted transaction.
     const row = await reader("card_graphs").where({ version }).first();
     if (!row) throw new HttpError(503, "CARD_GRAPH_MISSING");
     const data: GraphData = JSON.parse(row.payload);
     return { data, index: graphIndex(data) };
   }
-  let task = cache.get(version);
-  if (task) {
-    observe('graph_cache_hit');
-    cache.delete(version);
-    cache.set(version, task);
-    return task;
-  }
-  observe('graph_cache_miss');
-  task = (async () => {
+  const task = (async () => {
     const row = await reader("card_graphs").where({ version }).first();
     if (!row) throw new HttpError(503, "CARD_GRAPH_MISSING");
     const data: GraphData = JSON.parse(row.payload);
@@ -307,6 +309,7 @@ export async function publishGraph(version: string, actor: number | null = null)
       .update({ graph_version: version, enabled: true });
     if (!g.published_at) await trx('card_graphs').where({ version }).update({ published_at: Date.now() });
     await auditOperation(trx, 'publish', actor, { before: c.graph_version, version });
+    onCommit(trx, () => invalidateCached('card:config:v1'));
     return { version };
   });
 }
@@ -327,6 +330,7 @@ export async function rollbackGraph(version: string, expectedVersion: string, re
     // sources, current daily questions and historical versions remain intact.
     await trx('card_catalog').where({ id: 1 }).update({ graph_version: version });
     await auditOperation(trx, 'rollback', actor, { before: expectedVersion, version, reason });
+    onCommit(trx, () => invalidateCached('card:config:v1'));
     return { version };
   });
 }

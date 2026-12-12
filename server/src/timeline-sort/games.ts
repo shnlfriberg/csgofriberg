@@ -3,13 +3,14 @@ import { SINGLE_GAME_TTL_SECONDS } from '../services/singleGameStore';
 import { randomUUID } from 'node:crypto';
 import type { Knex } from 'knex';
 import { db } from '../db/knex';
-import { lockRow, transaction } from '../card-link/transaction';
+import { lockRow, onCommit, transaction } from '../card-link/transaction';
 import { HttpError } from '../middleware/common';
 import type { SoloVariantAdapter } from '../services/soloGames';
 import { recordCareer } from './career';
 import { requireNewGames } from './features';
 import { newDeck } from './catalog';
 import { difficulty, grade, handSize, submission, type Deck, type HandSize, type Mode } from './rules';
+import { invalidateDailyBoard, invalidateTimelineSummary } from './stats';
 
 export interface Owner {
   key: string;
@@ -110,8 +111,8 @@ async function startIn(trx: Knex.Transaction, owner: Owner, mode: Mode, scene: '
   }
   return gameView(row);
 }
-export function gameView(row: any) {
-  const deck: Deck = JSON.parse(row.deck);
+export function gameView(row: any, parsedDeck?: Deck) {
+  const deck: Deck = parsedDeck ?? JSON.parse(row.deck);
   const result = row.status === 'finished' ? JSON.parse(row.answer) : null;
   return {
     gameId: String(row.id),
@@ -173,7 +174,8 @@ export async function submitIn(
     return gameView(row);
   }
   if (row.status !== 'playing') throw new HttpError(409, 'STALE_ROUND');
-  const result = grade(JSON.parse(row.deck), p.data.order);
+  const deck: Deck = JSON.parse(row.deck);
+  const result = grade(deck, p.data.order);
   const patch = {
     status: scene === 'friend' ? 'sealed' : 'finished',
     score: result.score,
@@ -184,15 +186,21 @@ export async function submitIn(
     answer: JSON.stringify({ ...result, requestId: p.data.requestId, ...(autoSubmitted ? { autoSubmitted: true } : {}) }),
   };
   await trx('timeline_games').where({ id }).update(patch);
-  await recordCareer(trx, id, JSON.parse(row.deck));
-  return gameView({ ...row, ...patch });
+  await recordCareer(trx, id, deck);
+  onCommit(trx, async () => {
+    const tasks: Promise<void>[] = [invalidateTimelineSummary(owner.key, row.mode, row.size, scene)];
+    if (scene === 'daily' && row.day) tasks.push(invalidateDailyBoard(row.day, row.mode, row.size));
+    await Promise.all(tasks);
+  });
+  return gameView({ ...row, ...patch }, deck);
 }
 async function abandon(id: string, owner: Owner) {
-  await owned(id, owner, 'practice');
+  const existing = await owned(id, owner, 'practice');
   await db('timeline_games')
     .where({ id, status: 'playing' })
     .where('expires_at', '>', Date.now())
     .update({ slot: null, expires_at: null, solo_left_at: null, solo_draft: null, status: 'abandoned', finished_at: Date.now() });
+  await invalidateTimelineSummary(owner.key, existing.mode, existing.size, 'practice');
   return gameView(await owned(id, owner, 'practice'));
 }
 const soloCommand = z.discriminatedUnion('action', [
@@ -214,6 +222,7 @@ async function command(owner: Owner, id: string, body: unknown) {
       if (row.status === 'playing') {
         await trx('timeline_games').where({ id }).update({ status: 'abandoned', slot: null, expires_at: null,
           solo_draft: null, solo_left_at: null, finished_at: Date.now() });
+        onCommit(trx, () => invalidateTimelineSummary(owner.key, row.mode, row.size, 'practice'));
       } else if (row.status !== 'finished') throw new HttpError(409, 'STALE_ROUND');
       const next = await startIn(trx, owner, row.mode, 'practice', row.size);
       await trx('timeline_games').where({ id }).update({ replacement_id: next.gameId });

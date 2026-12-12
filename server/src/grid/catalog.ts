@@ -4,6 +4,7 @@ import type { Knex } from 'knex';
 import { fingerprint, lockRow } from '../card-link/transaction';
 import { HttpError } from '../middleware/common';
 import { directory, gridRecord, updateAccess } from './directory';
+import { invalidateCatalogVersion } from './playerList';
 import { generate, headerKey, type Header, type Group, type Person, type Difficulty } from './rules';
 
 const media = z.string().regex(/^[a-f0-9]{64}$/);
@@ -352,6 +353,7 @@ export async function activateEdition(k: Knex.Transaction, version: string, revi
     await updateAccess(k, edition.records ?? await directory(k));
   await k('grid_catalog').where({ id: 1 }).update({ version, revision });
   await k('grid_catalog_history').insert({ version, revision, actor, created_at: Date.now() });
+  invalidateCatalogVersion();
 }
 export async function change(
   k: Knex.Transaction,

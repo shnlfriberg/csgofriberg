@@ -1,12 +1,15 @@
-import { transaction, lockRow } from '../card-link/transaction';
+import { transaction, lockRow, onCommit } from '../card-link/transaction';
 import { slotMode } from './games';
+import type { HandSize } from './rules';
+import { invalidateDailyBoard, invalidateTimelineSummary } from './stats';
 // The site's existing authenticated claim flow validates ownership of the guest cookie.
 export async function claimTimeline(guestKey: string, userId: number, name: string) {
   return transaction(async (trx) => {
     const owner = 'u:' + userId,
       guest = 'g:' + guestKey;
-    await lockRow(trx, 'timeline_catalog', { id: 1 });
     const rows = await trx('timeline_games').where({ owner: guest }).whereNull('user_id');
+    const summaryTargets: Array<{ owner: string; mode?: string; hand?: number; scene?: string }> = [];
+    const dailyTargets: Array<{ day: string; mode: string; hand: HandSize }> = [];
     for (const row of rows) {
       // The room keeps the original seat until reveal. A claimed seat remains private.
       const patch: Record<string, unknown> = { user_id: userId, display_name: name };
@@ -38,6 +41,21 @@ export async function claimTimeline(guestKey: string, userId: number, name: stri
         }
       }
       await trx('timeline_games').where({ id: row.id }).update(patch);
+      if (['finished', 'abandoned'].includes(String(patch.status ?? row.status))) {
+        summaryTargets.push({ owner, mode: row.mode, hand: row.size, scene: row.scene });
+        summaryTargets.push({ owner: guest, mode: row.mode, hand: row.size, scene: row.scene });
+      }
+      if (row.scene === 'daily' && row.day && row.status === 'finished') {
+        dailyTargets.push({ day: row.day, mode: row.mode, hand: row.size });
+      }
+    }
+    if (summaryTargets.length || dailyTargets.length) {
+      onCommit(trx, async () => {
+        await Promise.all([
+          ...summaryTargets.map((t) => invalidateTimelineSummary(t.owner, t.mode, t.hand, t.scene)),
+          ...dailyTargets.map((t) => invalidateDailyBoard(t.day, t.mode, t.hand)),
+        ]);
+      });
     }
     return rows.length;
   });

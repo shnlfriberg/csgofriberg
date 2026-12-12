@@ -175,7 +175,7 @@ export async function ensureCardSchema(k: Knex): Promise<void> {
   });
   await create("card_claims", (t) => {
     t.string("guest_key", 128).primary();
-    t.integer("user_id").notNullable();
+    t.integer("user_id").notNullable().index();
   });
   await create("card_outbox", (t) => {
     t.string("match_id", 36).primary();
@@ -229,8 +229,10 @@ export async function ensureCardSchema(k: Knex): Promise<void> {
   });
   await create("card_reservations", (t) => {
     t.string("identity_key", 128).primary();
-    t.string("match_id", 36).notNullable();
+    t.string("match_id", 36).notNullable().index();
   });
+  await k.raw("CREATE INDEX IF NOT EXISTS card_claims_user_id_index ON card_claims (user_id)");
+  await k.raw("CREATE INDEX IF NOT EXISTS card_reservations_match_id_index ON card_reservations (match_id)");
   if (!(await k.schema.hasColumn('card_graphs', 'source_hash')))
     await k.schema.alterTable('card_graphs', t => t.string('source_hash', 64).nullable());
   if (!(await k.schema.hasColumn('card_graphs', 'published_at'))) {

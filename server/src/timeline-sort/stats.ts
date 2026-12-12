@@ -1,7 +1,7 @@
 import { db } from '../db/knex';
-import { cached } from '../services/queryCache';
+import { cached, invalidateCached } from '../services/queryCache';
 import { HttpError } from '../middleware/common';
-import { gameView } from './games';
+import { gameView, today } from './games';
 import type { HandSize } from './rules';
 export interface Filters {
   mode?: string;
@@ -66,8 +66,29 @@ async function aggregate(owner: string | null, filters: Filters) {
     perfectRate: completed ? perfect / completed : 0,
   };
 }
+const summaryCacheKey = (owner: string, filters: Filters = {}) =>
+  `timeline:summary:v1:${owner}:${filters.mode ?? 'all'}:${filters.hand ?? 'all'}:${filters.scene ?? 'all'}`;
+const dailyBoardCacheKey = (day: string, mode: string, hand: HandSize = 5) =>
+  `timeline:daily-board:v1:${day}:${mode}:${hand}`;
+export async function invalidateTimelineSummary(owner: string, mode?: string, hand?: number, scene?: string) {
+  const modes = mode ? ['all', mode] : ['all'];
+  const hands = hand ? [undefined, hand] : [undefined];
+  const scenes = scene ? ['all', scene] : ['all'];
+  const keys: string[] = [];
+  for (const m of modes) {
+    for (const h of hands) {
+      for (const s of scenes) {
+        keys.push(summaryCacheKey(owner, { mode: m === 'all' ? undefined : m, hand: h as HandSize | undefined, scene: s === 'all' ? undefined : s }));
+      }
+    }
+  }
+  await invalidateCached(...keys);
+}
+export async function invalidateDailyBoard(day: string, mode: string, hand: HandSize = 5) {
+  await invalidateCached(dailyBoardCacheKey(day, mode, hand));
+}
 export function summary(owner: string, filters: Filters = {}) {
-  return aggregate(owner, filters);
+  return cached(summaryCacheKey(owner, filters), 30, () => aggregate(owner, filters));
 }
 export async function statistics(owner: string, filters: Filters) {
   const key = `timeline:stats:v1:${filters.mode ?? 'all'}:${filters.hand ?? 'all'}:${filters.scene ?? 'all'}`;
@@ -97,24 +118,27 @@ export async function replay(owner: string, id: string) {
   return gameView(row);
 }
 export async function dailyBoard(day: string, mode: string, hand: HandSize = 5) {
-  const rows = await db('timeline_games as g')
-    .leftJoin('users as u', 'g.user_id', 'u.id')
-    .leftJoin('guest_accounts as guest', function () {
-      this.onNull('g.user_id').andOn('guest.guest_key', '=', db.raw('substr(g.owner, 3)'));
-    })
-    .whereNull('u.banned_at')
-    .whereNull('guest.banned_at')
-    .whereNotNull('g.slot')
-    .where({ 'g.scene': 'daily', 'g.status': 'finished', 'g.day': day, 'g.mode': mode, 'g.size': hand })
-    .where((q) => q.whereNull('g.user_id').orWhere('u.leaderboard_hidden', false))
-    .orderBy('g.score', 'desc')
-    .orderBy('g.finished_at', 'asc')
-    .orderBy('g.id')
-    .limit(100)
-    .select('g.display_name as name', 'g.score', 'g.size', 'g.size as hand', snapshotRule('g.deck'));
-  let rank = 0;
-  return rows.map((r, i) => {
-    if (!i || r.score !== rows[i - 1].score) rank = i + 1;
-    return { ...r, rank };
+  const ttl = day === today() ? 20 : 3600;
+  return cached(dailyBoardCacheKey(day, mode, hand), ttl, async () => {
+    const rows = await db('timeline_games as g')
+      .leftJoin('users as u', 'g.user_id', 'u.id')
+      .leftJoin('guest_accounts as guest', function () {
+        this.onNull('g.user_id').andOn('guest.guest_key', '=', db.raw('substr(g.owner, 3)'));
+      })
+      .whereNull('u.banned_at')
+      .whereNull('guest.banned_at')
+      .whereNotNull('g.slot')
+      .where({ 'g.scene': 'daily', 'g.status': 'finished', 'g.day': day, 'g.mode': mode, 'g.size': hand })
+      .where((q) => q.whereNull('g.user_id').orWhere('u.leaderboard_hidden', false))
+      .orderBy('g.score', 'desc')
+      .orderBy('g.finished_at', 'asc')
+      .orderBy('g.id')
+      .limit(100)
+      .select('g.display_name as name', 'g.score', 'g.size', 'g.size as hand', snapshotRule('g.deck'));
+    let rank = 0;
+    return rows.map((r, i) => {
+      if (!i || r.score !== rows[i - 1].score) rank = i + 1;
+      return { ...r, rank };
+    });
   });
 }

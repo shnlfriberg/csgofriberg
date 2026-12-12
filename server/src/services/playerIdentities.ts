@@ -1,4 +1,6 @@
 import type { Knex } from 'knex';
+import { db } from '../db/knex';
+import { onPlayerListChanged } from './playerCache';
 
 const historic: Record<string,string[]> = {
   '19698':['pasha'], '19695':['olofm'], '47785':['Magiskb0Y'], '19681':['NBK'],
@@ -6,7 +8,24 @@ const historic: Record<string,string[]> = {
 };
 const key = (s: string) => s.normalize('NFKC').trim().toLowerCase().replace(/[\s_-]+/g,'');
 
-export async function playerIdentities(k: Knex, includeApprovedAliases = false) {
+const IDENTITIES_CACHE_TTL_MS = 30_000;
+type PlayerIdentitiesIndex = {
+  canonical: (id: number) => number | undefined;
+  resolve: (name: string, wiki?: number) => number | undefined;
+  champions: Set<number>;
+  aliases: (id: number) => number[];
+};
+const identitiesCache = new Map<boolean, { value: PlayerIdentitiesIndex; expiresAt: number }>();
+const identitiesInFlight = new Map<boolean, Promise<PlayerIdentitiesIndex>>();
+
+export function invalidatePlayerIdentitiesCache(): void {
+  identitiesCache.clear();
+  identitiesInFlight.clear();
+}
+
+onPlayerListChanged(invalidatePlayerIdentitiesCache);
+
+async function loadPlayerIdentities(k: Knex, includeApprovedAliases: boolean): Promise<PlayerIdentitiesIndex> {
   const rows = await k('players as p').leftJoin('card_career_tenures as t',function () {
     this.on('t.player_id','p.id').andOnVal('t.ordinal','=',0);
   }).orderBy('p.is_enabled','desc').orderBy('p.id')
@@ -45,4 +64,27 @@ export async function playerIdentities(k: Knex, includeApprovedAliases = false) 
     return options.has(person) ? representative.get(person) : undefined;
   }
   return {canonical,resolve,champions,aliases:(id:number) => [...personById.keys()].filter(other=>canonical(other)===canonical(id))};
+}
+
+export async function playerIdentities(k: Knex, includeApprovedAliases = false): Promise<PlayerIdentitiesIndex> {
+  if (process.env.NODE_ENV === 'test' || k !== db) {
+    return loadPlayerIdentities(k, includeApprovedAliases);
+  }
+  const now = Date.now();
+  const hit = identitiesCache.get(includeApprovedAliases);
+  if (hit && hit.expiresAt > now) return hit.value;
+  const pending = identitiesInFlight.get(includeApprovedAliases);
+  if (pending) return pending;
+  const load = loadPlayerIdentities(k, includeApprovedAliases)
+    .then((value) => {
+      identitiesCache.set(includeApprovedAliases, { value, expiresAt: Date.now() + IDENTITIES_CACHE_TTL_MS });
+      return value;
+    })
+    .finally(() => {
+      if (identitiesInFlight.get(includeApprovedAliases) === load) {
+        identitiesInFlight.delete(includeApprovedAliases);
+      }
+    });
+  identitiesInFlight.set(includeApprovedAliases, load);
+  return load;
 }

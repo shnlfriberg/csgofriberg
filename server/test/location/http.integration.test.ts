@@ -7,6 +7,7 @@ import { config } from '../../src/config';
 import { initDb } from '../../src/db/init';
 import { db } from '../../src/db/knex';
 import { initRedis } from '../../src/redis';
+import { invalidateCached } from '../../src/services/queryCache';
 import { errorHandler } from '../../src/middleware/common';
 import locationRoutes from '../../src/location/routes';
 import { loadGame, saveGame } from '../../src/location/store';
@@ -110,6 +111,7 @@ describe('location HTTP lifecycle', () => {
       const before = await db('location_results').whereIn('user_id', ids).orderBy('user_id');
       expect((await req(`/leaderboard?date=${date}`)).data.items.map((p: any) => p.score)).toEqual([5000]);
       await db('users').where({ id: ids[1] }).update({ banned_at: null });
+      await invalidateCached(`location:leaderboard:${date}:normal`);
       expect((await req(`/leaderboard?date=${date}`)).data.items.map((p: any) => [p.score, p.rank])).toEqual([[10000, 1], [5000, 2]]);
       expect(await db('location_results').whereIn('user_id', ids).orderBy('user_id')).toEqual(before);
     } finally {

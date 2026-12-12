@@ -1,6 +1,6 @@
 import { HttpError } from '../middleware/common';
 import { score } from './rules';
-import { publicPlayerKey } from './publicIdentity';
+import { publicMaps, publicPlayerKey, publicRound } from './publicIdentity';
 import type { RoomState, RoomView } from './types';
 
 export function roomView(
@@ -12,12 +12,16 @@ export function roomView(
   const me = room.players.find((p) => p.identity.key === identity);
   if (!me) throw new HttpError(403, 'FORBIDDEN');
   const key = (identityKey: string) => publicPlayerKey(room.gameId, identityKey);
-  const results = common?.results ?? room.players.map((p) => ({
+  const rawResults = common?.results ?? room.players.map((p) => ({
     key: key(p.identity.key),
     name: p.identity.name,
     rounds: p.guesses.map((guess, index) =>
       score(room.questions[index], guess, room.maps, index + 1)
     ),
+  }));
+  const results = rawResults.map((result) => ({
+    ...result,
+    rounds: result.rounds.map(publicRound),
   }));
   const scores = results.map((result) =>
     result.rounds.reduce((sum, round) => sum + round.score, 0)
@@ -37,7 +41,7 @@ export function roomView(
     difficulty: room.difficulty,
     duration: room.duration,
     round: room.round,
-    maps: room.maps,
+    maps: publicMaps(room.maps),
     question: ['preparing', 'playing'].includes(room.status)
       ? {
           round: room.round,

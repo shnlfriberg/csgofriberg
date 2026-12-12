@@ -82,10 +82,11 @@ export async function ensureChainSchema(k: Knex) {
   await create('chain_rooms', (t) => {
     t.uuid('id').primary();
     t.string('code', 5).unique();
-    t.string('status').notNullable();
+    t.string('status').notNullable().index();
     t.bigInteger('due_at').notNullable().index();
     t.text('payload').notNullable();
   });
+  await k.raw('CREATE INDEX IF NOT EXISTS chain_rooms_status_index ON chain_rooms (status)');
   await create('chain_queue', (t) => {
     t.string('owner').primary();
     t.bigInteger('joined_at').notNullable().index();

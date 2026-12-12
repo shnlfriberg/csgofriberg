@@ -799,8 +799,6 @@ export async function rematchMatch(id: string, owner: Owner | null, wanted?: boo
   // Resolve before the SQL transaction: another game's adapter may read SQL.
   const occupied = new Map(await Promise.all(snapshot.rows.map(async row => [row.identity_key, await resolveOccupancy(row.identity_key)] as const)));
   return transaction(async trx => {
-    // Same lock order as creation; publication cannot change the graph mid-create.
-    const catalog = await lockRow(trx, 'card_catalog', { id: 1 });
     const raw = await lockRow(trx, 'card_matches', { id });
     if (!raw) throw new HttpError(404, 'CARD_MATCH_NOT_FOUND');
     const m: Match = JSON.parse(raw.payload);
@@ -826,7 +824,10 @@ export async function rematchMatch(id: string, owner: Owner | null, wanted?: boo
       const previous = JSON.stringify(m.rematch);
       m.rematch = voteRematch(m.rematch, keys, owner?.key, wanted);
       if (rematchUnanimous(m.rematch)) {
-        requireScene(catalog, 'friend');
+        const catQuery = trx('card_catalog').where({ id: 1 });
+        if (trx.client.config.client === 'pg') catQuery.forShare();
+        const catalog = await catQuery.first();
+        requireScene(catalog ?? {}, 'friend');
         const g = await loadGraph(catalog.graph_version, trx);
         const owners = candidates.filter(seat => keys.includes(seat.owner.key)).map(seat => seat.owner);
         owners.sort((a, b) => Number(b.key === m.host) - Number(a.key === m.host));

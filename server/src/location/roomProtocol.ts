@@ -110,7 +110,7 @@ export function emitRevision(io: Server, room: RoomState, changes: RoomChanges, 
   if (!room.players.length) return;
   if (changes.sections.has('reset')) {
     for (const player of room.players) {
-      emitTo(io, seatChannel(room.id, player.identity.key), 'location:room', v2View(room, player.identity.key), 'location.v2.full');
+      emitTo(io, seatChannel(room.id, player.identity.key), 'location:room', v2View(room, player.identity.key, { includeMaps: !changes.mapsUnchanged }), 'location.v2.full');
       if (room.v1Seats?.includes(player.identity.key))
         emitTo(io, v1Channel(room.id, player.identity.key), 'location:room', roomView(room, player.identity.key), 'location.v1.full');
     }

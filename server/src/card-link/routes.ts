@@ -1,6 +1,6 @@
 import { reviewPreview } from "./reviewPreview";
 import { careerFileSchema, importCareerFile } from './careerFiles';
-import { cardDirectory } from './directory';
+import { cachedCardDirectory } from './directory';
 import { dailyLeaderboard } from "./leaderboard";
 import { config } from "../config";
 import { identityKeys, matchOwner } from "./claims";
@@ -13,10 +13,10 @@ import {
   requireAdmin,
   userNameFromUsername,
 } from "../middleware/auth";
-import { asyncHandler, HttpError, validateBody, validateQuery } from "../middleware/common";
+import { asyncHandler, HttpError, validateBody, validateParams, validateQuery } from "../middleware/common";
 import { rateLimit, requestIdentity } from "../middleware/rateLimit";
 import { db } from "../db/knex";
-import { RULES } from "@friberg/card-link-core";
+import { cached } from "../services/queryCache";
 import {
   createMatch,
   readView,
@@ -38,7 +38,7 @@ import {
   reviewCareer,
 } from "./careers";
 import { loadGraph, publishGraph, rollbackGraph } from "./graphs";
-import { configureScenes, sceneFlags } from './operations';
+import { cachedCardConfig, configureScenes } from './operations';
 import { metricsSnapshot } from './metrics';
 import type { Owner } from "./types";
 import { notifyMatch } from "./socket";
@@ -58,9 +58,17 @@ export function ownerOf(req: Request): Owner {
 }
 const router = Router();
 const pageQuery = z.object({
-  page: z.coerce.number().int().min(0).max(100000).default(0),
+  page: z.coerce.number().int().min(0).max(500).default(0),
   status: z.enum(['pending', 'conflict']).optional(),
 }).strict();
+const idParams = z.object({ id: z.uuid() });
+const createLimiter = rateLimit({
+  name: "card-create",
+  limit: 6,
+  windowSeconds: 60,
+  key: requestIdentity,
+  failClosed: true,
+});
 const leaderboardQuery = z.object({ variant: variantSchema.default('unlimited') }).strict();
 const dailyLeaderboardQuery = leaderboardQuery.extend({ day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() });
 router.use(optionalAuth);
@@ -81,12 +89,12 @@ router.get(
   asyncHandler(async (_req, res) => {
     // Short private cache: scene switches still reach pages within 30 s.
     res.set("Cache-Control", "private, max-age=30");
-    const c = await db("card_catalog").where({ id: 1 }).first();
-    res.json({ enabled: Boolean(c?.enabled && c.graph_version), scenes: sceneFlags(c ?? {}), rules: RULES });
+    res.json(await cachedCardConfig());
   }),
 );
 router.post(
   "/matches",
+  createLimiter,
   validateBody(createMatchSchema),
   asyncHandler(async (req, res) => {
     const { scene, variant, difficulty, duration, requestId } = req.body;
@@ -124,13 +132,14 @@ router.get(
 );
 router.get(
   "/matches/:id",
+  validateParams(idParams),
   asyncHandler(async (req, res) =>
     res.json(await readView(req.params.id, ownerOf(req))),
   ),
 );
-const directoryCache = new Map<string, { body: string; expiresAt: number }>();
 router.get(
   "/matches/:id/directory",
+  validateParams(idParams),
   asyncHandler(async (req, res) => {
     // Membership only (indexed seat lookup); the directory itself is the same
     // for every member of a graph version and variant, so it is cached.
@@ -138,21 +147,15 @@ router.get(
     const seat = await db("card_seats").where({ match_id: req.params.id, identity_key: owner.key }).first("identity_key");
     if (!seat) throw new HttpError(403, "FORBIDDEN");
     const m = await getMatch(req.params.id);
-    const cacheKey = `${m.questions[0].graphVersion}:${m.variant}`;
-    let cached = directoryCache.get(cacheKey);
-    if (!cached || cached.expiresAt <= Date.now()) {
-      const g = await loadGraph(m.questions[0].graphVersion);
-      cached = { body: JSON.stringify({ version: g.data.version, players: await cardDirectory(g.data.players, m.variant) }), expiresAt: Date.now() + 60_000 };
-      directoryCache.set(cacheKey, cached);
-      if (directoryCache.size > 32) directoryCache.delete(directoryCache.keys().next().value!);
-    }
+    const entry = await cachedCardDirectory(m.questions[0].graphVersion, m.variant);
     // Revalidated with Express's ETag (304 without a body when unchanged).
     res.set("Cache-Control", "private, max-age=300");
-    res.type("application/json").send(cached.body);
+    res.type("application/json").send(entry.body);
   }),
 );
 router.post(
   "/matches/:id/commands",
+  validateParams(idParams),
   validateBody(commandSchema),
   asyncHandler(async (req, res) => {
     const result = await commandMatch(req.params.id, ownerOf(req), req.body);
@@ -162,6 +165,7 @@ router.post(
 );
 router.post(
   "/matches/:id/control",
+  validateParams(idParams),
   validateBody(
     z
       .object({ action: z.enum(["ready", "start", "leave"]), requestId })
@@ -208,19 +212,20 @@ router.get(
   asyncHandler(async (req, res) => {
     if (!config.showLeaderboard) throw new HttpError(404, "FEATURE_DISABLED");
     const variant = variantSchema.parse(req.query.variant ?? "unlimited");
-    const rows = await db("card_ratings as r")
-      .join("users as u", "u.id", "r.user_id")
-      .where({ "r.variant": variant, "u.leaderboard_hidden": false })
-      .whereNull("u.banned_at")
-      .orderBy("r.rating", "desc")
-      .limit(100)
-      .select("u.username", "r.rating");
-    res.json(
-      rows.map((r) => ({
+    const list = await cached(`card:leaderboard:v1:${variant}`, 45, async () => {
+      const rows = await db("card_ratings as r")
+        .join("users as u", "u.id", "r.user_id")
+        .where({ "r.variant": variant, "u.leaderboard_hidden": false })
+        .whereNull("u.banned_at")
+        .orderBy("r.rating", "desc")
+        .limit(100)
+        .select("u.username", "r.rating");
+      return rows.map((r) => ({
         username: userNameFromUsername(r.username),
         rating: r.rating,
-      })),
-    );
+      }));
+    });
+    res.json(list);
   }),
 );
 router.get(
@@ -232,7 +237,7 @@ router.get(
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/)
       .parse(req.query.day ?? today());
-    res.json(await dailyLeaderboard(variant, day));
+    res.json(await cached(`card:daily-lb:v1:${variant}:${day}`, 45, () => dailyLeaderboard(variant, day)));
   }),
 );
 export default router;
@@ -334,6 +339,7 @@ adminCardRoutes.post('/rollback',
   asyncHandler(async (req, res) => res.json(await rollbackGraph(req.body.version, req.body.expectedVersion, req.body.reason, req.user!.id))));
 adminCardRoutes.post(
   "/outbox/:id/retry",
+  validateParams(idParams),
   asyncHandler(async (req, res) => {
     await db("card_outbox")
       .where({ match_id: req.params.id })

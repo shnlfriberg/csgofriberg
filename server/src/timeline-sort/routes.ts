@@ -19,17 +19,66 @@ const id = z.object({ id: z.string().uuid() });
 const mode = z.object({ mode: difficulty, hand: handSize.default(5) }).strict();
 const queryHand = z.coerce.number().pipe(handSize);
 const boardQuery = mode.extend({ hand: queryHand.default(5), day: z.iso.date().optional() });
-export const timelineRoutes = Router();
-timelineRoutes.get(
-  '/media/:hash',
+const MEDIA_MAX_ENTRIES = 500;
+const MEDIA_MAX_BYTES = 10 * 1024 * 1024;
+const mediaCache = new Map<string, Buffer>();
+let mediaCacheBytes = 0;
+const mediaMissing = new Map<string, number>();
+function getMediaCache(key: string) {
+  const hit = mediaCache.get(key);
+  if (!hit) return undefined;
+  mediaCache.delete(key);
+  mediaCache.set(key, hit);
+  return hit;
+}
+function setMediaCache(key: string, buf: Buffer) {
+  if (buf.byteLength > MEDIA_MAX_BYTES) return;
+  const prev = mediaCache.get(key);
+  if (prev) {
+    mediaCache.delete(key);
+    mediaCacheBytes -= prev.byteLength;
+  }
+  mediaCache.set(key, buf);
+  mediaCacheBytes += buf.byteLength;
+  while (mediaCache.size > MEDIA_MAX_ENTRIES || mediaCacheBytes > MEDIA_MAX_BYTES) {
+    const oldestKey = mediaCache.keys().next().value!;
+    const oldest = mediaCache.get(oldestKey)!;
+    mediaCache.delete(oldestKey);
+    mediaCacheBytes -= oldest.byteLength;
+  }
+}
+
+export const timelineMedia = Router();
+timelineMedia.get(
+  '/:hash',
+  rateLimit({ name: 'timeline-media', limit: 120, windowSeconds: 60, key: requestIdentity, failClosed: true }),
   validateParams(z.object({ hash: z.string().regex(/^[a-f0-9]{64}$/) })),
   asyncHandler(async (req, res) => {
-    const row = await db('timeline_media').where({ hash: req.params.hash }).first('bytes');
-    if (!row) throw new HttpError(404, 'NOT_FOUND');
+    const hash = req.params.hash;
+    const cachedBuf = getMediaCache(hash);
+    if (cachedBuf) {
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      res.type('image/webp').send(cachedBuf);
+      return;
+    }
+    const missUntil = mediaMissing.get(hash);
+    if (missUntil && missUntil > Date.now()) throw new HttpError(404, 'NOT_FOUND');
+    if (missUntil) mediaMissing.delete(hash);
+    const row = await db('timeline_media').where({ hash }).first('bytes');
+    if (!row) {
+      mediaMissing.delete(hash);
+      mediaMissing.set(hash, Date.now() + 30_000);
+      while (mediaMissing.size > MEDIA_MAX_ENTRIES) mediaMissing.delete(mediaMissing.keys().next().value!);
+      throw new HttpError(404, 'NOT_FOUND');
+    }
+    const buf = Buffer.from(row.bytes);
+    setMediaCache(hash, buf);
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-    res.type('image/webp').send(Buffer.from(row.bytes));
+    res.type('image/webp').send(buf);
   }),
 );
+
+export const timelineRoutes = Router();
 timelineRoutes.use(
   optionalAuth,
   rateLimit({
@@ -118,6 +167,10 @@ timelineStats.use(
     failClosed: true,
   }),
 );
+timelineStats.use((_req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store');
+  next();
+});
 const filters = z
   .object({
     variant: z.literal('timeline-sort'),
@@ -131,7 +184,6 @@ timelineStats.get(
   '/me',
   validateQuery(filters),
   asyncHandler(async (req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
     res.json(await statistics(requestOwner(req).key, filters.parse(req.query)));
   }),
 );
@@ -152,7 +204,17 @@ timelineStats.get(
 );
 
 export const timelineAdmin = Router();
-timelineAdmin.use(requireAuth, requireAdmin);
+timelineAdmin.use(
+  requireAuth,
+  requireAdmin,
+  rateLimit({
+    name: 'timeline-admin',
+    limit: 60,
+    windowSeconds: 60,
+    key: (req) => `admin:${req.user!.id}`,
+    failClosed: true,
+  }),
+);
 timelineAdmin.use('/events', adminEvents);
 timelineAdmin.post(
   '/media',

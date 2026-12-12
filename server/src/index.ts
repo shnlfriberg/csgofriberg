@@ -2,7 +2,7 @@ import { setupChainSocket } from './cs-chain/socket';
 import { chainAdmin } from './cs-chain/routes';
 import { setupTimelineSocket } from './timeline-sort/socket';
 import { gridRoutes, gridAdmin, gridMedia } from './grid/routes';
-import { timelineAdmin, timelineRoutes } from './timeline-sort/routes';
+import { timelineAdmin, timelineMedia, timelineRoutes } from './timeline-sort/routes';
 import { catalogImportBytes } from './timeline-sort/rules';
 import { timelineNewsAdmin } from './timeline-news/routes';
 import cardRoutes, { adminCardRoutes } from './card-link/routes';
@@ -203,6 +203,7 @@ async function main() {
   );
   app.use('/api/external', externalPlayerRoutes);
   app.use('/api/grid/media', gridMedia);
+  app.use('/api/timeline-sort/media', timelineMedia);
   app.use('/api/players', playerPhotos);
   app.use('/api', requirePow);
   app.use('/api/admin/timeline-news', timelineNewsAdmin);

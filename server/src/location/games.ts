@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import { publicReplay } from './publicIdentity';
+import { publicMaps, publicReplay } from './publicIdentity';
 import { db } from '../db/knex';
 import { HttpError } from '../middleware/common';
 import { withKeyLock } from './lock';
@@ -121,7 +121,7 @@ export function gameView(game: GameState): GameView {
     round: Math.min(5, game.guesses.length + 1),
     totalRounds: 5,
     answered: game.guesses.length,
-    maps: game.maps,
+    maps: publicMaps(game.maps),
     question:
       game.status === 'playing'
         ? {
@@ -440,13 +440,6 @@ export async function submitDaily(
           { answerRequests: game.requests },
           trx
         );
-        await trx('location_progress')
-          .where({
-            identity_key: owner.key,
-            date: game.date,
-            difficulty: game.difficulty,
-          })
-          .update({ payload: JSON.stringify(game) });
       });
       await saveGame(game);
       return view;

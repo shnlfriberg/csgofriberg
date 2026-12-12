@@ -10,9 +10,8 @@ import { z } from 'zod';
 import { requestId, createMatchSchema, commandSchema, variantSchema } from './validation';
 import { queueMatch, cancelQueue, heartbeatQueue, QUEUE_LEASE_MS } from './matchmaking';
 import { activeReservation } from './reservations';
-import { cardDirectory } from './directory';
-import { sceneFlags } from './operations';
-import { RULES } from '@friberg/card-link-core';
+import { cachedCardDirectory } from './directory';
+import { cachedCardConfig } from './operations';
 import { registerKernelEvent } from '../rooms/kernel/events';
 import { db } from '../db/knex';
 import { redis, redisKey } from '../redis';
@@ -282,10 +281,7 @@ export function setupCardSocket(server: Server) {
       if (subscribed && socket.data.cardMatchId !== id) throw new HttpError(409, 'CARD_ROOM_UNAVAILABLE');
       return m;
     };
-    handle('card-link:config', z.object({}).strict(), async () => {
-      const catalog = await db('card_catalog').where({ id: 1 }).first();
-      return { enabled: Boolean(catalog?.enabled && catalog.graph_version), scenes: sceneFlags(catalog ?? {}), rules: RULES };
-    });
+    handle('card-link:config', z.object({}).strict(), () => cachedCardConfig());
     handle('card-link:active', z.object({}).strict(), async () => {
       const me = owner(), keys = await identityKeys(me);
       const reserved = await activeReservation(db, keys);
@@ -306,8 +302,8 @@ export function setupCardSocket(server: Server) {
       return readView(data.id, owner());
     });
     handle('card-link:directory', idSchema.strict(), async data => {
-      const m = await multiplayer(data.id), graph = await loadGraph(m.questions[0].graphVersion);
-      return { version: graph.data.version, players: await cardDirectory(graph.data.players, m.variant) };
+      const m = await multiplayer(data.id);
+      return (await cachedCardDirectory(m.questions[0].graphVersion, m.variant)).data;
     });
     handle('card-link:command', idSchema.extend(commandSchema.shape).strict(), async data => {
       await multiplayer(data.id, true);

@@ -120,6 +120,9 @@ export async function ensureNewsSchema(instance: Knex) {
       }
     }
   }
+  await instance.raw(
+    'create index if not exists timeline_news_rows_body_review on timeline_news_rows (version, body_review, published_date, news_id)',
+  );
   if (!(await instance.schema.hasTable('timeline_news_chunks'))) {
     await instance.schema.createTable('timeline_news_chunks', (t) => {
       t.string('version', 36).notNullable().references('version').inTable('timeline_news_versions');

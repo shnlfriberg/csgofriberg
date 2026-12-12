@@ -257,7 +257,10 @@ export async function mutateRoom<R>(
     }
     room.revision = previousRevision + 1;
     const finishedNow = room.status === 'finished' && previousStatus !== 'finished';
-    if (finishedNow) await insertOutbox(room);
+    if (finishedNow) {
+      await insertOutbox(room);
+      room.rematchUntil = now + 5 * 60_000;
+    }
     if (room.status === 'preparing' && !room.mapsHash && room.maps.length) room.mapsHash = mapsHash(room);
     await persist(room, { release: [...changes.released], outbox: finishedNow });
     if (locationIo) emitRevision(locationIo, room, changes, previousRevision);
@@ -305,7 +308,11 @@ async function runOutbox(gameId: string): Promise<void> {
 
 async function scheduleRematch(room: RoomState): Promise<void> {
   const member = `rematch|${room.id}|0`;
-  if (room.status === 'finished' && room.rematch?.acceptedKeys.length)
+  if (
+    room.status === 'finished' &&
+    room.rematch?.acceptedKeys.length &&
+    (!room.rematchUntil || Date.now() < room.rematchUntil)
+  )
     await locationSchedules.add(member, Date.now() + 2_000);
   else await locationSchedules.remove(member);
 }
@@ -315,6 +322,8 @@ async function updateRematch(room: RoomState, changes: RoomChanges, now: number,
     if (actor) throw new HttpError(409, 'REMATCH_NOT_AVAILABLE');
     return;
   }
+  if (!actor && room.rematchUntil && now >= room.rematchUntil) return;
+  if (actor && wanted) room.rematchUntil = now + 5 * 60_000;
   const candidates = room.players.filter(p => !p.retired && !room.rematch?.leftKeys?.includes(p.identity.key));
   const live = await onlineIdentities(candidates.map(p => identityScope(p.identity.key)));
   const occupied = await Promise.all(candidates.map(p => resolveOccupancy(p.identity.key)));
@@ -330,14 +339,19 @@ async function updateRematch(room: RoomState, changes: RoomChanges, now: number,
   const selection = await randomSelection(room.difficulty);
   await claimOccupancyOrThrow(roomRef(room.id), keys).catch(occupancyFailure);
   // The old result was snapshotted to the outbox before this reset.
+  const prevMapsHash = room.mapsHash;
   room.gameId = randomUUID();
   room.players = candidates.filter(p => keys.includes(p.identity.key)).map(p => ({ ...newPlayer(p.identity, p.socketId), ready: true }));
   if (!keys.includes(room.host)) room.host = keys[0];
   room.rematch = undefined;
+  room.rematchUntil = undefined;
   room.mapsHash = null;
   room.nextAt = null;
   room.createdAt = now;
   startGame(room, selection, now, changes);
+  const nextMapsHash = mapsHash(room);
+  if (nextMapsHash) room.mapsHash = nextMapsHash;
+  if (prevMapsHash && nextMapsHash === prevMapsHash) changes.mapsUnchanged = true;
   changes.sections.add('reset');
 }
 
@@ -822,22 +836,23 @@ export function setupLocationSocket(io: Server): () => Promise<void> {
         answer(room, me.key, input, now, changes);
       }));
     handle('location:room:leave', roomIdSchema, async (data) => {
-      const room = await readRoom(data.roomId);
-      if (!room) throw new HttpError(404, 'LOCATION_ROOM_NOT_FOUND');
-      requirePlayer(room, me.key);
-      // Leaving a finished room only unsubscribes; it never re-queues settlement.
-      if (room.status === 'finished') await mutateRoom(data.roomId, (locked, changes) => {
-        if (locked.status !== 'finished') throw new HttpError(409, 'REMATCH_NOT_AVAILABLE');
-        const votes = locked.rematch ?? { acceptedKeys: [], requiredKeys: locked.players.filter(p => !p.retired && p.connected).map(p => p.identity.key) };
-        locked.rematch = {
-          ...votes,
-          leftKeys: [...new Set([...(votes.leftKeys ?? []), me.key])],
-          acceptedKeys: votes.acceptedKeys.filter(key => key !== me.key),
-          requiredKeys: votes.requiredKeys.filter(key => key !== me.key),
-        };
-        changes.sections.add('rematch');
+      await mutateRoom(data.roomId, async (locked, changes, now) => {
+        requirePlayer(locked, me.key);
+        // Leaving a finished room only unsubscribes; it never re-queues settlement.
+        if (locked.status === 'finished') {
+          const votes = locked.rematch ?? { acceptedKeys: [], requiredKeys: locked.players.filter(p => !p.retired && p.connected).map(p => p.identity.key) };
+          locked.rematch = {
+            ...votes,
+            leftKeys: [...new Set([...(votes.leftKeys ?? []), me.key])],
+            acceptedKeys: votes.acceptedKeys.filter(key => key !== me.key),
+            requiredKeys: votes.requiredKeys.filter(key => key !== me.key),
+          };
+          changes.sections.add('rematch');
+          if (locked.rematch.acceptedKeys.length) await updateRematch(locked, changes, now);
+        } else if (!isTerminal(locked)) {
+          leavePlayer(locked, me.key, changes);
+        }
       });
-      if (!isTerminal(room)) await mutateRoom(data.roomId, (locked, changes) => leavePlayer(locked, me.key, changes));
       await releaseOccupancy(roomRef(data.roomId), [me.key]);
       await unsubscribeSocket(socket);
       return { ok: true };

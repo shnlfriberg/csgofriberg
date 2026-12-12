@@ -21,7 +21,7 @@ import {
 } from '../../src/timeline-sort/catalog';
 import { draw, grade, manifest, type Deck } from '../../src/timeline-sort/rules';
 import { expireSoloGames, dailyDeck, start, submitIn, timelineSolo } from '../../src/timeline-sort/games';
-import { summary, replay, dailyBoard, replays, statistics } from '../../src/timeline-sort/stats';
+import { summary, replay, dailyBoard, replays, statistics, invalidateDailyBoard } from '../../src/timeline-sort/stats';
 import { claimTimeline } from '../../src/timeline-sort/claims';
 import sharp from 'sharp';
 import { storeThumbnail, checkReferences } from '../../src/timeline-sort/media';
@@ -322,8 +322,10 @@ describe('timeline rules, catalog and durable records', () => {
     const listed = async () => (await dailyBoard(g.day!, 'normal')).some((r) => r.name === a.name);
     expect(await listed()).toBe(true);
     await db('users').where({ id: user.id }).update({ leaderboard_hidden: true });
+    await invalidateDailyBoard(g.day!, 'normal');
     expect(await listed()).toBe(false);
     await db('users').where({ id: user.id }).update({ leaderboard_hidden: false, banned_at: new Date() });
+    await invalidateDailyBoard(g.day!, 'normal');
     expect(await listed()).toBe(false);
   });
   it('keeps yesterday submit-able after midnight and ranks only the first completed daily on guest claim', async () => {

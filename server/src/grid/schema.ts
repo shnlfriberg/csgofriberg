@@ -82,7 +82,11 @@ export async function ensureGridSchema(k: Knex) {
     t.bigInteger('created_at').notNullable();
     t.index(['owner', 'mode', 'created_at']);
     t.index(['day', 'finished']);
+    t.index(['day', 'difficulty', 'finished']);
   });
+  await k.raw(
+    'CREATE INDEX IF NOT EXISTS grid_games_day_difficulty_finished_index ON grid_games (day, difficulty, finished)',
+  );
   if (!(await k.schema.hasColumn('grid_puzzles', 'difficulty')))
     await k.transaction(async (tx) => {
       await tx.schema.alterTable('grid_puzzles', (t) => {

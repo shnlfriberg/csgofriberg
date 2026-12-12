@@ -71,7 +71,9 @@ async function loadPlayerPerformance(identity: StoredIdentity) {
       .where('match_summary.game_mode', 'classic')
       .first()
       .count({ games: 'match_players.id' })
-      .sum({ wins: db.raw('case when is_winner then 1 else 0 end') }),
+      .sum({ wins: db.raw('case when is_winner then 1 else 0 end') })
+      .sum({ winningGuessSum: 'match_players.winning_guess_sum' })
+      .sum({ winningRounds: 'match_players.winning_rounds' }),
     db('match_players as me')
       .join('match_records as match', 'match.id', 'me.match_id')
       .where('me.player_key', identity.key)
@@ -88,7 +90,7 @@ async function loadPlayerPerformance(identity: StoredIdentity) {
       )
       .orderBy('match.created_at', 'desc')
       .orderBy('match.id', 'desc')
-      .limit(10),
+      .limit(3),
   ]);
 
   const matchIds = recentRows.map((row) => Number(row.id)).filter(Number.isInteger);
@@ -148,6 +150,13 @@ async function loadPlayerPerformance(identity: StoredIdentity) {
     };
   });
 
+  const winningRounds = Number(multi?.winningRounds ?? 0);
+  const recentAverageWinningGuesses = winningRounds > 0
+    ? Number(multi?.winningGuessSum ?? 0) / winningRounds
+    : wonRoundGuesses.length
+      ? wonRoundGuesses.reduce((sum, count) => sum + count, 0) / wonRoundGuesses.length
+      : null;
+
   const [timeline, grid, chain] = await Promise.all([timelineSummary(identity.key), gridCareer(identity.key), chainCareer(identity.key)]);
   return {
     ...(timeline.completed || timeline.abandoned ? {timeline} : {}),
@@ -156,10 +165,8 @@ async function loadPlayerPerformance(identity: StoredIdentity) {
     single: summary(single, true),
     multi: {
       ...summary(multi, false),
-      recentAverageWinningGuesses: wonRoundGuesses.length
-        ? wonRoundGuesses.reduce((sum, count) => sum + count, 0) / wonRoundGuesses.length
-        : null,
-      recentMatches: parsedRecent.slice(0, 3),
+      recentAverageWinningGuesses,
+      recentMatches: parsedRecent,
     },
   };
 }

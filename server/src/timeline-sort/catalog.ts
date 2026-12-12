@@ -1,6 +1,5 @@
 import type { Knex } from 'knex';
 import { createHash } from 'node:crypto';
-import seed from './starter.json';
 import { db } from '../db/knex';
 import { bindRelease } from './playerBindings';
 import { HttpError } from '../middleware/common';
@@ -123,6 +122,7 @@ export function mergeManifest(current: SourceCard[], input: unknown) {
 
 export async function seedCatalog(k: Knex) {
   if (await k('timeline_catalog').where({ id: 1 }).first()) return;
+  const { default: seed } = await import('./starter.json');
   const initial = inspectManifest(seed);
   await k.transaction(async (trx) => {
     await trx('timeline_releases')
@@ -195,8 +195,14 @@ export async function loadRelease(k: Knex, version: string) {
   return cached;
 }
 
+let cachedPlayable:
+  | { version: string; sources: Map<number, { prompt: string; date: string; kind: string; category: string }[]> }
+  | undefined;
+
 export async function playableNewsCards(k: Knex) {
   const { version } = await k('timeline_catalog').where({ id: 1 }).first('version');
+  const hit = cachedPlayable;
+  if (hit && hit.version === version) return hit.sources;
   const { cards } = await loadRelease(k, version);
   const sources = new Map<number, { prompt: string; date: string; kind: string; category: string }[]>();
   for (const card of cards) {
@@ -207,6 +213,7 @@ export async function playableNewsCards(k: Knex) {
     items.push({ prompt: card.text_cn, date: card.date, kind: cardDateKind(card), category: card.category });
     sources.set(id, items);
   }
+  cachedPlayable = { version, sources };
   return sources;
 }
 

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { db } from '../db/knex';
-import { transaction, lockRow } from '../card-link/transaction';
+import { transaction } from '../card-link/transaction';
 import { requireAuth, requireAdmin } from '../middleware/auth';
 import { asyncHandler, HttpError, validateBody, validateParams, validateQuery } from '../middleware/common';
 import { requestOwner } from '../location/identity';
@@ -23,7 +23,7 @@ chainStats.use((_req, res, next) => {
 const filters = z.object({
   variant: z.literal('cs-chain'),
   scene: z.enum(['solo', 'friend', 'match']).optional(),
-  page: z.coerce.number().int().min(1).max(10000).default(1),
+  page: z.coerce.number().int().min(1).max(500).default(1),
 });
 chainStats.get(
   '/me',
@@ -67,7 +67,8 @@ const optionsSchema = z.object({
 const editSchema = z.object({ revision: z.number().int().nonnegative(), options: optionsSchema });
 async function inspect(options?: Options) {
   return transaction(async (k) => {
-    const ptr = await lockRow(k, 'chain_catalog', { id: 1 });
+    const ptr = await k('chain_catalog').where({ id: 1 }).first();
+    if (!ptr) throw new HttpError(503, 'CHAIN_NO_TOPIC');
     const old = ptr.version ? await readCatalog(k, ptr.version) : null;
     const edition = await buildCatalog(k, options ?? old?.options ?? defaults);
     const previous = new Map(old?.topics.map((t) => [t.key, new Set(t.members)]));

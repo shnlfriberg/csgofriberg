@@ -91,7 +91,9 @@ export async function ensureTimelineSchema(k: Knex) {
     t.text('solo_draft').nullable();
     t.string('replacement_id', 36).nullable();
     t.index(['owner', 'status', 'finished_at']);
+    t.index(['owner', 'scene', 'mode', 'size', 'created_at']);
     t.index(['scene', 'day', 'mode', 'status', 'score']);
+    t.index(['scene', 'day', 'mode', 'size', 'status', 'score', 'finished_at', 'id']);
     t.index(['room_id', 'status']);
   });
   if (!(await k.schema.hasColumn('timeline_games', 'series_result')))
@@ -131,5 +133,11 @@ export async function ensureTimelineSchema(k: Knex) {
     'create index if not exists timeline_game_account_history on timeline_games (user_id, status, finished_at)',
   );
   await k.raw('create index if not exists timeline_game_active_scene on timeline_games (status,scene)');
+  await k.raw(
+    'create index if not exists timeline_game_daily_board on timeline_games (scene, day, mode, size, status, score, finished_at, id)',
+  );
+  await k.raw(
+    'create index if not exists timeline_game_recent_practice on timeline_games (owner, scene, mode, size, created_at)',
+  );
   await seedCatalog(k);
 }

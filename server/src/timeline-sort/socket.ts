@@ -49,7 +49,6 @@ export function setupTimelineSocket(io: Server) {
     } else if (scheduled && scheduled.round === view.round && view.phase !== 'playing') {
       clearTimeout(scheduled.timer);
       timers.delete(id);
-      notify(id);
     }
     return view;
   }
@@ -123,19 +122,19 @@ export function setupTimelineSocket(io: Server) {
         }),
       });
     }
-    handle('create', z.object({ id: uid, mode: difficulty, hand: handSize.default(5), bestOf: bestOf.default(1) }), async (a) =>
+    handle('create', z.object({ id: uid, mode: difficulty, hand: handSize.default(5), bestOf: bestOf.default(1) }).strict(), async (a) =>
       watch(await createRoom(owner(), a.mode, a.id, a.hand, a.bestOf)),
     );
-    handle('join', z.object({ code: z.string().trim().length(5) }), async (a) => {
+    handle('join', z.object({ code: z.string().trim().length(5) }).strict(), async (a) => {
       const id = await joinRoom(owner(), a.code);
       const v = await watch(id);
       notify(id);
       return v;
     });
-    handle('state', z.object({ id: uid }), (a) => watch(a.id));
+    handle('state', z.object({ id: uid }).strict(), (a) => watch(a.id));
     handle('draft', z.object({ id: uid, round: uid, gameId: uid, revision: z.number().int().nonnegative(),
       order: z.array(uid).min(5).max(7) }).strict(), (a) => saveDraft(owner(), a));
-    handle('unwatch', z.object({ id: uid }), async (a) => {
+    handle('unwatch', z.object({ id: uid }).strict(), async (a) => {
       if (watched === a.id) await unwatch();
       return {};
     });

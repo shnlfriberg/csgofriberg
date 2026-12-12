@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { requireAdmin, requireAuth } from '../middleware/auth';
 import { asyncHandler, HttpError, validateBody, validateParams, validateQuery } from '../middleware/common';
 import { parseJsonOnce, rejectOversizedBody } from '../middleware/jsonBody';
+import { rateLimit } from '../middleware/rateLimit';
 import { factPlaytest } from './factPlaytest';
 import { factCatalogPage, factDecisions, setFactReview } from './factCatalog';
 import {
@@ -29,13 +30,24 @@ const filter = z.strictObject({
 });
 
 export const timelineNewsAdmin = Router();
-timelineNewsAdmin.use(requireAuth, requireAdmin, (_req, res, next) => {
-  res.setHeader('Cache-Control', 'no-store');
-  next();
-});
+timelineNewsAdmin.use(
+  requireAuth,
+  requireAdmin,
+  (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  },
+);
 
 timelineNewsAdmin.put(
   '/imports/:version/chunks/:chunk',
+  rateLimit({
+    name: 'timeline-news-admin-chunks',
+    limit: 2000,
+    windowSeconds: 60,
+    key: (req) => `admin:${req.user!.id}`,
+    failClosed: true,
+  }),
   rejectOversizedBody(NEWS_CHUNK_BYTES),
   parseJsonOnce(NEWS_CHUNK_BYTES + 'b'),
   validateParams(version.extend({ chunk: z.coerce.number().int().min(0).max(NEWS_MAX_ROWS - 1) })),
@@ -44,7 +56,17 @@ timelineNewsAdmin.put(
     res.json(await appendNewsChunk('admin:' + req.user!.id, req.params.version, Number(req.params.chunk), req.body.rows));
   }),
 );
-timelineNewsAdmin.use(rejectOversizedBody(64 * 1024), parseJsonOnce('64kb'));
+timelineNewsAdmin.use(
+  rateLimit({
+    name: 'timeline-news-admin',
+    limit: 120,
+    windowSeconds: 60,
+    key: (req) => `admin:${req.user!.id}`,
+    failClosed: true,
+  }),
+  rejectOversizedBody(64 * 1024),
+  parseJsonOnce('64kb'),
+);
 timelineNewsAdmin.use('/facts/playtest', factPlaytest);
 timelineNewsAdmin.get('/', asyncHandler(async (_req, res) => {
   res.json(await newsLibraryInfo());

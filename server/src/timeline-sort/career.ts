@@ -11,10 +11,12 @@ export async function recordCareer(trx: Knex.Transaction, id: string, deck: Deck
   const subjects = (c: Deck['cards'][number]) => c.subjects ?? (c.rankedPlayer ? [c.rankedPlayer] : []);
   const clues = deck.cards.filter((c) => c.players?.length || subjects(c).length);
   if (!clues.length) return;
-  const index = await playerIdentities(trx);
+  const index = clues.some((c) => !c.players?.length) ? await playerIdentities(trx) : null;
   const rows = [];
   for (const c of clues) {
-    const ids = bindSubjects(index, {...c,subjects:subjects(c)});
+    const ids = c.players?.length
+      ? [...new Set(c.players)]
+      : bindSubjects(index!, { ...c, subjects: subjects(c) });
     for (const player of ids)
       rows.push({
         game_id: id,

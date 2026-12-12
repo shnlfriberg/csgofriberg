@@ -40,6 +40,8 @@ export interface RoomChanges {
   revealed: number;
   /** Identity keys that stopped occupying the room (left, removed, retired). */
   released: Set<string>;
+  /** True when a rematch reset kept the same map catalogue hash. */
+  mapsUnchanged?: boolean;
   /** Identity keys that newly occupy the room. */
   joined: Set<string>;
   /** Force a write even without public changes (internal bookkeeping). */

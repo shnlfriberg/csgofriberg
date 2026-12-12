@@ -454,6 +454,11 @@ export async function ensureSchema(instance: Knex = db): Promise<void> {
     ['games_guest_status_mode_idx', ['guest_key', 'status', 'mode']],
     ['games_user_finished_idx', ['user_id', 'finished_at']],
     ['games_guest_finished_idx', ['guest_key', 'finished_at']],
+    ['games_variant_mode_status_idx', ['variant', 'mode', 'status']],
+    ['games_user_variant_status_mode_idx', ['user_id', 'variant', 'status', 'mode']],
+    ['games_guest_variant_status_mode_idx', ['guest_key', 'variant', 'status', 'mode']],
+    ['games_user_variant_finished_idx', ['user_id', 'variant', 'finished_at', 'id']],
+    ['games_guest_variant_finished_idx', ['guest_key', 'variant', 'finished_at', 'id']],
   ] as const;
   for (const [name, columns] of gameIndexes) {
     const quotedColumns = columns.map((column) => `\"${column}\"`).join(', ');
@@ -477,6 +482,9 @@ export async function ensureSchema(instance: Knex = db): Promise<void> {
   );
   await instance.raw(
     'create index if not exists "match_records_created_at_idx" on "match_records" ("created_at", "id")'
+  );
+  await instance.raw(
+    'create index if not exists "match_records_mode_db_type_idx" on "match_records" ("game_mode", "db_type")'
   );
   await instance.raw(
     'create index if not exists "match_players_user_match_idx" on "match_players" ("user_id", "match_id")'

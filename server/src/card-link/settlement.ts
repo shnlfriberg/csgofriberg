@@ -8,7 +8,6 @@ import { observe } from './metrics';
 import { replaySummary } from './replaySummary';
 export async function settle(id: string) {
   return transaction(async (trx) => {
-    await lockRow(trx, "card_catalog", { id: 1 });
     const outbox = await lockRow(trx, "card_outbox", { match_id: id });
     if (!outbox) return;
     const row = await lockRow(trx, "card_matches", { id });

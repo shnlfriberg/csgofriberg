@@ -90,7 +90,9 @@ export function setupChainSocket(io: Server) {
         before: async () => {
           const o = owner();
           if (!o) throw new HttpError(401, 'IDENTITY_REQUIRED');
-          if (!(await socketAllowedWithIp(socket, event, o.key, name === 'create' ? 10 : 240, 720, 60)))
+          const perId = name === 'create' || name === 'join' ? 10 : 240;
+          const perIp = name === 'join' ? 30 : 720;
+          if (!(await socketAllowedWithIp(socket, event, o.key, perId, perIp, 60)))
             throw new HttpError(429, 'RATE_LIMITED');
           if (o.userId) {
             if ((await authenticateCookie(socket.handshake.headers.cookie))?.id !== o.userId)
