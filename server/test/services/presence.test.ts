@@ -5,6 +5,9 @@ import { db } from '../../src/db/knex';
 import { ensureSchema } from '../../src/db/schema';
 import { initRedis, redis, redisKey } from '../../src/redis';
 import { getPresenceStats, ONLINE_STALE_MS } from '../../src/services/presence';
+import { dailyCounts, dailySocketsKey, setDailyPresence } from '../../src/services/dailyPresence';
+import { dailyChallengeMode } from '../../src/services/dailyChallenge';
+import { activeGameKey, writeState } from '../../src/location/store';
 import { invalidateCached } from '../../src/services/queryCache';
 import { dayAt } from '../../src/grid/rules';
 import { saveGame } from '../../src/location/store';
@@ -28,7 +31,7 @@ afterAll(async () => {
   config.redisPrefix = oldPrefix;
   await db.destroy();
 });
-const fresh = async () => { await invalidateCached('presence:modes:v1'); return getPresenceStats(); };
+const fresh = async () => { await invalidateCached('presence:modes:v2'); return getPresenceStats(); };
 
 describe('admin presence by mode', () => {
   it('maintains tiny projections with game TTL and deletes them on finish', async () => {
@@ -81,7 +84,7 @@ describe('admin presence by mode', () => {
     }
     const stats = await fresh();
     expect(stats.onlineUsers).toBe(2);
-    expect(stats.modes).toMatchObject({ classicSingle: 1, classicDaily: 1, turtleSoup: 1, classicRooms: 1, relayRooms: 1, relay2v2Rooms: 1 });
+    expect(stats.modes).toMatchObject({ classicSingle: 1, classicDaily: 0, turtleSoup: 1, classicRooms: 1, relayRooms: 1, relay2v2Rooms: 1 });
     // Same total, different categories: the returned snapshot must reflect it.
     await client.hSet(redisKey('room:classic:meta'), 'gameMode', 'relay');
     expect((await fresh()).modes).toMatchObject({ classicRooms: 0, relayRooms: 2 });
@@ -100,7 +103,7 @@ describe('admin presence by mode', () => {
     ] as const) await client.set(redisKey(`location:game:${id}`), JSON.stringify({ id, mode, status, expiresAt }), { EX: 60 });
     await client.set(redisKey('location:room:active'), '{}', { EX: 60 });
     await client.zAdd(redisKey('location:rooms'), [{ value: 'active', score: now - 5000 }, { value: 'missing', score: now + 60_000 }]);
-    expect((await fresh()).modes).toMatchObject({ locationDaily: 1, locationRandom: 1, locationRooms: 1 });
+    expect((await fresh()).modes).toMatchObject({ locationDaily: 0, locationRandom: 1, locationRooms: 1 });
     const game = { id: 'new-random', mode: 'random', status: 'ready', expiresAt: now + 60_000, owner: { key: 'g:test' }, difficulty: 'easy' } as GameState;
     await saveGame(game);
     expect((await fresh()).modes.locationRandom).toBe(2);
@@ -121,11 +124,11 @@ describe('admin presence by mode', () => {
     }
     const modes = (await fresh()).modes;
     expect(modes.cardSingle - baseline.cardSingle).toBe(1);
-    expect(modes.cardDaily - baseline.cardDaily).toBe(1);
+    expect(modes.cardDaily - baseline.cardDaily).toBe(0);
     expect(modes.cardFriend - baseline.cardFriend).toBe(2);
     expect(modes.cardRanked - baseline.cardRanked).toBe(1);
   });
-  it('counts resumable grid boards and today’s unfinished official attempts, even before expiry cleanup', async () => {
+  it('counts resumable grid practice but requires a visible, current official board for daily', async () => {
     const now = Date.now(), owner = 'g:' + randomUUID(), key = randomUUID(), baseline = (await fresh()).modes;
     await db('grid_rosters').insert({ hash: key, payload: '{}' });
     await db('grid_puzzles').insert({ id: key, roster: key, day: null, payload: '{}' });
@@ -139,10 +142,14 @@ describe('admin presence by mode', () => {
         { mode: 'daily', day: dayAt(now - 86400000) },
         { mode: 'daily', day: dayAt(now), finished: true },
       ];
-      for (const game of games) await db('grid_games').insert({
-        id: randomUUID(), owner, puzzle: key, moves: '[]', score: 0, version: 0,
-        slot: randomUUID(), finished: false, created_at: now, ...game,
-      });
+      for (const game of games) {
+        const id = randomUUID();
+        await db('grid_games').insert({
+          id, owner, puzzle: key, moves: '[]', score: 0, version: 0,
+          slot: randomUUID(), finished: false, created_at: now, ...game,
+        });
+        if (game.mode === 'daily') await setDailyPresence(id, owner, { mode: 'gridDaily', gameId: id });
+      }
       const counts = (await fresh()).modes;
       expect(counts.gridDaily - baseline.gridDaily).toBe(1);
       expect(counts.gridPractice - baseline.gridPractice).toBe(1);
@@ -150,6 +157,82 @@ describe('admin presence by mode', () => {
       await db('grid_games').where({ owner }).delete();
       await db('grid_puzzles').where({ id: key }).delete();
       await db('grid_rosters').where({ hash: key }).delete();
+    }
+  });
+  it('excludes older and idle daily attempts, deduplicates tabs and never edits saved timeline games', async () => {
+    const now = Date.now(), owner = 'g:' + randomUUID(), day = dayAt(now);
+    const gameId = randomUUID(), old = randomUUID();
+    const signal = { mode: 'timelineDaily', gameId } as const;
+    try {
+      await redis()!.set(redisKey('presence:daily:socket:corrupt'), '{', { EX: 30 });
+      await redis()!.zAdd(dailySocketsKey(), { value: 'corrupt', score: now + 30000 });
+      for (const id of [gameId, old]) {
+        await db('timeline_games').insert({ id, owner, display_name: 'Test', slot: id, scene: 'daily',
+          status: 'playing', day: id === old ? dayAt(now - 86400000) : day,
+          mode: 'normal', deck: '{}', size: 5, created_at: now, expires_at: null });
+      }
+      await setDailyPresence('old', owner, { ...signal, gameId: old });
+      await setDailyPresence('other', 'g:other', signal);
+      expect((await fresh()).modes.timelineDaily).toBe(0);
+      await setDailyPresence('a', owner, signal);
+      await setDailyPresence('b', owner, { gameId, mode: 'timelineDaily' });
+      expect((await fresh()).modes.timelineDaily).toBe(1);
+      expect(await redis()!.ttl(redisKey('presence:daily:socket:b'))).toBeGreaterThan(0);
+      expect((await dailyCounts(now + 301_000)).timelineDaily).toBe(0);
+      await setDailyPresence('a', owner, null);
+      expect((await fresh()).modes.timelineDaily).toBe(1);
+      await redis()!.zAdd(dailySocketsKey(), { value: 'b', score: Date.now() - 1 });
+      expect((await fresh()).modes.timelineDaily).toBe(0);
+      expect(await redis()!.zScore(dailySocketsKey(), 'b')).toBeNull();
+      await setDailyPresence('a', owner, signal);
+      expect((await fresh()).modes.timelineDaily).toBe(1);
+      expect(await db('timeline_games').where({ owner, status: 'playing' }).whereNull('expires_at').pluck('id'))
+        .toEqual(expect.arrayContaining([old, gameId]));
+      await db('timeline_games').where({ id: gameId }).update({ status: 'finished' });
+      expect((await fresh()).modes.timelineDaily).toBe(0);
+    } finally {
+      await db('timeline_games').where({ owner }).delete();
+    }
+  });
+  it('validates Redis-backed daily owners and rejects finished or replaced boards despite stale tabs', async () => {
+    const owner = { key: 'g:' + randomUUID(), userId: null, name: 'Guest' };
+    const now = Date.now(), expiresAt = now + 60000;
+    const { game } = await createOrResumeSingleGameWithStatus({ identityKey: owner.key, userId: null,
+      guestKey: owner.key.slice(2), mode: dailyChallengeMode(dayAt(now), 'normal'), kind: 'daily', targetPlayerId: 1, expiresAt });
+    const map = randomUUID(), active = activeGameKey({ owner, difficulty: 'normal', mode: 'daily' });
+    const location = redisKey('presence:location:daily');
+    await writeState(active, map, 60);
+    await redis()!.zAdd(location, { value: map, score: expiresAt });
+    const classic = { mode: 'classicDaily', gameId: game.id } as const;
+    const geo = { mode: 'locationDaily', gameId: map } as const;
+    await setDailyPresence('c', 'g:wrong', classic);
+    await setDailyPresence('l', 'g:wrong', geo);
+    expect(await dailyCounts(now)).toMatchObject({ classicDaily: 0, locationDaily: 0 });
+    await setDailyPresence('c', owner.key, classic);
+    await setDailyPresence('l', owner.key, geo);
+    expect((await fresh()).modes).toMatchObject({ classicDaily: 1, locationDaily: 1 });
+    await writeState(active, randomUUID(), 60);
+    await deleteSingleGame(game);
+    expect((await fresh()).modes).toMatchObject({ classicDaily: 0, locationDaily: 0 });
+    await writeState(active, map, 60);
+    await redis()!.zRem(location, map);
+    expect((await fresh()).modes.locationDaily).toBe(0);
+  });
+  it('requires a matching card seat and an unexpired daily match without decoding match payloads', async () => {
+    const owner = 'u:301', id = randomUUID(), signal = { mode: 'cardDaily', gameId: id } as const;
+    ids.push(id);
+    await db('card_matches').insert({ id, scene: 'daily', status: 'playing', variant: 'infinite',
+      revision: 0, due_at: Date.now() + 60000, payload: 'not needed' });
+    await db('card_seats').insert({ match_id: id, identity_key: owner, revision: 0, payload: '{}' });
+    try {
+      await setDailyPresence('card', 'u:302', signal);
+      expect((await fresh()).modes.cardDaily).toBe(0);
+      await setDailyPresence('card', owner, signal);
+      expect((await fresh()).modes.cardDaily).toBe(1);
+      await db('card_matches').where({ id }).update({ due_at: Date.now() - 1 });
+      expect((await fresh()).modes.cardDaily).toBe(0);
+    } finally {
+      await db('card_seats').where({ match_id: id }).delete();
     }
   });
 });

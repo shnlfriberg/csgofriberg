@@ -1,5 +1,7 @@
 import { authenticateCookie } from '../../middleware/auth';
 import { getPresenceStats } from '../../services/presence';
+import { dailySignal, setDailyPresence } from '../../services/dailyPresence';
+import { logTransientError } from '../../services/transientLog';
 import { registerSocketEvent, SocketAck } from '../event';
 import { SocketEventContext } from './context';
 
@@ -34,6 +36,22 @@ export async function handlePresenceUnsubscribe(
 }
 
 export function registerPresenceEvents(context: PresenceEventContext): void {
+  const { socket, me } = context;
+  let watching = false;
+  registerSocketEvent(
+    socket, 'presence:daily',
+    async (signal, ack) => {
+      if (!socket.connected) return;
+      watching = signal !== null;
+      await setDailyPresence(socket.id, me.key, signal);
+      ack?.({ ok: true });
+    },
+    dailySignal,
+  );
+  socket.once('disconnect', () => {
+    if (watching) void setDailyPresence(socket.id, me.key, null)
+      .catch(err => logTransientError('[presence:daily:disconnect]', err));
+  });
   registerSocketEvent(
     context.socket,
     'presence:subscribe',

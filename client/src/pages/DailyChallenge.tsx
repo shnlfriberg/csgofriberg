@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useDailyPresence } from '../hooks/useDailyPresence';
 import {
   CalendarDays,
   CheckCircle2,
@@ -170,6 +171,8 @@ export default function DailyChallenge() {
   }, [loadChallenge, refreshDeadline]);
 
   const challenge = daily?.challenge ?? null;
+  useDailyPresence('classicDaily', challenge?.status === 'playing' && challenge.difficulty === mode
+    ? challenge.gameId : null);
   const busy = starting || revealing;
   const challengeFinished = challenge?.status === 'won' || challenge?.status === 'lost';
 

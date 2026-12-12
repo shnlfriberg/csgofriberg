@@ -1,6 +1,9 @@
 import http from 'http';
 import { AddressInfo } from 'net';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { dailyCounts } from '../../src/services/dailyPresence';
+import { shanghaiDay } from '../../src/services/shanghaiDay';
 import { Server } from 'socket.io';
 import { io as clientIo, Socket as ClientSocket } from 'socket.io-client';
 import { initDb } from '../../src/db/init';
@@ -2338,6 +2341,32 @@ describe('multiplayer socket integration', () => {
       expect(synced.code).toBe('NOT_IN_ROOM');
     } finally {
       socket.disconnect();
+    }
+  });
+
+  it('counts only the signed-in daily board, clearing activity on leave and disconnect', async () => {
+    const gameId = randomUUID(), key = 'daily-' + Date.now();
+    const token = jwt.sign({ key, typ: 'guest' }, config.jwtSecret, { expiresIn: '1h' });
+    const socket = await connect(withPowCookie(`csgofriberg_guest=${token}`));
+    const signal = { mode: 'timelineDaily', gameId };
+    try {
+      await db('timeline_games').insert({ id: gameId, owner: 'g:' + key, display_name: 'guest',
+        slot: gameId, scene: 'daily', day: shanghaiDay(), status: 'playing', mode: 'normal',
+        deck: '{}', size: 5, created_at: Date.now() });
+      const count = async () => (await dailyCounts(Date.now())).timelineDaily;
+      const baseline = await count();
+      expect((await emit(socket, 'presence:daily', { ...signal, owner: 'g:other' })).code).toBe('VALIDATION_FAILED');
+      expect(await emit(socket, 'presence:daily', signal)).toEqual({ ok: true });
+      expect(await count()).toBe(baseline + 1);
+      expect(await emit(socket, 'presence:daily', null)).toEqual({ ok: true });
+      expect(await count()).toBe(baseline);
+      await emit(socket, 'presence:daily', signal);
+      expect(await count()).toBe(baseline + 1);
+      socket.disconnect();
+      await vi.waitFor(async () => expect(await count()).toBe(baseline));
+    } finally {
+      socket.disconnect();
+      await db('timeline_games').where({ id: gameId }).delete();
     }
   });
 

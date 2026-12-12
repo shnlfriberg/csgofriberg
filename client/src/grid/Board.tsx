@@ -9,6 +9,7 @@ import { ensureGuestSession, hasAuthHint } from '../api/session';
 import { useAuth } from '../store/auth';
 import Page from '../components/Page';
 import { useConfirm } from '../components/ConfirmDialog';
+import { useDailyPresence } from '../hooks/useDailyPresence';
 import type { Difficulty } from './Difficulty';
 import { requestId } from '../timeline-sort/requestId';
 import { Clue, clue, help } from './Clue';
@@ -140,6 +141,8 @@ export default function Board({
   const alive = useRef(true),
     sending = useRef(false);
   const stateUrl = '/game/' + encodeURIComponent(gameId ?? '') + '/state';
+  useDailyPresence('gridDaily', gameId && !day && !replay && !closed && g?.gameId === gameId &&
+    g.mode === 'daily' && !g.finished ? gameId : null);
   const closeBoard = useCallback(() => {
     setClosed(true);
     setGame(undefined);

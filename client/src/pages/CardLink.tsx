@@ -24,7 +24,10 @@ import { occupiedOf, roomAction } from "../api/roomKernel";
 import { useOccupiedRoomPrompt } from "../components/OccupiedRoomDialog";
 import { useConfirm } from "../components/ConfirmDialog";
 
+import { useDailyPresence } from '../hooks/useDailyPresence';
+
 const QUEUE_HEARTBEAT_MS = 5_000;
+
 /** Menu titles per scene; ranked matches live on the multiplayer page. */
 const SCENE_TITLES: Record<string, string> = { practice: 'practice', daily: 'daily', friend: 'multiplayer', ranked: 'multiplayer' };
 /** Stable empty prop: a fresh [] would re-run the connection tooltip's effects on every render. */
@@ -51,6 +54,8 @@ export default function CardLink() {
   const [dismissedResult, setDismissedResult] = useState<string | null>(null);
   const { view, directory, error, connectionError, realtimeReady, unavailable, retryConnection, busy, pending, send, reload, setError } =
     useCardGame(id, Boolean(soloId), Boolean(dailyId));
+  useDailyPresence('cardDaily', view?.scene === 'daily' && view.id === dailyId && view.status === 'playing'
+    ? view.id : null);
   const [occupiedDialog, promptOccupied] = useOccupiedRoomPrompt();
   const confirm = useConfirm();
   const [variant, setVariant] = useState<Variant>("unlimited"),

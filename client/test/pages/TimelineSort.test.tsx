@@ -15,7 +15,7 @@ const { get, post, roomAction, socket } = vi.hoisted(() => ({
   get: vi.fn(),
   post: vi.fn(),
   roomAction: vi.fn(),
-  socket: { on: vi.fn(), off: vi.fn(), connected: false },
+  socket: { on: vi.fn(), off: vi.fn(), emit: vi.fn(), connected: false },
 }));
 vi.mock('../../src/api/client', () => ({ api: { get, post }, errMsg: String }));
 vi.mock('../../src/api/roomKernel', () => ({ roomAction, occupiedOf: vi.fn(), occupiedPath: vi.fn() }));
@@ -248,6 +248,25 @@ describe('timeline difficulty entry points', () => {
     fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '重新开始游戏' }));
     await waitFor(() => expect(screen.getAllByRole('listitem')[0].dataset.key).toBe('card-0'));
     expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops counting when leaving the daily board even though the same game is available to resume', async () => {
+    const daily = { ...game, scene: 'daily', day: new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10) };
+    post.mockResolvedValue({ data: daily });
+    socket.emit.mockReset();
+    socket.connected = true;
+    try {
+      renderAtRoute(<TimelineSort />, { route: '/?scene=daily' });
+      const signal = { gameId: daily.gameId, mode: 'timelineDaily' };
+      expect(socket.emit).not.toHaveBeenCalled();
+      for (let i = 0; i < 2; i++) {
+        fireEvent.click(await screen.findByRole('button', { name: '开始或继续' }));
+        await waitFor(() => expect(socket.emit).toHaveBeenLastCalledWith('presence:daily', signal));
+        fireEvent.click(await screen.findByRole('button', { name: '退出游戏' }));
+        await waitFor(() => expect(socket.emit).toHaveBeenLastCalledWith('presence:daily', null));
+      }
+      expect(post).toHaveBeenCalledTimes(1);
+    } finally { socket.connected = false; }
   });
 
   it.each([

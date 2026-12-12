@@ -13,6 +13,7 @@ import { Board } from '../timeline-sort/Board';
 import { SyncedBoard } from '../timeline-sort/FriendBoard';
 import { Friend } from '../timeline-sort/Friend';
 import { DailyBoard } from '../timeline-sort/DailyBoard';
+import { useDailyPresence } from '../hooks/useDailyPresence';
 import { DifficultySelect } from '../timeline-sort/DifficultySelect';
 import { HandSelect } from '../timeline-sort/HandSelect';
 import { TimelineDialog } from '../timeline-sort/TimelineReplay';
@@ -138,6 +139,8 @@ function Solo({ identity, mode, hand, scene, choose }: {
   }
   const day = useDailyDate(scene === 'daily');
   const olderDaily = scene === 'daily' && game?.day && game.day !== day;
+  useDailyPresence('timelineDaily', playing && scene === 'daily' && !olderDaily && game?.status === 'playing'
+    ? game.gameId : null);
   async function recoverSolo() {
     if (!game) return;
     try {
