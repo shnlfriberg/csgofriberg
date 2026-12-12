@@ -10,8 +10,8 @@ import { assertSocketIdentity, consumePacketIdentityVerified } from '../socket/m
 import { HttpError } from '../middleware/common';
 import { socketAllowedWithIp } from '../socket/connection';
 import { db } from '../db/knex';
-import { transaction } from '../card-link/transaction';
 import { logTransientError } from '../services/transientLog';
+import { listActiveChainGameIds, readActiveChainGame } from './activeStore';
 import { expireSolo, gameState, type Owner } from './games';
 import {
   act,
@@ -92,8 +92,25 @@ export function setupChainSocket(io: Server) {
         const row = await db('chain_eligibility').sum({ n: 'generation' }).first();
         const value = Number(row?.n ?? 0);
         if (generation !== value) {
+          const seen = new Set<string>();
+          for (const id of await listActiveChainGameIds()) {
+            seen.add(id);
+            const active = await readActiveChainGame(id);
+            if (!active) continue;
+            try {
+              await gameState(db, id, null);
+            } catch (e) {
+              if (!(e instanceof HttpError && e.code === 'GAME_NOT_FOUND')) throw e;
+            }
+            if (active.roomId) notify(active.roomId);
+          }
           for (const r of await db('chain_games').where({ finished: false }).select('id', 'room_id')) {
-            await transaction((k) => gameState(k, r.id, null));
+            if (seen.has(r.id)) continue;
+            try {
+              await gameState(db, r.id, null);
+            } catch (e) {
+              if (!(e instanceof HttpError && e.code === 'GAME_NOT_FOUND')) throw e;
+            }
             if (r.room_id) notify(r.room_id);
           }
           io.emit('chain:roster-changed');

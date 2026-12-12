@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import net from 'node:net';
 import { beforeAll, afterAll, describe, it, expect, vi } from 'vitest';
 import { db } from '../../src/db/knex';
 import { ensureSchema } from '../../src/db/schema';
@@ -6,10 +7,43 @@ import { assertDatabaseReady } from '../../src/db/ready';
 import { fingerprint, transaction } from '../../src/card-link/transaction';
 import { activateEdition, buildRoster, type Edition } from '../../src/grid/catalog';
 import { buildCatalog, defaults, publish } from '../../src/cs-chain/catalog';
-import { chainPlayerList, chainSolo, createGame, gameState, claimChain, expireSolo } from '../../src/cs-chain/games';
-import { createRoom, joinRoom, checkDeadline, isMember, act } from '../../src/cs-chain/rooms';
+import {
+  chainPlayerList,
+  chainSolo,
+  createGame,
+  finishedReplay,
+  gameState,
+  claimChain,
+  expireSolo,
+} from '../../src/cs-chain/games';
+import {
+  createRoom,
+  joinRoom,
+  checkDeadline,
+  isMember,
+  act,
+  view,
+  queue,
+  cancelQueue,
+} from '../../src/cs-chain/rooms';
+import {
+  CHAIN_ROOMS_PRESENCE_KEY,
+  CHAIN_SOLO_PRESENCE_KEY,
+  countActiveChainRooms,
+  countActiveChainSolo,
+  deleteActiveChainGame,
+  readActiveChainGame,
+  readActiveChainRoom,
+  readActiveChainRoster,
+  saveActiveChainGame,
+  saveActiveChainRoom,
+} from '../../src/cs-chain/activeStore';
 import { lookupOccupancy } from '../../src/rooms/kernel/occupancy';
-import { career, statistics } from '../../src/cs-chain/stats';
+import { attachPresence, detachPresence, watchScope } from '../../src/rooms/kernel/presence';
+import { instanceAliveKey, instanceId } from '../../src/rooms/kernel/instance';
+import { career, operations, statistics } from '../../src/cs-chain/stats';
+import { invalidateCached } from '../../src/services/queryCache';
+import { closeRedis, initRedis, redis } from '../../src/redis';
 
 const old = vi.hoisted(() => {
   const path = process.env.DB_URL!;
@@ -28,6 +62,30 @@ function guest() {
   const guestKey = randomUUID();
   return { owner: { key: 'g:' + guestKey, userId: null, guestKey, name: 'Guest' }, header: () => undefined };
 }
+function canReachRedis(url: string | undefined): Promise<boolean> {
+  if (!url) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    try {
+      const parsed = new URL(url);
+      const socket = net.createConnection({
+        host: parsed.hostname || '127.0.0.1',
+        port: Number(parsed.port) || 6379,
+      });
+      const finish = (ok: boolean) => {
+        socket.removeAllListeners();
+        socket.destroy();
+        resolve(ok);
+      };
+      socket.setTimeout(300);
+      socket.once('connect', () => finish(true));
+      socket.once('timeout', () => finish(false));
+      socket.once('error', () => finish(false));
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
 describe('CS chain authoritative games', () => {
   beforeAll(async () => {
     await ensureSchema();
@@ -95,8 +153,14 @@ describe('CS chain authoritative games', () => {
     expect(v.seats[0].score).toBe(29);
     const fresh = await open();
     expect((await chainPlayerList(db, fresh.gameId, ctx.owner.key)).players.some(p => p.id === 1229)).toBe(true);
-    await db('chain_games').where({ id: fresh.gameId }).update({ deadline: Date.now() });
+    expect(await db('chain_games').where({ id: fresh.gameId }).first()).toBeUndefined();
+    const activeFresh = (await readActiveChainGame(fresh.gameId))!;
+    expect(activeFresh).not.toBeNull();
+    activeFresh.deadline = Date.now();
+    await saveActiveChainGame(activeFresh);
     await expireSolo();
+    expect(Boolean((await db('chain_games').where({ id: fresh.gameId }).first())?.finished)).toBe(true);
+    expect(await readActiveChainGame(fresh.gameId)).toBeNull();
     await claimChain(ctx.owner.guestKey, 444);
     expect((await career('u:444')).solo).toMatchObject({ played: 2, best: 29, average: 14.5, full: 1 });
   });
@@ -181,10 +245,33 @@ describe('CS chain authoritative games', () => {
   it('keeps games started under the original clock-only rules playable and replayable', async () => {
     const owner = guest().owner;
     const id = await transaction(k => createGame(k, 'solo', [owner], null));
-    const row = await db('chain_games').where({ id }).first();
-    const position = JSON.parse(row.payload);
+    const active = (await readActiveChainGame(id))!;
+    const roster = (await readActiveChainRoster(id))!;
+    expect(active).not.toBeNull();
+    const position: Record<string, unknown> = { ...active.position, roster };
     delete position.startingLives;
-    await db('chain_games').where({ id }).update({ payload: JSON.stringify(position) });
+    await deleteActiveChainGame(active);
+    await db('chain_games').insert({
+      id: active.id,
+      version: active.version,
+      topic: active.topic,
+      scene: active.scene,
+      room_id: active.roomId,
+      slot: owner.key,
+      created_at: active.createdAt,
+      deadline: active.deadline,
+      finished: false,
+      payload: JSON.stringify(position),
+    });
+    await db('chain_seats').insert({
+      game_id: active.id,
+      side: 0,
+      name: owner.name,
+      owner: owner.key,
+      career_owner: owner.key,
+      score: 0,
+      outcome: null,
+    });
     for (let i = 0; i < 5; i++) {
       const state = await transaction(k => gameState(k, id, owner.key, { playerId: 1231, turn: 0, requestId: randomUUID() }));
       expect(state).toMatchObject({ finished: false, maxLives: null, seats: [{ lives: null }] });
@@ -220,16 +307,15 @@ describe('CS chain authoritative games', () => {
     expect(draws).toBe(2);
     expect(await joinRoom(b, '00042')).toBe(id);
     await expect(joinRoom(guest().owner, '000420')).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
-    const row = await db('chain_rooms').where({ id }).first();
-    const r = JSON.parse(row.payload);
+    expect(Number((await db('chain_rooms').count({ n: '*' }).first())?.n ?? 0)).toBe(0);
+    const r = (await readActiveChainRoom(id))!;
+    expect(r).not.toBeNull();
     await act(a, { id, round: r.round, action: 'leave' });
     expect(await lookupOccupancy(a.key)).toBeNull();
-    expect(JSON.parse((await db('chain_rooms').where({ id }).first()).payload).seats[0].key).toBe(b.key);
-    const remaining = JSON.parse((await db('chain_rooms').where({ id }).first()).payload);
+    expect((await readActiveChainRoom(id))!.seats[0].key).toBe(b.key);
+    const remaining = (await readActiveChainRoom(id))!;
     remaining.until = Date.now() - 1;
-    await db('chain_rooms')
-      .where({ id })
-      .update({ due_at: remaining.until, payload: JSON.stringify(remaining) });
+    await saveActiveChainRoom(remaining);
     await checkDeadline(id);
     expect(await isMember(id, b.key)).toBe(false);
     const reused = await createRoom(a, randomUUID(), () => '00042');
@@ -238,7 +324,7 @@ describe('CS chain authoritative games', () => {
       code: 'GAME_NOT_FOUND',
     });
     for (const roomId of [reused, second]) {
-      const saved = JSON.parse((await db('chain_rooms').where({ id: roomId }).first()).payload);
+      const saved = (await readActiveChainRoom(roomId))!;
       await act(saved.seats[0], { id: roomId, round: saved.round, action: 'leave' });
     }
   });
@@ -297,9 +383,175 @@ describe('CS chain authoritative games', () => {
       const id = await createGame(k, 'friend', owners, randomUUID());
       const fresh = await gameState(k, id, owners[0].key);
       expect((await gameState(k, id, owners[fresh.first].key, guess)).feedback).toBe('correct');
-      const snapshot = await k('chain_editions as e').join('chain_games as g', 'g.version', 'e.version')
-        .where('g.id', id).first('e.payload');
+      expect(await k('chain_games').where({ id }).first()).toBeUndefined();
+      const activeGame = await readActiveChainGame(id);
+      expect(activeGame).not.toBeNull();
+      const snapshot = await k('chain_editions').where({ version: activeGame!.version }).first('payload');
       expect(JSON.parse(snapshot.payload).source).toBe(source);
     });
+  });
+
+  it('keeps active solo, rooms, multiplayer games and queue out of SQL until settlement', async () => {
+    const connected = (await canReachRedis(process.env.REDIS_URL)) ? await initRedis() : false;
+    const client = connected ? redis() : null;
+    if (client) {
+      await client.set(instanceAliveKey(instanceId), 'test', { PX: 30_000 });
+    }
+    try {
+      const countSql = async (table: string) => Number((await db(table).count({ n: '*' }).first())?.n ?? 0);
+      const baseGames = await countSql('chain_games');
+      const baseSeats = await countSql('chain_seats');
+      const baseMoves = await countSql('chain_moves');
+      const baseRooms = await countSql('chain_rooms');
+      const baseQueue = await countSql('chain_queue');
+      const baseSoloPresence = await countActiveChainSolo();
+      const baseRoomPresence = await countActiveChainRooms();
+
+      // 1. Active solo game: 0 SQL writes while active
+      const soloCtx = guest();
+      const solo = (await chainSolo.start(soloCtx, 'practice', {})) as Awaited<ReturnType<typeof gameState>>;
+      await chainSolo.guess!(soloCtx, solo.gameId, { playerId: 1200, turn: 0, requestId: randomUUID() });
+      expect(await countSql('chain_games')).toBe(baseGames);
+      expect(await countSql('chain_seats')).toBe(baseSeats);
+      expect(await countSql('chain_moves')).toBe(baseMoves);
+      expect(await readActiveChainGame(solo.gameId)).not.toBeNull();
+      expect(await readActiveChainRoster(solo.gameId)).not.toBeNull();
+      expect(await countActiveChainSolo()).toBe(baseSoloPresence + 1);
+      if (client) {
+        expect(await client.zScore(CHAIN_SOLO_PRESENCE_KEY(), solo.gameId)).not.toBeNull();
+      }
+      await invalidateCached('chain:operations:v1');
+      expect((await operations()).solo).toBeGreaterThanOrEqual(1);
+
+      // 2. Matchmaking queue: 0 SQL writes
+      const [rankedUser] = await db('users')
+        .insert({
+          username: 'chain-queue-' + randomUUID().slice(0, 8),
+          password_hash: 'test',
+          email: 'chain-' + randomUUID().slice(0, 8) + '@example.org',
+          email_verified_at: new Date(),
+        })
+        .returning('id');
+      const rankedOwner = { key: 'u:' + rankedUser.id, name: 'Ranked', userId: Number(rankedUser.id) };
+      const ticket = randomUUID();
+      expect(await queue(rankedOwner, ticket, false)).toEqual({ queued: true });
+      expect(await countSql('chain_queue')).toBe(baseQueue);
+      await invalidateCached('chain:operations:v1');
+      expect((await operations()).queue).toBeGreaterThanOrEqual(1);
+      await cancelQueue(rankedOwner.key, ticket);
+      await invalidateCached('chain:operations:v1');
+      expect((await operations()).queue).toBe(0);
+
+      // 3. Friend room + active multiplayer game: 0 SQL writes until settlement
+      const p1 = guest().owner;
+      const p2 = guest().owner;
+      const roomId = await createRoom(p1, randomUUID());
+      const createdRoom = (await readActiveChainRoom(roomId))!;
+      expect(createdRoom.code).toMatch(/^\d{5}$/);
+      expect(await joinRoom(p2, createdRoom.code!)).toBe(roomId);
+      expect(await countSql('chain_rooms')).toBe(baseRooms);
+      expect(await countActiveChainRooms()).toBe(baseRoomPresence + 1);
+      if (client) {
+        expect(await client.zScore(CHAIN_ROOMS_PRESENCE_KEY(), roomId)).not.toBeNull();
+      }
+      await invalidateCached('chain:operations:v1');
+      expect((await operations()).waiting).toBeGreaterThanOrEqual(1);
+
+      const sock1 = 'sock-' + randomUUID();
+      const sock2 = 'sock-' + randomUUID();
+      const scope = watchScope('cs-chain', roomId);
+      await attachPresence(sock1, p1.key, scope);
+      await attachPresence(sock2, p2.key, scope);
+      try {
+        const waitingView = await view(roomId, p1);
+        await act(p2, { id: roomId, round: waitingView.round, action: 'ready', wanted: true });
+        await act(p1, { id: roomId, round: waitingView.round, action: 'start' });
+        const playingView = await view(roomId, p1);
+        expect(playingView.phase).toBe('playing');
+        const mpGameId = playingView.game!.gameId;
+        expect(await countSql('chain_games')).toBe(baseGames);
+        expect(await countSql('chain_seats')).toBe(baseSeats);
+        expect(await countSql('chain_moves')).toBe(baseMoves);
+        expect(await countSql('chain_rooms')).toBe(baseRooms);
+        await invalidateCached('chain:operations:v1');
+        expect((await operations()).playing).toBeGreaterThanOrEqual(1);
+
+        const firstSide = playingView.game!.active;
+        const firstPlayer = firstSide === 0 ? p1 : p2;
+        const secondPlayer = firstSide === 0 ? p2 : p1;
+        const move1 = await act(firstPlayer, {
+          id: roomId,
+          round: playingView.round,
+          action: 'guess',
+          gameId: mpGameId,
+          guess: { playerId: 1200, turn: 0, requestId: randomUUID() },
+        });
+        expect(move1).toEqual({ feedback: 'correct' });
+        expect(await countSql('chain_games')).toBe(baseGames);
+        expect(await countSql('chain_moves')).toBe(baseMoves);
+
+        // 5 repeats by secondPlayer trigger outOfLives settlement
+        for (let i = 0; i < 5; i++) {
+          const miss = await act(secondPlayer, {
+            id: roomId,
+            round: playingView.round,
+            action: 'guess',
+            gameId: mpGameId,
+            guess: { playerId: 1200, turn: 1, requestId: randomUUID() },
+          });
+          expect(miss).toEqual({ feedback: 'repeat' });
+        }
+
+        const finishedView = await view(roomId, p1);
+        expect(finishedView.phase).toBe('finished');
+        expect(finishedView.game!.end).toBe('outOfLives');
+        expect(await readActiveChainGame(mpGameId)).toBeNull();
+        expect(await readActiveChainRoster(mpGameId)).toBeNull();
+        expect(await countActiveChainRooms()).toBe(baseRoomPresence);
+        if (client) {
+          expect(await client.zScore(CHAIN_ROOMS_PRESENCE_KEY(), roomId)).toBeNull();
+        }
+
+        // Settled multiplayer game persisted to SQL with roster & moves
+        const settledMp = await db('chain_games').where({ id: mpGameId }).first();
+        expect(Boolean(settledMp?.finished)).toBe(true);
+        expect(JSON.parse(settledMp.payload).roster.length).toBeGreaterThan(0);
+        expect(await db('chain_seats').where({ game_id: mpGameId })).toHaveLength(2);
+        expect(await db('chain_moves').where({ game_id: mpGameId })).toHaveLength(6);
+        const replay = await finishedReplay(mpGameId, p1.key);
+        expect(replay.finished).toBe(true);
+        expect(replay.end).toBe('outOfLives');
+
+        // Clean up room
+        await act(p1, { id: roomId, round: finishedView.round, action: 'leave' });
+        expect(await readActiveChainRoom(roomId)).toBeNull();
+      } finally {
+        await detachPresence(sock1, scope);
+        await detachPresence(sock2, scope);
+      }
+
+      // 4. Overdue solo game -> operations().overdue -> expireSolo settles to SQL & cleans Redis
+      const activeSolo = (await readActiveChainGame(solo.gameId))!;
+      activeSolo.deadline = Date.now() - 1_000;
+      await saveActiveChainGame(activeSolo);
+      await invalidateCached('chain:operations:v1');
+      expect((await operations()).overdue).toBeGreaterThanOrEqual(1);
+      await expireSolo();
+      expect(await readActiveChainGame(solo.gameId)).toBeNull();
+      expect(await readActiveChainRoster(solo.gameId)).toBeNull();
+      expect(await countActiveChainSolo()).toBe(baseSoloPresence);
+      if (client) {
+        expect(await client.zScore(CHAIN_SOLO_PRESENCE_KEY(), solo.gameId)).toBeNull();
+      }
+      const settledSolo = await db('chain_games').where({ id: solo.gameId }).first();
+      expect(Boolean(settledSolo?.finished)).toBe(true);
+      expect(JSON.parse(settledSolo.payload).roster.length).toBeGreaterThan(0);
+      expect(await db('chain_seats').where({ game_id: solo.gameId })).toHaveLength(1);
+      expect(await db('chain_moves').where({ game_id: solo.gameId })).toHaveLength(1);
+      expect((await finishedReplay(solo.gameId, soloCtx.owner.key)).end).toBe('timeout');
+    } finally {
+      if (client) await client.del(instanceAliveKey(instanceId)).catch(() => {});
+      if (connected) await closeRedis();
+    }
   });
 });

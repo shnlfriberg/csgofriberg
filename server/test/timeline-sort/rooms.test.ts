@@ -15,8 +15,16 @@ afterAll(() => {
 });
 import { db } from '../../src/db/knex';
 import { ensureSchema } from '../../src/db/schema';
+import { closeRedis, initRedis } from '../../src/redis';
 import * as roomCodes from '../../src/rooms/kernel/codes';
+import { claimOnce } from '../../src/rooms/kernel/occupancy';
 import { upgradeTimelineRoomCodes } from '../../src/timeline-sort/roomCodes';
+import {
+  countActiveTimelineFriend,
+  readTimelineRoom,
+  saveTimelineRoom,
+} from '../../src/timeline-sort/roomStore';
+import { newSeries } from '../../src/timeline-sort/series';
 import { config } from '../../src/config';
 import { browserFingerprint } from '../../src/services/pow';
 import { replay, replays, summary } from '../../src/timeline-sort/stats';
@@ -94,6 +102,7 @@ describe('timeline friends across two Socket.IO servers', () => {
   let ports: number[] = [];
   beforeAll(async () => {
     if (!process.env.DB_URL?.includes('verification')) throw Error('ISOLATED_DB_REQUIRED');
+    await initRedis();
     await ensureSchema();
     await db.raw('pragma journal_mode=WAL');
     ports = [await instance(), await instance()];
@@ -101,36 +110,72 @@ describe('timeline friends across two Socket.IO servers', () => {
   afterAll(async () => {
     sockets.forEach((s) => s.disconnect());
     await Promise.all(children.map(stop));
+    await closeRedis();
     await db.destroy();
   }, 30000);
   it('releases an expired waiting room before returning GAME_NOT_FOUND', async () => {
     const s = await connect(ports[0], 0), id = randomUUID();
     await send(s, 'create', { id, mode: 'easy' });
-    const row = await db('timeline_rooms').where({ id }).first();
-    const room = { ...JSON.parse(row.payload), deadline: Date.now() - 100 };
-    await db('timeline_rooms').where({ id }).update({ deadline: room.deadline, payload: JSON.stringify(room) });
+    expect(await db('timeline_rooms').where({ id }).first()).toBeUndefined();
+    const room = await readTimelineRoom(id);
+    expect(room).toBeTruthy();
+    expect(await countActiveTimelineFriend()).toBeGreaterThanOrEqual(1);
+    await saveTimelineRoom({ ...room!, deadline: Date.now() - 100 });
     await expect(send(s, 'state', { id })).rejects.toMatchObject({ code: 'GAME_NOT_FOUND' });
-    expect(await db('timeline_rooms').where({ id }).first('status')).toEqual({ status: 'closed' });
+    expect(await readTimelineRoom(id)).toBeNull();
+    expect(await db('timeline_rooms').where({ id }).first()).toBeUndefined();
     const next = await send(s, 'create', { id: randomUUID(), mode: 'easy' });
     await send(s, 'action', { id: next.id, round: next.round, action: 'leave' });
+    expect(await readTimelineRoom(next.id)).toBeNull();
     s.disconnect();
   });
   it('upgrades stored invitations once and only accepts the new five-character code', async () => {
     const a = await connect(ports[0], 0), b = await connect(ports[1], 1);
-    const id = randomUUID(), code = '0FA1B2C3D4';
-    await send(a, 'create', { id, mode: 'easy' });
-    const row = await db('timeline_rooms').where({ id }).first('payload');
-    await db('timeline_rooms').where({ id }).update({ code, payload: JSON.stringify({ ...JSON.parse(row.payload), code }) });
+    const id = randomUUID(), code = '0FA1B2C3D4', reservedCode = 'ABCDE';
+    const legacyRoom = {
+      id,
+      code,
+      mode: 'easy' as const,
+      hand: 5 as const,
+      series: newSeries(1),
+      phase: 'waiting' as const,
+      round: randomUUID(),
+      revision: 1,
+      deadline: Date.now() + 15 * 60_000,
+      seats: [
+        {
+          key: 'g:' + keys[0],
+          name: 'Guest',
+          userId: null,
+          gameId: null,
+          vote: false,
+          left: false,
+          ready: false,
+        },
+      ],
+    };
+    await db('timeline_rooms').insert({
+      id,
+      code,
+      status: legacyRoom.phase,
+      deadline: legacyRoom.deadline,
+      payload: JSON.stringify(legacyRoom),
+    });
+    expect((await claimOnce({ game: 'timeline-sort', roomId: id }, ['g:' + keys[0]])).ok).toBe(true);
     await expect(send(b, 'join', { code })).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
-    const reservedId = randomUUID(), reservedCode = JSON.parse(row.payload).code;
-    await db('timeline_rooms').insert({ id: reservedId, code: reservedCode, status: 'closed', deadline: 0,
-      payload: JSON.stringify({ ...JSON.parse(row.payload), id: reservedId, code: reservedCode, phase: 'closed' }) });
+    const reservedId = randomUUID();
+    await db('timeline_rooms').insert({
+      id: reservedId,
+      code: reservedCode,
+      status: 'closed',
+      deadline: 0,
+      payload: JSON.stringify({ ...legacyRoom, id: reservedId, code: reservedCode, phase: 'closed' }),
+    });
     const randomCode = vi.spyOn(roomCodes, 'randomRoomCode').mockReturnValueOnce(reservedCode);
     try { await upgradeTimelineRoomCodes(db); } finally { randomCode.mockRestore(); }
     const saved = await db('timeline_rooms').where({ id }).first('code', 'payload');
     expect(saved.code).toMatch(/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{5}$/);
-    const before = JSON.parse(row.payload);
-    expect(JSON.parse(saved.payload)).toEqual({ ...before, code: saved.code, revision: before.revision + 1 });
+    expect(JSON.parse(saved.payload)).toEqual({ ...legacyRoom, code: saved.code, revision: legacyRoom.revision + 1 });
     await upgradeTimelineRoomCodes(db);
     expect(await db('timeline_rooms').where({ id }).first('code', 'payload')).toEqual(saved);
     expect(saved.code).not.toBe(reservedCode);
@@ -152,6 +197,8 @@ describe('timeline friends across two Socket.IO servers', () => {
       outsider = await connect(ports[1], 2);
     const id = randomUUID(),
       r = await send(a, 'create', { id, mode: 'historian', hand: 7, bestOf: 3 });
+    expect(await db('timeline_rooms').where({ id }).first()).toBeUndefined();
+    expect(await readTimelineRoom(id)).toBeTruthy();
     await expect(send(outsider, 'state', { id })).rejects.toMatchObject({ code: 'GAME_NOT_FOUND' });
     expect(r.code).toMatch(/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{5}$/);
     await send(b, 'join', { code: r.code.toLowerCase() });
@@ -159,6 +206,9 @@ describe('timeline friends across two Socket.IO servers', () => {
     await send(b, 'action', { id, round: r.round, action: 'ready', wanted: true });
     const first = await send(a, 'action', { id, round: r.round, action: 'start' }),
       second = await send(b, 'state', { id });
+    expect(await db('timeline_rooms').where({ id }).first()).toBeUndefined();
+    expect(await db('timeline_games').where({ id: first.game.gameId }).first()).toBeUndefined();
+    expect(await db('timeline_games').where({ id: second.game.gameId }).first()).toBeUndefined();
     expect(first.game.cards).toEqual(second.game.cards);
     expect(first.game).toMatchObject({ mode: 'historian', rule: 2, gap: 1 });
     expect(first.hand).toBe(7);
@@ -176,6 +226,7 @@ describe('timeline friends across two Socket.IO servers', () => {
     const sealed = await send(a, 'action', input);
     expect(sealed.game.result).toBeNull();
     expect(sealed.players.every((s: any) => s.score === null)).toBe(true);
+    expect(await db('timeline_games').where({ id: first.game.gameId }).first()).toBeUndefined();
     expect((await summary('g:' + keys[0])).completed).toBe(0);
     await expect(replay('g:' + keys[0], first.game.gameId)).rejects.toMatchObject({
       code: 'GAME_NOT_FOUND',
@@ -189,6 +240,8 @@ describe('timeline friends across two Socket.IO servers', () => {
     expect(end.phase).toBe('finished');
     expect(end.series).toMatchObject({ bestOf: 3, number: 1, wins: [0, 0], status: 'active', roundResult: { outcome: 'tie' } });
     expect(end.players.every((p: any) => p.score !== null)).toBe(true);
+    expect((await db('timeline_games').where({ id: first.game.gameId }).first())?.status).toBe('finished');
+    expect((await db('timeline_games').where({ id: second.game.gameId }).first())?.status).toBe('finished');
     expect(
       (await send(resumed, 'action', { id, round: first.round, action: 'vote', wanted: true })).phase,
     ).toBe('finished');
@@ -200,10 +253,11 @@ describe('timeline friends across two Socket.IO servers', () => {
     expect(next.game).toMatchObject({ mode: 'historian', rule: 2, gap: 1 });
     expect(next.game.cards).toHaveLength(7);
     expect(next.round).not.toBe(first.round);
+    expect(await db('timeline_games').where({ id: next.game.gameId }).first()).toBeUndefined();
     await expect(send(resumed, 'action', input)).rejects.toMatchObject({ code: 'STALE_ROUND' });
     expect((await replay('g:' + keys[0], first.game.gameId)).result).toBeTruthy();
     const roundB = await send(b, 'state', { id });
-    const nextDeck = JSON.parse((await db('timeline_games').where({ id: next.game.gameId }).first()).deck);
+    const nextDeck = (await readTimelineRoom(id))!.games![next.game.gameId].deck;
     const sorted = nextDeck.cards.slice().sort((x: any, y: any) => x.date.localeCompare(y.date)).map((c: any) => c.key);
     const displaced = [...sorted.slice(1), sorted[0]];
     const payload = { id, round: next.round, gameId: next.game.gameId, revision: 0, order: sorted };
@@ -224,12 +278,8 @@ describe('timeline friends across two Socket.IO servers', () => {
       requestId: randomUUID(),
     });
     expect(await send(b, 'draft', { ...payload, gameId: roundB.game.gameId })).toMatchObject({ closed: true });
-    const saved = await db('timeline_rooms').where({ id }).first(),
-      p = JSON.parse(saved.payload);
-    p.deadline = Date.now() - 1;
-    await db('timeline_rooms')
-      .where({ id })
-      .update({ deadline: p.deadline, payload: JSON.stringify(p) });
+    const saved = (await readTimelineRoom(id))!;
+    await saveTimelineRoom({ ...saved, deadline: Date.now() - 1 });
     const timed = await send(b, 'state', { id });
     expect(timed.phase).toBe('finished');
     expect(timed.game.status).toBe('finished');
@@ -242,8 +292,8 @@ describe('timeline friends across two Socket.IO servers', () => {
     await send(resumed, 'action', { id, round: next.round, action: 'vote', wanted: true });
     const thirdB = await send(b, 'action', { id, round: next.round, action: 'vote', wanted: true });
     const thirdA = await send(resumed, 'state', { id });
-    const deck = JSON.parse((await db('timeline_games').where({ id: thirdA.game.gameId }).first()).deck);
-    const correct = deck.cards.sort((x: any, y: any) => x.date.localeCompare(y.date)).map((c: any) => c.key);
+    const deck = (await readTimelineRoom(id))!.games![thirdA.game.gameId].deck;
+    const correct = deck.cards.slice().sort((x: any, y: any) => x.date.localeCompare(y.date)).map((c: any) => c.key);
     const shifted = [...correct.slice(1), correct[0]];
     const moves = { id, round: thirdA.round, action: 'submit', gameId: thirdA.game.gameId, order: correct, requestId: randomUUID() };
     await Promise.all([send(resumed, 'action', moves), send(b, 'action', { ...moves, gameId: thirdB.game.gameId, order: shifted })]);
@@ -254,10 +304,8 @@ describe('timeline friends across two Socket.IO servers', () => {
     const fresh = await send(b, 'action', { id, round: thirdA.round, action: 'vote', wanted: true });
     expect(fresh.series).toMatchObject({ bestOf: 3, number: 1, wins: [0, 0], status: 'active' });
     expect(fresh.series.id).not.toBe(first.series.id);
-    const freshRow = await db('timeline_rooms').where({ id }).first();
-    const freshRoom = JSON.parse(freshRow.payload);
-    freshRoom.deadline = Date.now() - 1;
-    await db('timeline_rooms').where({ id }).update({ deadline: freshRoom.deadline, payload: JSON.stringify(freshRoom) });
+    const freshRoom = (await readTimelineRoom(id))!;
+    await saveTimelineRoom({ ...freshRoom, deadline: Date.now() - 1 });
     const [autoA, autoB] = await Promise.all([send(resumed, 'state', { id }), send(b, 'state', { id })]);
     for (const view of [autoA, autoB]) {
       expect(view.game.status).toBe('finished');
@@ -268,16 +316,15 @@ describe('timeline friends across two Socket.IO servers', () => {
     await send(resumed, 'action', { id, round: fresh.round, action: 'vote', wanted: true });
     const dual = await send(b, 'action', { id, round: fresh.round, action: 'vote', wanted: true });
     const dualA = await send(resumed, 'state', { id });
-    const dualDeck = JSON.parse((await db('timeline_games').where({ id: dual.game.gameId }).first()).deck);
-    const byDate = dualDeck.cards.sort((x: any, y: any) => x.date.localeCompare(y.date)).map((c: any) => c.key);
+    const dualDeck = (await readTimelineRoom(id))!.games![dual.game.gameId].deck;
+    const byDate = dualDeck.cards.slice().sort((x: any, y: any) => x.date.localeCompare(y.date)).map((c: any) => c.key);
     const offByOne = [byDate[byDate.length - 1], ...byDate.slice(0, -1)];
     await Promise.all([
       send(resumed, 'draft', { id, round: dual.round, gameId: dualA.game.gameId, revision: 0, order: offByOne }),
       send(b, 'draft', { id, round: dual.round, gameId: dual.game.gameId, revision: 0, order: byDate }),
     ]);
-    const dualRoom = JSON.parse((await db('timeline_rooms').where({ id }).first()).payload);
-    dualRoom.deadline = Date.now() - 1;
-    await db('timeline_rooms').where({ id }).update({ deadline: dualRoom.deadline, payload: JSON.stringify(dualRoom) });
+    const dualRoom = (await readTimelineRoom(id))!;
+    await saveTimelineRoom({ ...dualRoom, deadline: Date.now() - 1 });
     const expired = await send(b, 'state', { id });
     expect(expired.players.map((s: any) => s.score)).toEqual([0, 7]);
     expect(expired.series).toMatchObject({ wins: [0, 1], roundResult: { outcome: 'win', winner: 1 } });
@@ -290,5 +337,7 @@ describe('timeline friends across two Socket.IO servers', () => {
     expect(forfeit.series).toMatchObject({ wins: [0, 1], winner: 1, status: 'forfeit', roundResult: { outcome: 'interrupted' } });
     expect(forfeit.game.status).toBe('cancelled');
     await send(b, 'action', { id, round: last.round, action: 'leave' });
+    expect(await readTimelineRoom(id)).toBeNull();
+    expect(await db('timeline_rooms').where({ id }).first()).toBeUndefined();
   }, 45000);
 });

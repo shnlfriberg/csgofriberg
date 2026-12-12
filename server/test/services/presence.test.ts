@@ -14,6 +14,8 @@ import { saveGame } from '../../src/location/store';
 import type { GameState } from '../../src/location/types';
 import { createOrResumeSingleGameWithStatus, deleteSingleGame, saveSingleGame } from '../../src/services/singleGameStore';
 import { singlePresenceCategories, singlePresenceKey } from '../../src/services/singleGamePresence';
+import { CHAIN_ROOMS_PRESENCE_KEY, CHAIN_SOLO_PRESENCE_KEY } from '../../src/cs-chain/activeStore';
+import { TIMELINE_FRIEND_PRESENCE_KEY } from '../../src/timeline-sort/roomStore';
 
 const oldPrefix = config.redisPrefix;
 const ids: string[] = [];
@@ -234,5 +236,29 @@ describe('admin presence by mode', () => {
     } finally {
       await db('card_seats').where({ match_id: id }).delete();
     }
+  });
+  it('counts and prunes Redis-backed chain solo, chain rooms, and timeline friend rooms', async () => {
+    const client = redis()!;
+    const now = Date.now();
+    const baseline = (await fresh()).modes;
+    await client.zAdd(CHAIN_SOLO_PRESENCE_KEY(), [
+      { value: 'chain-solo-active', score: now + 60_000 },
+      { value: 'chain-solo-expired', score: now - 1 },
+    ]);
+    await client.zAdd(CHAIN_ROOMS_PRESENCE_KEY(), [
+      { value: 'chain-room-active', score: now + 60_000 },
+      { value: 'chain-room-expired', score: now - 1 },
+    ]);
+    await client.zAdd(TIMELINE_FRIEND_PRESENCE_KEY(), [
+      { value: 'tl-friend-active', score: now + 60_000 },
+      { value: 'tl-friend-expired', score: now - 1 },
+    ]);
+    const stats = (await fresh()).modes;
+    expect(stats.chainSolo - baseline.chainSolo).toBe(1);
+    expect(stats.chainRooms - baseline.chainRooms).toBe(1);
+    expect(stats.timelineFriend - baseline.timelineFriend).toBe(1);
+    expect(await client.zScore(CHAIN_SOLO_PRESENCE_KEY(), 'chain-solo-expired')).toBeNull();
+    expect(await client.zScore(CHAIN_ROOMS_PRESENCE_KEY(), 'chain-room-expired')).toBeNull();
+    expect(await client.zScore(TIMELINE_FRIEND_PRESENCE_KEY(), 'tl-friend-expired')).toBeNull();
   });
 });

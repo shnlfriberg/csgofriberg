@@ -6,6 +6,13 @@ import { singlePresenceCategories } from './singleGamePresence';
 import { dailyCounts, dailySocketsKey } from './dailyPresence';
 import { countActiveGridPractice, GRID_PRACTICE_PRESENCE_KEY } from '../grid/practiceStore';
 import { countActiveTimelinePractice, TIMELINE_PRACTICE_PRESENCE_KEY } from '../timeline-sort/practiceStore';
+import { countActiveTimelineFriend, TIMELINE_FRIEND_PRESENCE_KEY } from '../timeline-sort/roomStore';
+import {
+  CHAIN_ROOMS_PRESENCE_KEY,
+  CHAIN_SOLO_PRESENCE_KEY,
+  countActiveChainRooms,
+  countActiveChainSolo,
+} from '../cs-chain/activeStore';
 
 export const ONLINE_STALE_MS = 150_000;
 
@@ -41,7 +48,7 @@ export async function cleanupPresence(): Promise<number[]> {
   if (!client) throw new Error('REDIS_UNAVAILABLE');
   const now = Date.now();
   return await evalCommandScript(
-    'presence-stats-v4',
+    'presence-stats-v5',
     `redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', ARGV[1])
      redis.call('ZREMRANGEBYSCORE', KEYS[2], '-inf', ARGV[2])
      redis.call('ZREMRANGEBYSCORE', KEYS[3], '-inf', ARGV[2])
@@ -50,6 +57,9 @@ export async function cleanupPresence(): Promise<number[]> {
      redis.call('ZREMRANGEBYSCORE', KEYS[6], '-inf', ARGV[2])
      redis.call('ZREMRANGEBYSCORE', KEYS[7], '-inf', ARGV[2])
      redis.call('ZREMRANGEBYSCORE', KEYS[8], '-inf', ARGV[2])
+     redis.call('ZREMRANGEBYSCORE', KEYS[9], '-inf', ARGV[2])
+     redis.call('ZREMRANGEBYSCORE', KEYS[10], '-inf', ARGV[2])
+     redis.call('ZREMRANGEBYSCORE', KEYS[11], '-inf', ARGV[2])
      return {
        redis.call('ZCARD', KEYS[1]),
        redis.call('ZCARD', KEYS[2]),
@@ -64,6 +74,9 @@ export async function cleanupPresence(): Promise<number[]> {
       dailySocketsKey(),
       GRID_PRACTICE_PRESENCE_KEY(),
       TIMELINE_PRACTICE_PRESENCE_KEY(),
+      TIMELINE_FRIEND_PRESENCE_KEY(),
+      CHAIN_SOLO_PRESENCE_KEY(),
+      CHAIN_ROOMS_PRESENCE_KEY(),
     ],
     [String(now - ONLINE_STALE_MS), String(now)]
   ) as number[];
@@ -82,7 +95,23 @@ async function readModes(): Promise<PresenceModes> {
     gridPractice: 0, gridDaily: 0, chainSolo:0, chainRooms:0,
     cardSingle: 0, cardDaily: 0, cardFriend: 0, cardRanked: 0,
   };
-  const [singles, rooms, locationRooms, cards, timeline, timelineRedis, timelineRooms, grids, gridsRedis, chainSolo, chainRooms, daily] = await Promise.all([
+  const [
+    singles,
+    rooms,
+    locationRooms,
+    cards,
+    timeline,
+    timelineRedis,
+    timelineRooms,
+    timelineRoomsRedis,
+    grids,
+    gridsRedis,
+    chainSolo,
+    chainSoloRedis,
+    chainRooms,
+    chainRoomsRedis,
+    daily,
+  ] = await Promise.all([
     client.zRangeByScore(redisKey('presence:single'), now + 1, '+inf'),
     client.zRangeByScore(redisKey('presence:rooms'), now + 1, '+inf'),
     client.zRange(redisKey('location:rooms'), 0, -1),
@@ -91,17 +120,21 @@ async function readModes(): Promise<PresenceModes> {
     db('timeline_games').where({status:'playing', scene:'practice'}).where('expires_at', '>', now).count({n:'id'}).first(),
     countActiveTimelinePractice(now),
     db('timeline_rooms').whereIn('status',['waiting','playing']).count({n:'id'}).first(),
+    countActiveTimelineFriend(now),
     db('grid_games').where({ finished: false, mode: 'practice' }).whereNotNull('slot')
       .where('expires_at', '>', now).count({ n: 'id' }).first(),
     countActiveGridPractice(now),
     db('chain_games').where({scene:'solo',finished:false}).where('deadline','>',now).count({n:'id'}).first(),
+    countActiveChainSolo(now),
     db('chain_rooms').whereIn('status',['waiting','confirm','playing']).count({n:'id'}).first(),
+    countActiveChainRooms(now),
     dailyCounts(now),
   ]);
-  counts.chainSolo=Number(chainSolo?.n??0);counts.chainRooms=Number(chainRooms?.n??0);
+  counts.chainSolo = Number(chainSolo?.n ?? 0) + chainSoloRedis;
+  counts.chainRooms = Number(chainRooms?.n ?? 0) + chainRoomsRedis;
   counts.gridPractice = Number(grids?.n ?? 0) + gridsRedis;
   counts.timelinePractice = Number(timeline?.n ?? 0) + timelineRedis;
-  counts.timelineFriend=Number(timelineRooms?.n??0);
+  counts.timelineFriend = Number(timelineRooms?.n ?? 0) + timelineRoomsRedis;
   // Bounded batches over active indexes only. Never load historical matches or a
   // full card payload just to count it; share this snapshot across admins/instances.
   for (let offset = 0; offset < singles.length; offset += 100) {

@@ -1,5 +1,6 @@
 import { db } from '../db/knex';
 import { cached, invalidateCached } from '../services/queryCache';
+import { countActiveChainGameStats, countActiveChainRoomStats, countActiveQueue } from './activeStore';
 import type { Scene } from './games';
 
 export const CHAIN_GLOBAL_STATS_CACHE_KEY = 'chain:stats:global:v2:grouped';
@@ -186,14 +187,33 @@ export async function history(owner: string, scene: Scene | undefined, page: num
 }
 export async function operations() {
   return cached('chain:operations:v1', 15, async () => {
+    const now = Date.now();
     const count = async (q: ReturnType<typeof db>) => Number((await q.count({ n: '*' }).first())?.n ?? 0);
-    const [solo, queue, waiting, playing, overdue] = await Promise.all([
+    const [
+      activeGames,
+      activeRooms,
+      activeQueue,
+      sqlSolo,
+      sqlQueue,
+      sqlWaiting,
+      sqlPlaying,
+      sqlOverdue,
+    ] = await Promise.all([
+      countActiveChainGameStats(now),
+      countActiveChainRoomStats(now),
+      countActiveQueue(now),
       count(db('chain_games').where({ scene: 'solo', finished: false })),
-      count(db('chain_queue').where('expires_at', '>', Date.now())),
+      count(db('chain_queue').where('expires_at', '>', now)),
       count(db('chain_rooms').whereIn('status', ['waiting', 'confirm'])),
       count(db('chain_rooms').where({ status: 'playing' })),
-      count(db('chain_games').where({ finished: false }).where('deadline', '<=', Date.now())),
+      count(db('chain_games').where({ finished: false }).where('deadline', '<=', now)),
     ]);
-    return { solo, queue, waiting, playing, overdue };
+    return {
+      solo: activeGames.solo + sqlSolo,
+      queue: activeQueue + sqlQueue,
+      waiting: activeRooms.waiting + sqlWaiting,
+      playing: activeRooms.playing + sqlPlaying,
+      overdue: activeGames.overdue + sqlOverdue,
+    };
   });
 }
