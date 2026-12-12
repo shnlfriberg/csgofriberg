@@ -7,6 +7,7 @@ import { chainPlayerList } from '../cs-chain/games';
 import { gridPlayerList, playerPhoto } from '../grid/playerList';
 import { db } from '../db/knex';
 import { getPublicPlayerList, searchCachedPlayers } from '../services/playerCache';
+import { getGridMedia, setGridMedia } from '../services/gridMediaCache';
 import { rateLimit, requestIdentity } from '../middleware/rateLimit';
 
 const router = Router();
@@ -16,25 +17,7 @@ const listQuery = z.union([
   z.object({ chainGame: z.uuid() }).strict(),
   z.object({}).strict(),
 ]);
-const MAX_MEDIA_CACHE_ENTRIES = 1000;
-const photoCache = new Map<string, Buffer>();
 let cachedPublicList: { version: string; body: Buffer } | null = null;
-
-function getCachedPhoto(hash: string): Buffer | undefined {
-  const hit = photoCache.get(hash);
-  if (!hit) return undefined;
-  photoCache.delete(hash);
-  photoCache.set(hash, hit);
-  return hit;
-}
-
-function setCachedPhoto(hash: string, bytes: Buffer): void {
-  photoCache.delete(hash);
-  photoCache.set(hash, bytes);
-  if (photoCache.size > MAX_MEDIA_CACHE_ENTRIES) {
-    photoCache.delete(photoCache.keys().next().value!);
-  }
-}
 
 export const playerPhotos = Router();
 playerPhotos.get('/:playerId/photo',
@@ -46,12 +29,12 @@ playerPhotos.get('/:playerId/photo',
     res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=3600');
     res.setHeader('ETag', '"' + hash + '"');
     if (req.fresh) return res.status(304).end();
-    let bytes = getCachedPhoto(hash);
+    let bytes = getGridMedia(hash);
     if (!bytes) {
       const row = await db('grid_media').where({ hash }).first('bytes');
       if (!row) throw new HttpError(404, 'NOT_FOUND');
       bytes = Buffer.from(row.bytes);
-      setCachedPhoto(hash, bytes);
+      setGridMedia(hash, bytes);
     }
     res.type('image/webp').send(bytes);
   }),

@@ -8,6 +8,7 @@ import { normalizeTeamHistory } from './teamHistory';
 const INVALIDATE_CHANNEL = redisKey('players:invalidate');
 const VERSION_KEY = redisKey('players:revision');
 const REFRESH_DEBOUNCE_MS = 100;
+const VERSION_CHECK_INTERVAL_MS = 3_000;
 
 type PublicPlayer = { id: number; nickname: string };
 type SearchablePlayer = { player: Player; search: string };
@@ -20,6 +21,8 @@ let refreshPromise: Promise<void> | null = null;
 let refreshTimer: NodeJS.Timeout | null = null;
 let refreshGeneration = 0;
 let pendingVersion: string | null = null;
+let subscribedClient: ReturnType<typeof redisSubscriber> = null;
+let versionCheckedAt = 0;
 
 function normalizeSearch(value: string): string {
   return value.trim().toLocaleLowerCase();
@@ -65,6 +68,7 @@ export async function refreshPlayerCache(): Promise<void> {
         players: allPlayers.map((player) => ({ id: player.id, nickname: player.nickname })),
       };
       pendingVersion = null;
+      versionCheckedAt = Date.now();
       appliedGeneration = requestedGeneration;
     }
   })().finally(() => {
@@ -74,6 +78,7 @@ export async function refreshPlayerCache(): Promise<void> {
 }
 
 function schedulePlayerCacheRefresh(): void {
+  versionCheckedAt = 0;
   refreshGeneration += 1;
   if (refreshTimer) clearTimeout(refreshTimer);
   refreshTimer = setTimeout(() => {
@@ -88,7 +93,10 @@ export async function initPlayerCache(): Promise<void> {
   if (client) {
     await client.set(VERSION_KEY, '1', { NX: true });
     const subscriber = redisSubscriber();
-    if (subscriber) await subscriber.subscribe(INVALIDATE_CHANNEL, schedulePlayerCacheRefresh);
+    if (subscriber && subscribedClient !== subscriber) {
+      await subscriber.subscribe(INVALIDATE_CHANNEL, schedulePlayerCacheRefresh);
+      subscribedClient = subscriber;
+    }
   }
   await refreshPlayerCache();
 }
@@ -138,15 +146,22 @@ export function searchCachedPlayers(search: string, limit: number): Player[] {
 }
 
 export async function getPublicPlayerList(): Promise<typeof publicList> {
-  const storedVersion = await redis()?.get(VERSION_KEY);
-  if (storedVersion && storedVersion !== publicList.version) {
-    pendingVersion = storedVersion;
-    refreshGeneration += 1;
-    if (refreshTimer) {
-      clearTimeout(refreshTimer);
-      refreshTimer = null;
+  const client = redis();
+  if (client) {
+    const pubSubReady = Boolean(subscribedClient && subscribedClient === redisSubscriber());
+    if (!pubSubReady || Date.now() - versionCheckedAt >= VERSION_CHECK_INTERVAL_MS) {
+      const storedVersion = await client.get(VERSION_KEY);
+      versionCheckedAt = Date.now();
+      if (storedVersion && storedVersion !== publicList.version) {
+        pendingVersion = storedVersion;
+        refreshGeneration += 1;
+        if (refreshTimer) {
+          clearTimeout(refreshTimer);
+          refreshTimer = null;
+        }
+        await refreshPlayerCache();
+      }
     }
-    await refreshPlayerCache();
   }
   return publicList;
 }
@@ -170,6 +185,7 @@ export async function invalidatePlayerCache(): Promise<void> {
     }
   }
   for (const listener of changeListeners) listener();
+  versionCheckedAt = 0;
   pendingVersion = nextVersion;
   refreshGeneration += 1;
   if (refreshTimer) {

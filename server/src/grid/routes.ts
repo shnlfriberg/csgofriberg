@@ -9,6 +9,7 @@ import { requestOwner } from '../location/identity';
 import { db } from '../db/knex';
 import { lockRow, transaction } from '../card-link/transaction';
 import { cached } from '../services/queryCache';
+import { getGridMedia, setGridMedia } from '../services/gridMediaCache';
 import { activateEdition, change, editionSchema, readEdition, buildRoster } from './catalog';
 import { directory } from './directory';
 import { databaseRoutes } from './database';
@@ -29,25 +30,12 @@ function level(value: unknown) {
   return parsed.data;
 }
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
-const mediaCache = new Map<string, Buffer>();
-function getMediaCache(key: string) {
-  const hit = mediaCache.get(key);
-  if (!hit) return undefined;
-  mediaCache.delete(key);
-  mediaCache.set(key, hit);
-  return hit;
-}
-function setMediaCache(key: string, buf: Buffer) {
-  mediaCache.delete(key);
-  mediaCache.set(key, buf);
-  while (mediaCache.size > 500) mediaCache.delete(mediaCache.keys().next().value!);
-}
 gridMedia.get(
   '/:hash',
   rateLimit({ name: 'grid-media', limit: 120, windowSeconds: 60, key: requestIdentity, failClosed: true }),
   validateParams(z.object({ hash })),
   asyncHandler(async (req, res) => {
-    const cachedBuf = getMediaCache(req.params.hash);
+    const cachedBuf = getGridMedia(req.params.hash);
     if (cachedBuf) {
       res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
       res.type('image/webp').send(cachedBuf);
@@ -56,7 +44,7 @@ gridMedia.get(
     const row = await db('grid_media').where({ hash: req.params.hash }).first('bytes');
     if (!row) throw new HttpError(404, 'NOT_FOUND');
     const buf = Buffer.from(row.bytes);
-    setMediaCache(req.params.hash, buf);
+    setGridMedia(req.params.hash, buf);
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
     res.type('image/webp').send(buf);
   }),

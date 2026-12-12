@@ -185,14 +185,30 @@ export async function changeCatalogIn(
   }
   return { version };
 }
-let cached: { version: string; cards: SourceCard[]; summary?: CatalogSummary } | undefined;
+const RELEASE_CACHE_MAX = 4;
+const releaseCache = new Map<string, { version: string; cards: SourceCard[]; summary?: CatalogSummary }>();
 
 export async function loadRelease(k: Knex, version: string) {
-  if (cached?.version === version) return cached;
+  const hit = releaseCache.get(version);
+  if (hit) {
+    releaseCache.delete(version);
+    releaseCache.set(version, hit);
+    return hit;
+  }
   const row = await k('timeline_releases').where({ version }).first('payload');
   if (!row) throw new HttpError(404, 'NOT_FOUND');
-  cached = { version, cards: JSON.parse(row.payload).cards };
-  return cached;
+  const release: { version: string; cards: SourceCard[]; summary?: CatalogSummary } = {
+    version,
+    cards: JSON.parse(row.payload).cards,
+  };
+  if (k === db) {
+    releaseCache.delete(version);
+    releaseCache.set(version, release);
+    while (releaseCache.size > RELEASE_CACHE_MAX) {
+      releaseCache.delete(releaseCache.keys().next().value!);
+    }
+  }
+  return release;
 }
 
 let cachedPlayable:
@@ -213,7 +229,7 @@ export async function playableNewsCards(k: Knex) {
     items.push({ prompt: card.text_cn, date: card.date, kind: cardDateKind(card), category: card.category });
     sources.set(id, items);
   }
-  cachedPlayable = { version, sources };
+  if (k === db) cachedPlayable = { version, sources };
   return sources;
 }
 

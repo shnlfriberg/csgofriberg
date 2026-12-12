@@ -126,4 +126,7 @@ export async function ensureGridSchema(k: Knex) {
   await k.raw(
     'CREATE INDEX IF NOT EXISTS grid_games_owner_daily_stats_idx ON grid_games (owner, mode, difficulty, day, finished, score, slot) WHERE slot IS NOT NULL',
   );
+  await k.raw(
+    'CREATE INDEX IF NOT EXISTS grid_games_owner_created_idx ON grid_games (owner, created_at, id)',
+  );
 }

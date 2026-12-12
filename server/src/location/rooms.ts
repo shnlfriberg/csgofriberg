@@ -3,12 +3,11 @@ import { voteRematch, rematchUnanimous } from '../rooms/rematch';
 import type { Server, Socket } from 'socket.io';
 import { z } from 'zod';
 import { db } from '../db/knex';
-import { authenticateCookie, getGuestFromCookie } from '../middleware/auth';
 import { HttpError } from '../middleware/common';
 import { redis, redisKey } from '../redis';
-import { isGuestBanned } from '../services/guestAccounts';
 import { getMaintenanceUntil } from '../services/roomStore';
 import { socketAllowedWithIp } from '../socket/connection';
+import { assertSocketIdentity, consumePacketIdentityVerified } from '../socket/middleware';
 import { activateRoomAdapter } from '../rooms/kernel';
 import { allocateRoomCode, registerCodeNamespace } from '../rooms/kernel/codes';
 import { registerKernelEvent } from '../rooms/kernel/events';
@@ -722,17 +721,11 @@ export function setupLocationSocket(io: Server): () => Promise<void> {
         pendingField: 'pendingLocationEvents',
         track,
         before: async () => {
+          const verified = consumePacketIdentityVerified(socket, me);
           // Sockets are not PoW-gated by design (HTTP API requests are); identity and rate limits apply.
           if (!(await socketAllowedWithIp(socket, event, me.key, event.endsWith('create') ? 6 : 60, 180, 60)))
             throw new HttpError(429, 'RATE_LIMITED');
-          if (me.userId) {
-            if ((await authenticateCookie(socket.handshake.headers.cookie))?.id !== me.userId)
-              throw new HttpError(401, 'AUTH_EXPIRED');
-          } else if (
-            getGuestFromCookie(socket.handshake.headers.cookie)?.key !== me.key.slice(2) ||
-            (await isGuestBanned(me.key.slice(2)))
-          )
-            throw new HttpError(403, 'USER_BANNED');
+          if (!verified) await assertSocketIdentity(socket, me);
         },
         handler: (data) => action(data),
         mapError: (error) => ({

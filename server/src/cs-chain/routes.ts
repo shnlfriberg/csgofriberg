@@ -7,7 +7,7 @@ import { asyncHandler, HttpError, validateBody, validateParams, validateQuery } 
 import { requestOwner } from '../location/identity';
 import { rateLimit, requestIdentity } from '../middleware/rateLimit';
 import { buildCatalog, defaults, publish, readCatalog, type Options } from './catalog';
-import { gameState } from './games';
+import { finishedReplay } from './games';
 import { history, operations, statistics } from './stats';
 
 export const chainStats = Router(),
@@ -45,9 +45,7 @@ chainStats.get(
   '/games/:id/replay',
   validateParams(z.object({ id: z.uuid() })),
   asyncHandler(async (req, res) => {
-    const g = await transaction((k) => gameState(k, req.params.id, requestOwner(req).key));
-    if (!g.finished) throw new HttpError(409, 'GAME_NOT_FINISHED');
-    res.json(g);
+    res.json(await finishedReplay(req.params.id, requestOwner(req).key));
   }),
 );
 chainAdmin.use(requireAuth, requireAdmin);

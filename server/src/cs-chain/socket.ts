@@ -6,8 +6,7 @@ import { registerKernelEvent } from '../rooms/kernel/events';
 import { startLeasedWorker } from '../rooms/kernel/lease';
 import { lookupOccupancy } from '../rooms/kernel/occupancy';
 import { attachPresence, detachPresence, watchScope } from '../rooms/kernel/presence';
-import { authenticateCookie, getGuestFromCookie } from '../middleware/auth';
-import { isGuestBanned } from '../services/guestAccounts';
+import { assertSocketIdentity, consumePacketIdentityVerified } from '../socket/middleware';
 import { HttpError } from '../middleware/common';
 import { socketAllowedWithIp } from '../socket/connection';
 import { db } from '../db/knex';
@@ -90,18 +89,12 @@ export function setupChainSocket(io: Server) {
         before: async () => {
           const o = owner();
           if (!o) throw new HttpError(401, 'IDENTITY_REQUIRED');
+          const verified = consumePacketIdentityVerified(socket, o);
           const perId = name === 'create' || name === 'join' ? 10 : 240;
           const perIp = name === 'join' ? 30 : 720;
           if (!(await socketAllowedWithIp(socket, event, o.key, perId, perIp, 60)))
             throw new HttpError(429, 'RATE_LIMITED');
-          if (o.userId) {
-            if ((await authenticateCookie(socket.handshake.headers.cookie))?.id !== o.userId)
-              throw new HttpError(401, 'AUTH_EXPIRED');
-          } else if (
-            getGuestFromCookie(socket.handshake.headers.cookie)?.key !== o.key.slice(2) ||
-            (await isGuestBanned(o.key.slice(2)))
-          )
-            throw new HttpError(403, 'USER_BANNED');
+          if (!verified) await assertSocketIdentity(socket, o);
         },
         handler: (data) => {
           const next = ordered.then(() => run(data));

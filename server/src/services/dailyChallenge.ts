@@ -104,15 +104,46 @@ function hasCompleteAssignment(records: DailyChallengeRecord[]): boolean {
     );
 }
 
+const MAX_DAILY_CHALLENGE_CACHE_DATES = 7;
+const dailyChallengeCache = new Map<string, readonly DailyChallengeRecord[]>();
+
+function cacheDailyChallenges(
+  date: string,
+  records: DailyChallengeRecord[]
+): DailyChallengeRecord[] {
+  const frozen = Object.freeze(records.map((record) => Object.freeze({ ...record })));
+  dailyChallengeCache.delete(date);
+  dailyChallengeCache.set(date, frozen);
+  while (dailyChallengeCache.size > MAX_DAILY_CHALLENGE_CACHE_DATES) {
+    dailyChallengeCache.delete(dailyChallengeCache.keys().next().value!);
+  }
+  return frozen.map((record) => ({ ...record }));
+}
+
 export async function ensureDailyChallenges(
   now = Date.now()
 ): Promise<{ window: DailyChallengeWindow; challenges: DailyChallengeRecord[] }> {
   const window = dailyChallengeWindow(now);
+  const cachedChallenges = dailyChallengeCache.get(window.date);
+  if (cachedChallenges) {
+    dailyChallengeCache.delete(window.date);
+    dailyChallengeCache.set(window.date, cachedChallenges);
+    return { window, challenges: cachedChallenges.map((record) => ({ ...record })) };
+  }
   const current = await challengesForDate(window.date);
-  if (hasCompleteAssignment(current)) return { window, challenges: current };
+  if (hasCompleteAssignment(current)) {
+    return { window, challenges: cacheDailyChallenges(window.date, current) };
+  }
 
   const challenges = await withKeyLock(`daily-challenge-assignment:${window.date}`, async () => {
+    const lockedCached = dailyChallengeCache.get(window.date);
+    if (lockedCached) {
+      dailyChallengeCache.delete(window.date);
+      dailyChallengeCache.set(window.date, lockedCached);
+      return lockedCached.map((record) => ({ ...record }));
+    }
     const existing = await challengesForDate(window.date);
+    if (hasCompleteAssignment(existing)) return cacheDailyChallenges(window.date, existing);
     const assigned = new Map(existing.map((record) => [record.difficulty, record]));
     const usedPlayerIds = new Set(existing.map((record) => record.targetPlayerId));
 
@@ -138,7 +169,7 @@ export async function ensureDailyChallenges(
 
     const completed = await challengesForDate(window.date);
     if (!hasCompleteAssignment(completed)) throw new Error('DAILY_CHALLENGE_ASSIGNMENT_INCOMPLETE');
-    return completed;
+    return cacheDailyChallenges(window.date, completed);
   });
 
   return { window, challenges };

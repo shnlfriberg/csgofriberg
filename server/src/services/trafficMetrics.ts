@@ -48,16 +48,27 @@ export function recordSocketTraffic(io: Server): () => void {
   const sample = new Set<() => void>();
   io.engine.on('connection', connection => {
     const tcp = connection.request.socket;
-    let read = 0, written = 0;
+    if (!tcp || tcp.destroyed) return;
+    let read = 0, written = 0, closed = false;
     const flush = () => {
       wire.receivedBytes += Math.max(0, tcp.bytesRead - read);
       wire.sentBytes += Math.max(0, tcp.bytesWritten - written);
       read = tcp.bytesRead; written = tcp.bytesWritten;
     };
+    const cleanup = () => {
+      if (closed) return;
+      closed = true;
+      connection.off('close', cleanup);
+      tcp.off('close', cleanup);
+      flush();
+      sample.delete(flush);
+      wire.active--;
+    };
     sample.add(flush); wire.connections++; wire.active++;
     connection.on('packet', () => { wire.enginePacketsIn++; });
     connection.on('packetCreate', () => { wire.enginePacketsOut++; });
-    tcp.once('close', () => { flush(); sample.delete(flush); wire.active--; });
+    connection.once('close', cleanup);
+    tcp.once('close', cleanup);
   });
   io.on('connection', socket => {
     socket.onAny((name: string) => eventCount('in', socket.eventNames().includes(name) ? name : 'unknown'));

@@ -6,6 +6,8 @@ import { getPlayerPerformance } from '../../services/playerPerformance';
 import { history as chainHistory } from '../../cs-chain/stats';
 import { replayPage as gridReplays } from '../../grid/stats';
 import { DIFFICULTY_LEVELS } from '../../difficulties';
+import { cached } from '../../services/queryCache';
+import { leaderboardCacheKey } from '../../services/leaderboardCache';
 import { userListQuerySchema, userGameListQuerySchema, idParamsSchema } from '../../routes/adminSchemas';
 import { matchPlayerDisplayId } from './helpers';
 import { adminGameAnswerName } from './gameViews';
@@ -188,50 +190,158 @@ export const listUserGames = asyncHandler(async (req, res) => {
     });
   });
 
+type CachedLeaderboardRow = {
+  id: number;
+  displayId: string;
+  total: number;
+  wins: number;
+  winRate: number;
+  avgGuesses: number | null;
+};
+
+function compareLeaderboardEntries(
+  a: Pick<CachedLeaderboardRow, 'id' | 'wins' | 'winRate' | 'total'>,
+  b: Pick<CachedLeaderboardRow, 'id' | 'wins' | 'winRate' | 'total'>,
+): number {
+  return b.wins - a.wins || b.winRate - a.winRate || b.total - a.total || a.id - b.id;
+}
+
+async function loadPublicLeaderboard(
+  mode: 'single' | 'multi',
+  difficulty: string,
+): Promise<CachedLeaderboardRow[]> {
+  return cached(leaderboardCacheKey(mode, difficulty), 60, async () => {
+    const rows = mode === 'multi'
+      ? await db('match_records as m')
+        .join('match_players as mp', 'mp.match_id', 'm.id')
+        .join('users as u', 'u.id', 'mp.user_id')
+        .where('u.leaderboard_hidden', false)
+        .where('m.db_type', difficulty)
+        .where('m.game_mode', 'classic')
+        .groupBy('u.id', 'u.username')
+        .select('u.id', 'u.username')
+        .count({ total: '*' })
+        .sum({ wins: db.raw("case when mp.is_winner then 1 else 0 end") })
+      : await db('games as g')
+        .join('users as u', 'u.id', 'g.user_id')
+        .where('u.leaderboard_hidden', false)
+        .where('g.mode', difficulty)
+        .where('g.variant', 'classic')
+        .whereNot('g.status', 'playing')
+        .groupBy('u.id', 'u.username')
+        .select('u.id', 'u.username')
+        .count({ total: '*' })
+        .sum({ wins: db.raw("case when g.status = 'won' then 1 else 0 end") })
+        .avg({
+          avgGuesses: db.raw("case when g.status = 'won' then ? else null end", [db.ref('g.guess_count')]),
+        });
+
+    return (rows as any[])
+      .map((row) => ({
+        id: Number(row.id),
+        displayId: userNameFromUsername(row.username),
+        total: Number(row.total),
+        wins: Number(row.wins ?? 0),
+        winRate: Number(row.total) ? Number(row.wins ?? 0) / Number(row.total) : 0,
+        avgGuesses: mode === 'multi' || row.avgGuesses == null ? null : Number(row.avgGuesses),
+      }))
+      .sort(compareLeaderboardEntries);
+  }, { localTtlMs: 10_000, staleSeconds: 300 });
+}
+
 export const getUserLeaderboards = asyncHandler(async (req, res) => {
     const { id } = req.params as unknown as z.infer<typeof idParamsSchema>;
     const user = await db('users').where({ id }).first('id', 'leaderboard_hidden');
     if (!user) throw new HttpError(404, 'USER_NOT_FOUND');
 
+    const leaderboardHidden = Boolean(user.leaderboard_hidden);
+    const enabledDifficulties = DIFFICULTY_LEVELS.filter((difficulty) => difficulty.isEnabled);
+    const enabledKeys = enabledDifficulties.map((difficulty) => difficulty.key);
+
+    // For a hidden user, compute only their own stats per difficulty with two indexed
+    // single-user queries, then rank them against the shared cached public leaderboards.
+    const hiddenOwnStats = new Map<string, Omit<CachedLeaderboardRow, 'displayId'>>();
+    if (leaderboardHidden && enabledKeys.length) {
+      const [singleRows, multiRows] = await Promise.all([
+        db('games as g')
+          .where('g.user_id', id)
+          .where('g.variant', 'classic')
+          .whereNot('g.status', 'playing')
+          .whereIn('g.mode', enabledKeys)
+          .groupBy('g.mode')
+          .select('g.mode as difficulty')
+          .count({ total: '*' })
+          .sum({ wins: db.raw("case when g.status = 'won' then 1 else 0 end") })
+          .avg({ avgGuesses: db.raw("case when g.status = 'won' then g.guess_count else null end") }),
+        db('match_players as mp')
+          .join('match_records as m', 'm.id', 'mp.match_id')
+          .where('mp.user_id', id)
+          .where('m.game_mode', 'classic')
+          .whereIn('m.db_type', enabledKeys)
+          .groupBy('m.db_type')
+          .select('m.db_type as difficulty')
+          .count({ total: '*' })
+          .sum({ wins: db.raw("case when mp.is_winner then 1 else 0 end") }),
+      ]);
+      for (const row of singleRows as any[]) {
+        const total = Number(row.total);
+        const wins = Number(row.wins ?? 0);
+        hiddenOwnStats.set(`single:${String(row.difficulty)}`, {
+          id,
+          total,
+          wins,
+          winRate: total ? wins / total : 0,
+          avgGuesses: row.avgGuesses == null ? null : Number(row.avgGuesses),
+        });
+      }
+      for (const row of multiRows as any[]) {
+        const total = Number(row.total);
+        const wins = Number(row.wins ?? 0);
+        hiddenOwnStats.set(`multi:${String(row.difficulty)}`, {
+          id,
+          total,
+          wins,
+          winRate: total ? wins / total : 0,
+          avgGuesses: null,
+        });
+      }
+    }
+
     const entries = await Promise.all(
-      DIFFICULTY_LEVELS.filter((difficulty) => difficulty.isEnabled).flatMap((difficulty) =>
+      enabledDifficulties.flatMap((difficulty) =>
         (['single', 'multi'] as const).map(async (mode) => {
-          const rows = mode === 'multi'
-            ? await db('match_players as mp')
-              .join('users as u', 'u.id', 'mp.user_id')
-              .join('match_records as m', 'm.id', 'mp.match_id')
-              .where('m.db_type', difficulty.key)
-              .where('m.game_mode', 'classic')
-              .where((builder) => builder.where('u.leaderboard_hidden', false).orWhere('u.id', id))
-              .groupBy('u.id')
-              .select('u.id')
-              .count({ total: 'mp.id' })
-              .sum({ wins: db.raw("case when mp.is_winner then 1 else 0 end") })
-            : await db('games as g')
-              .join('users as u', 'u.id', 'g.user_id')
-              .where('g.mode', difficulty.key)
-              .where('g.variant', 'classic')
-              .whereNot('g.status', 'playing')
-              .where((builder) => builder.where('u.leaderboard_hidden', false).orWhere('u.id', id))
-              .groupBy('u.id')
-              .select('u.id')
-              .count({ total: 'g.id' })
-              .sum({ wins: db.raw("case when g.status = 'won' then 1 else 0 end") })
-              .avg({ avgGuesses: db.raw("case when g.status = 'won' then g.guess_count else null end") });
-          const board = (rows as any[]).map((row) => ({
-            id: Number(row.id),
-            total: Number(row.total),
-            wins: Number(row.wins ?? 0),
-            winRate: Number(row.total) ? Number(row.wins ?? 0) / Number(row.total) : 0,
-            avgGuesses: mode === 'single' && row.avgGuesses != null ? Number(row.avgGuesses) : null,
-          })).sort((a, b) => b.wins - a.wins || b.winRate - a.winRate || b.total - a.total || a.id - b.id);
-          const index = board.findIndex((entry) => entry.id === id);
-          const own = index >= 0 ? board[index] : null;
+          const board = await loadPublicLeaderboard(mode, difficulty.key);
+          if (!leaderboardHidden) {
+            const index = board.findIndex((entry) => entry.id === id);
+            const own = index >= 0 ? board[index] : null;
+            return {
+              mode,
+              difficulty: difficulty.key,
+              rank: index >= 0 ? index + 1 : null,
+              totalRanked: board.length,
+              total: own?.total ?? 0,
+              wins: own?.wins ?? 0,
+              winRate: own?.winRate ?? 0,
+              avgGuesses: own?.avgGuesses ?? null,
+            };
+          }
+          const publicBoard = board.some((entry) => entry.id === id)
+            ? board.filter((entry) => entry.id !== id)
+            : board;
+          const own = hiddenOwnStats.get(`${mode}:${difficulty.key}`) ?? null;
+          let rank: number | null = null;
+          if (own) {
+            let ahead = 0;
+            for (const entry of publicBoard) {
+              if (compareLeaderboardEntries(entry, own) < 0) ahead += 1;
+            }
+            rank = ahead + 1;
+          }
           return {
             mode,
             difficulty: difficulty.key,
-            rank: index >= 0 ? index + 1 : null,
-            totalRanked: board.length,
+            rank,
+            totalRanked: own ? publicBoard.length + 1 : publicBoard.length,
             total: own?.total ?? 0,
             wins: own?.wins ?? 0,
             winRate: own?.winRate ?? 0,
@@ -240,7 +350,7 @@ export const getUserLeaderboards = asyncHandler(async (req, res) => {
         })
       )
     );
-    res.json({ leaderboardHidden: Boolean(user.leaderboard_hidden), entries });
+    res.json({ leaderboardHidden, entries });
   });
 
 export const listGuests = asyncHandler(async (req, res) => {

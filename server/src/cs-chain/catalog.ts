@@ -1,7 +1,8 @@
 import type { Knex } from 'knex';
 import { randomInt } from 'node:crypto';
+import { db } from '../db/knex';
 import { readEdition, readGridPlayers, type Reason } from '../grid/catalog';
-import { fingerprint, lockRow } from '../card-link/transaction';
+import { fingerprint, lockRow, onCommit } from '../card-link/transaction';
 import { HttpError } from '../middleware/common';
 
 export const MIN_PEOPLE = 30;
@@ -194,10 +195,28 @@ export async function publish(k: Knex, edition: Catalog, actor: string, expected
   }
   return version;
 }
+const CATALOG_CACHE_MAX = 4;
+const chainCatalogCache = new Map<string, Catalog>();
+function touchCatalogCache(version: string, catalog: Catalog): Catalog {
+  chainCatalogCache.delete(version);
+  chainCatalogCache.set(version, catalog);
+  while (chainCatalogCache.size > CATALOG_CACHE_MAX) {
+    chainCatalogCache.delete(chainCatalogCache.keys().next().value!);
+  }
+  return catalog;
+}
 export async function readCatalog(k: Knex, version: string): Promise<Catalog> {
+  const hit = chainCatalogCache.get(version);
+  if (hit) return touchCatalogCache(version, hit);
   const row = await k('chain_editions').where({ version }).first('payload');
   if (!row) throw new HttpError(404, 'NOT_FOUND');
-  return JSON.parse(row.payload);
+  const catalog = JSON.parse(row.payload) as Catalog;
+  if (k === db) {
+    touchCatalogCache(version, catalog);
+  } else {
+    onCommit(k as Knex.Transaction, () => touchCatalogCache(version, catalog));
+  }
+  return catalog;
 }
 export function drawTopic(pool: Topic[], recent: Set<string>, lastFamily?: string) {
   if (!pool.length) throw new HttpError(503, 'CHAIN_NO_TOPIC');

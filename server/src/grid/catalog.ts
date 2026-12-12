@@ -1,7 +1,8 @@
 import { GRID_ROLES, gridBaseRole, gridRoleFacts, playerNationality, type GridRole } from '@friberg/card-link-core';
 import { z } from 'zod';
 import type { Knex } from 'knex';
-import { fingerprint, lockRow } from '../card-link/transaction';
+import { db } from '../db/knex';
+import { fingerprint, lockRow, onCommit } from '../card-link/transaction';
 import { HttpError } from '../middleware/common';
 import { directory, gridRecord, updateAccess } from './directory';
 import { invalidateCatalogVersion } from './playerList';
@@ -85,11 +86,32 @@ export const editionSchema = z
 export type Edition = z.infer<typeof editionSchema>;
 export type Fact = z.infer<typeof fact>;
 export const emptyEdition = (): Edition => ({ format: 1, players: [], teamAliases: {} });
+const EDITION_CACHE_MAX = 4;
+const editionCache = new Map<string, Edition>();
+const editionActivatedListeners = new Set<() => void>();
+export function onEditionActivated(listener: () => void) {
+  editionActivatedListeners.add(listener);
+  return () => editionActivatedListeners.delete(listener);
+}
 export async function readEdition(k: Knex, version: string | null): Promise<Edition> {
   if (!version) return emptyEdition();
+  if (k === db) {
+    const hit = editionCache.get(version);
+    if (hit) {
+      editionCache.delete(version);
+      editionCache.set(version, hit);
+      return hit;
+    }
+  }
   const row = await k('grid_editions').where({ version }).first('payload');
   if (!row) throw new HttpError(404, 'NOT_FOUND');
-  return JSON.parse(row.payload);
+  const edition = JSON.parse(row.payload) as Edition;
+  if (k === db) {
+    editionCache.delete(version);
+    editionCache.set(version, edition);
+    while (editionCache.size > EDITION_CACHE_MAX) editionCache.delete(editionCache.keys().next().value!);
+  }
+  return edition;
 }
 export type Reason = {
   value: string | number;
@@ -347,6 +369,9 @@ export async function activateEdition(k: Knex.Transaction, version: string, revi
   await k('grid_catalog').where({ id: 1 }).update({ version, revision });
   await k('grid_catalog_history').insert({ version, revision, actor, created_at: Date.now() });
   invalidateCatalogVersion();
+  onCommit(k, () => {
+    for (const listener of editionActivatedListeners) listener();
+  });
 }
 export async function change(
   k: Knex.Transaction,

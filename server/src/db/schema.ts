@@ -416,6 +416,10 @@ export async function ensureSchema(instance: Knex = db): Promise<void> {
   await instance.raw(
     'create index if not exists "match_reports_status_created_idx" on "match_reports" ("status", "created_at")'
   );
+  const matchReportsIndexConcurrently = instance.client.config.client === 'pg' ? ' concurrently' : '';
+  await instance.raw(
+    `create index${matchReportsIndexConcurrently} if not exists "match_reports_reported_status_idx" on "match_reports" ("reported_key", "status")`
+  );
 
   if (!(await instance.schema.hasTable('report_whitelist'))) {
     await instance.schema.createTable('report_whitelist', (t) => {

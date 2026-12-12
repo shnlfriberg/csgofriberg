@@ -188,11 +188,14 @@ export async function gameState(k: Knex.Transaction, id: string, owner: string |
       : seats.find((s) => s.owner === owner);
   if (owner && !mine) throw missing();
   const p: Position = JSON.parse(g.payload);
-  if (guess && k.client.config.client === 'pg') {
-    await k('players').where({ id: guess.playerId }).forShare().first('id');
-    await k('grid_player_access').where({id:guess.playerId}).forShare().first('id');
+  let roster: RosterItem[] = [];
+  if (!p.end) {
+    if (guess && k.client.config.client === 'pg') {
+      await k('players').where({ id: guess.playerId }).forShare().first('id');
+      await k('grid_player_access').where({id:guess.playerId}).forShare().first('id');
+    }
+    roster = await eligibleRoster(k, p);
   }
-  const roster = await eligibleRoster(k, p);
   const people = new Set(roster.map((r) => r.person)),
     answers = new Set(p.answers.filter((a) => people.has(a)));
   const moves = await k('chain_moves').where({ game_id: id }).orderBy('at').orderBy('turn');
@@ -320,6 +323,63 @@ export async function gameState(k: Knex.Transaction, id: string, owner: string |
       })),
   };
 }
+export async function finishedReplay(id: string, owner: string) {
+  const g = await db('chain_games').where({ id }).first();
+  if (!g) throw missing();
+  const seats = await db('chain_seats').where({ game_id: id }).orderBy('side');
+  const mine =
+    g.scene === 'solo' || g.finished
+      ? seats.find((s) => s.career_owner === owner)
+      : seats.find((s) => s.owner === owner);
+  if (!mine) throw missing();
+  const p: Position = JSON.parse(g.payload);
+  if (!g.finished || !p.end) throw new HttpError(409, 'GAME_NOT_FINISHED');
+  const moves = await db('chain_moves').where({ game_id: id }).orderBy('at').orderBy('turn');
+  const maxLives = p.startingLives ?? null;
+  function remainingLives(side: number) {
+    if (maxLives === null) return null;
+    const misses = moves.filter((m) => m.side === side && (m.verdict === 'wrong' || m.verdict === 'repeat'));
+    return Math.max(0, maxLives - misses.length);
+  }
+  return {
+    variant: 'cs-chain',
+    mode: g.scene === 'solo' ? 'practice' : g.scene,
+    scene: g.scene,
+    gameId: id,
+    topic: g.topic,
+    family: p.family,
+    first: p.first,
+    turn: p.turn,
+    active: p.active,
+    deadline: Number(g.deadline),
+    serverTime: Date.now(),
+    finished: true,
+    end: p.end,
+    maxLives,
+    feedback: null,
+    me: mine.side,
+    seats: seats.map((s) => ({
+      name: s.name,
+      score: s.score,
+      side: s.side,
+      outcome: s.outcome,
+      remaining: p.clocks[s.side],
+      lives: remainingLives(s.side),
+    })),
+    eligibleCount: 0,
+    moves: moves
+      .filter((m) => m.accepted || m.side === mine.side)
+      .map((m) => ({
+        side: m.side,
+        turn: m.turn,
+        nickname: m.nickname,
+        verdict: m.verdict,
+        at: Number(m.at),
+        remaining: m.remaining,
+      })),
+  };
+}
+
 export const chainSolo: SoloVariantAdapter = {
   async owns(id, o) {
     return !!(await db('chain_games as g')

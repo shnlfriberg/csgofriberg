@@ -21,23 +21,25 @@ export async function recordGuestSeen(key: string, displayId: string): Promise<v
 }
 
 export async function isGuestBanned(key: string): Promise<boolean> {
+  const hash = hashGuestKey(key);
   const cache = redis();
-  const cacheKey = redisKey(`guest-ban:${hashGuestKey(key)}`);
+  const cacheKey = redisKey(`guest-ban:${hash}`);
   if (cache) {
     const cached = await cache.get(cacheKey).catch(() => null);
     if (cached !== null) return cached === '1';
   }
-  const row = await db('guest_accounts').where({ guest_key_hash: hashGuestKey(key) }).first('banned_at');
+  const row = await db('guest_accounts').where({ guest_key_hash: hash }).first('banned_at');
   const banned = Boolean(row?.banned_at);
   if (cache) await cache.set(cacheKey, banned ? '1' : '0', { EX: 60 }).catch(() => undefined);
   return banned;
 }
 
 export async function setGuestBanned(key: string, displayId: string, banned: boolean): Promise<void> {
+  const hash = hashGuestKey(key);
   await recordGuestSeen(key, displayId);
-  await db('guest_accounts').where({ guest_key_hash: hashGuestKey(key) }).update({ banned_at: banned ? db.fn.now() : null });
+  await db('guest_accounts').where({ guest_key_hash: hash }).update({ banned_at: banned ? db.fn.now() : null });
   const cache = redis();
-  if (cache) await cache.del(redisKey(`guest-ban:${hashGuestKey(key)}`)).catch(() => undefined);
+  if (cache) await cache.del(redisKey(`guest-ban:${hash}`)).catch(() => undefined);
 }
 
 export { hashGuestKey };

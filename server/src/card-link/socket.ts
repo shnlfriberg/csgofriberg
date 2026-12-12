@@ -1,8 +1,7 @@
 import { matchOwner, identityKeys } from "./claims";
 import { processBuilds } from "./buildJobs";
 import type { Server } from "socket.io";
-import { authenticateCookie, getGuestFromCookie } from "../middleware/auth";
-import { isGuestBanned } from "../services/guestAccounts";
+import { assertSocketIdentity, consumePacketIdentityVerified } from "../socket/middleware";
 import { socketAllowedWithIp } from "../socket/connection";
 import { HttpError } from "../middleware/common";
 import { readView, readSnapshot, advanceById, needsAdvance, scheduledAt, rematchMatch, createMatch, joinMatch, controlMatch, commandMatch } from "./matches";
@@ -258,12 +257,10 @@ export function setupCardSocket(server: Server) {
       before: async () => {
         const me = socket.data.identity as Owner | undefined;
         if (!me) throw new HttpError(401, 'IDENTITY_REQUIRED');
+        const verified = consumePacketIdentityVerified(socket, me);
         const limit = event === 'card-link:create' ? 6 : event === 'card-link:rematch' ? 8 : 60;
         if (!(await socketAllowedWithIp(socket, event, me.key, limit, 180, 60))) throw new HttpError(429, 'RATE_LIMITED');
-        if (me.userId) {
-          if ((await authenticateCookie(socket.handshake.headers.cookie))?.id !== me.userId) throw new HttpError(401, 'AUTH_EXPIRED');
-        } else if (getGuestFromCookie(socket.handshake.headers.cookie)?.key !== me.key.slice(2) || await isGuestBanned(me.key.slice(2)))
-          throw new HttpError(403, 'USER_BANNED');
+        if (!verified) await assertSocketIdentity(socket, me);
       },
       handler,
       mapError: error => ({ ok: false,
@@ -359,6 +356,7 @@ export function setupCardSocket(server: Server) {
       const task = (async () => {
         const me = socket.data.identity as Owner;
         if (!me) throw new HttpError(401, "IDENTITY_REQUIRED");
+        const verified = consumePacketIdentityVerified(socket, me);
         if (
           !(await socketAllowedWithIp(
             socket,
@@ -371,18 +369,7 @@ export function setupCardSocket(server: Server) {
         )
           throw new HttpError(429, "RATE_LIMITED");
         if (!current()) return;
-        if (me.userId) {
-          if (
-            (await authenticateCookie(socket.handshake.headers.cookie))?.id !==
-            me.userId
-          )
-            throw new HttpError(401, "AUTH_EXPIRED");
-        } else if (
-          getGuestFromCookie(socket.handshake.headers.cookie)?.key !==
-            me.key.slice(2) ||
-          (await isGuestBanned(me.key.slice(2)))
-        )
-          throw new HttpError(403, "USER_BANNED");
+        if (!verified) await assertSocketIdentity(socket, me);
         if (typeof raw?.id !== "string" || raw.id.length !== 36)
           throw new HttpError(400, "VALIDATION_FAILED");
         const seatKey = (await matchOwner(raw.id, me)).key;

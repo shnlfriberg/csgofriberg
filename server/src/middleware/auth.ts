@@ -4,10 +4,8 @@ import jwt from 'jsonwebtoken';
 import { config } from '../config';
 import { db } from '../db/knex';
 import { User } from '../types';
-import { redisKey } from '../redis';
 import { guestNameFromKey } from '../services/identityDisplay';
 import { isGuestBanned } from '../services/guestAccounts';
-import { invalidateCacheAt } from '../services/queryCache';
 
 export { guestNameFromKey, userNameFromUsername } from '../services/identityDisplay';
 
@@ -272,9 +270,8 @@ export async function restoreAuthSession(
   return refreshAuthCookies(cookieHeader, res);
 }
 
-export async function invalidateAuthUser(userId: number): Promise<void> {
-  await invalidateCacheAt(redisKey(`auth:user:${userId}`));
-}
+/** No-op: resolveTokenUser queries SQL authoritatively and no longer caches auth:user:<id> in Redis. */
+export async function invalidateAuthUser(_userId: number): Promise<void> {}
 
 async function attachIdentity(
   req: Request,

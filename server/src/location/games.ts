@@ -6,6 +6,7 @@ import { withKeyLock } from './lock';
 import { startGameSchema } from './validation';
 import { encodeReplay, decodeReplay, decodeProgress, type ReplayEncodeMemo } from './replayStorage';
 import { invalidateLocationPersonalStats } from './statistics';
+import { freezeSnapshot } from './immutable';
 import type { Knex } from 'knex';
 import { assertGuess, dayWindow, sample, sampleDaily, score } from './rules';
 import {
@@ -30,13 +31,44 @@ import type {
 } from './types';
 
 export type { DailyAssignment } from './types';
+
+const MAX_DAILY_CACHE_DATES = 7;
+const dailyCache = new Map<string, DailyAssignment>();
+
+function cacheDailyAssignment(date: string, assignment: DailyAssignment): DailyAssignment {
+  const frozen = freezeSnapshot(assignment);
+  dailyCache.delete(date);
+  dailyCache.set(date, frozen);
+  while (dailyCache.size > MAX_DAILY_CACHE_DATES) {
+    dailyCache.delete(dailyCache.keys().next().value!);
+  }
+  return frozen;
+}
+
+export function clearDailyAssignmentCache(date?: string): void {
+  if (date) dailyCache.delete(date);
+  else dailyCache.clear();
+}
+
 export async function ensureDaily(now = Date.now()): Promise<DailyAssignment> {
   const { date } = dayWindow(now);
+  const cached = dailyCache.get(date);
+  if (cached) {
+    dailyCache.delete(date);
+    dailyCache.set(date, cached);
+    return cached;
+  }
   const fixed = await db('location_daily').where({ date }).first();
-  if (fixed) return JSON.parse(fixed.payload) as DailyAssignment;
+  if (fixed) return cacheDailyAssignment(date, JSON.parse(fixed.payload) as DailyAssignment);
   return withKeyLock(`location:daily:${date}`, async () => {
+    const lockedCached = dailyCache.get(date);
+    if (lockedCached) {
+      dailyCache.delete(date);
+      dailyCache.set(date, lockedCached);
+      return lockedCached;
+    }
     const existing = await db('location_daily').where({ date }).first();
-    if (existing) return JSON.parse(existing.payload) as DailyAssignment;
+    if (existing) return cacheDailyAssignment(date, JSON.parse(existing.payload) as DailyAssignment);
     const catalog = await catalogSnapshot();
     const decks = sampleDaily(catalog.pool);
     const assignment: DailyAssignment = {
@@ -49,9 +81,10 @@ export async function ensureDaily(now = Date.now()): Promise<DailyAssignment> {
       .insert({ date, payload: JSON.stringify(assignment) })
       .onConflict('date')
       .ignore();
-    return JSON.parse(
+    const persisted = JSON.parse(
       (await db('location_daily').where({ date }).first()).payload
-    );
+    ) as DailyAssignment;
+    return cacheDailyAssignment(date, persisted);
   });
 }
 export async function randomSelection(

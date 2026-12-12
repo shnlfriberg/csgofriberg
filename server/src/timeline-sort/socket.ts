@@ -4,8 +4,7 @@ import { activateRoomAdapter } from '../rooms/kernel';
 import { registerKernelEvent } from '../rooms/kernel/events';
 import { startLeasedWorker } from '../rooms/kernel/lease';
 import { attachPresence, detachPresence, watchScope } from '../rooms/kernel/presence';
-import { authenticateCookie, getGuestFromCookie } from '../middleware/auth';
-import { isGuestBanned } from '../services/guestAccounts';
+import { assertSocketIdentity, consumePacketIdentityVerified } from '../socket/middleware';
 import { socketAllowedWithIp } from '../socket/connection';
 import { HttpError } from '../middleware/common';
 import { difficulty, handSize } from './rules';
@@ -98,17 +97,11 @@ export function setupTimelineSocket(io: Server) {
         before: async () => {
           const me = owner();
           if (!me) throw new HttpError(401, 'IDENTITY_REQUIRED');
+          const verified = consumePacketIdentityVerified(socket, me);
           const draft = name === 'draft';
           if (!(await socketAllowedWithIp(socket, event, me.key, name === 'create' ? 8 : draft ? 600 : 100, draft ? 1800 : 240, 60)))
             throw new HttpError(429, 'RATE_LIMITED');
-          if (me.userId) {
-            if ((await authenticateCookie(socket.handshake.headers.cookie))?.id !== me.userId)
-              throw new HttpError(401, 'AUTH_EXPIRED');
-          } else if (
-            getGuestFromCookie(socket.handshake.headers.cookie)?.key !== me.key.slice(2) ||
-            (await isGuestBanned(me.key.slice(2)))
-          )
-            throw new HttpError(403, 'USER_BANNED');
+          if (!verified) await assertSocketIdentity(socket, me);
         },
         mapError: (e) => ({
           ok: false,

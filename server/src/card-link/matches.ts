@@ -144,14 +144,19 @@ export async function createMatchIn(
     ["friend", "ranked"].includes(scene) ? 3 : 1,
   );
   if (day) {
-    const old = await trx("card_daily").where({ day, variant }).first();
+    let old = await trx("card_daily").where({ day, variant }).first();
+    if (!old) {
+      await trx("card_daily")
+        .insert({
+          day,
+          variant,
+          payload: JSON.stringify(questions),
+        })
+        .onConflict(["day", "variant"])
+        .ignore();
+      old = await trx("card_daily").where({ day, variant }).first();
+    }
     if (old) questions = JSON.parse(old.payload);
-    else
-      await trx("card_daily").insert({
-        day,
-        variant,
-        payload: JSON.stringify(questions),
-      });
   }
   const matchGraph =
     questions[0].graphVersion === g.data.version
@@ -264,7 +269,10 @@ export async function createMatch(
     if (daily) g = await loadGraph(JSON.parse(daily.payload)[0].graphVersion);
   }
   return transaction(async (trx) => {
-    const currentCatalog = await lockRow(trx, "card_catalog", { id: 1 });
+    const catQuery = trx("card_catalog").where({ id: 1 });
+    if (trx.client.config.client === "pg") catQuery.forShare();
+    const currentCatalog = await catQuery.first();
+    if (!currentCatalog) throw new HttpError(503, "CARD_NOT_READY");
     const create = async () => {
         const now = Date.now(), day = today(now);
         let dailyPractice = false;

@@ -17,7 +17,7 @@ import {
   submitDaily,
 } from './games';
 import { dayWindow, DIFFICULTIES } from './rules';
-import { maps } from './store';
+import { catalogSnapshot } from './store';
 import { answerSchema, difficultySchema } from './validation';
 import { requestOwner } from './identity';
 export { requestOwner } from './identity';
@@ -47,7 +47,7 @@ router.get(
     // Public map catalogue: a short private cache plus Express's ETag lets
     // repeated lobby visits revalidate with a 304 instead of a fresh body.
     res.set('Cache-Control', 'private, max-age=60');
-    res.json(publicMaps((await maps()).filter((map) => map.enabled)));
+    res.json(publicMaps((await catalogSnapshot()).maps));
   })
 );
 router.post(

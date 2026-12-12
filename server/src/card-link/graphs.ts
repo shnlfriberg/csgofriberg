@@ -47,7 +47,7 @@ export async function loadGraph(
     return { data, index: graphIndex(data) };
   })();
   cache.set(version, task);
-  if (cache.size > 8) cache.delete(cache.keys().next().value!);
+  if (cache.size > 4) cache.delete(cache.keys().next().value!);
   try {
     return await task;
   } catch (e) {

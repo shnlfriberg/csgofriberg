@@ -64,24 +64,40 @@ export async function decodeProgress(payload: string, connection: Knex = db): Pr
   return await decodeReplay(payload, connection) as unknown as GameState;
 }
 
-const MAX_SNAPSHOT_CACHE = 500;
+const MAX_SNAPSHOT_CACHE_ENTRIES = 256;
+const MAX_SNAPSHOT_CACHE_BYTES = 16 * 1024 * 1024;
 const CONTENT_HASH = /^[a-f0-9]{64}$/;
-const snapshotCache = new Map<string, any>();
+const snapshotCache = new Map<string, { value: any; bytes: number }>();
+let snapshotCacheBytes = 0;
 
 function getSnapshotCache(hash: string): any | undefined {
-  if (!snapshotCache.has(hash)) return undefined;
-  const val = snapshotCache.get(hash);
+  const entry = snapshotCache.get(hash);
+  if (!entry) return undefined;
   snapshotCache.delete(hash);
-  snapshotCache.set(hash, val);
-  return val;
+  snapshotCache.set(hash, entry);
+  return entry.value;
 }
 
-function setSnapshotCache(hash: string, val: any): void {
+function setSnapshotCache(hash: string, val: any, rawPayload: string): void {
   if (!CONTENT_HASH.test(hash)) return;
-  snapshotCache.delete(hash);
-  snapshotCache.set(hash, val);
-  while (snapshotCache.size > MAX_SNAPSHOT_CACHE) {
-    snapshotCache.delete(snapshotCache.keys().next().value!);
+  const bytes = Buffer.byteLength(rawPayload, 'utf8');
+  if (bytes > MAX_SNAPSHOT_CACHE_BYTES) return;
+  const existing = snapshotCache.get(hash);
+  if (existing) {
+    snapshotCacheBytes -= existing.bytes;
+    snapshotCache.delete(hash);
+  }
+  snapshotCache.set(hash, { value: val, bytes });
+  snapshotCacheBytes += bytes;
+  while (
+    snapshotCache.size > MAX_SNAPSHOT_CACHE_ENTRIES ||
+    snapshotCacheBytes > MAX_SNAPSHOT_CACHE_BYTES
+  ) {
+    const oldestKey = snapshotCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    const oldest = snapshotCache.get(oldestKey);
+    snapshotCache.delete(oldestKey);
+    if (oldest) snapshotCacheBytes -= oldest.bytes;
   }
 }
 
@@ -116,7 +132,7 @@ export async function decodeReplay(payload: string, connection: Knex = db): Prom
       const rows = await connection('location_replay_snapshots').whereIn('hash', batch).select('hash', 'payload');
       for (const row of rows) {
         const parsed = JSON.parse(row.payload);
-        setSnapshotCache(row.hash, parsed);
+        setSnapshotCache(row.hash, parsed, row.payload);
         snapshots.set(row.hash, parsed);
       }
       for (const hash of batch) {

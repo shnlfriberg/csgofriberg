@@ -148,5 +148,11 @@ export async function ensureTimelineSchema(k: Knex) {
   await k.raw(
     'create index if not exists timeline_games_owner_stats_idx on timeline_games (owner, user_id, status, mode, size, scene, score, pairs)',
   );
+  await k.raw(
+    'create index if not exists timeline_games_user_finished_idx on timeline_games (user_id, finished_at, id)',
+  );
+  await k.raw(
+    'create index if not exists timeline_games_owner_finished_idx on timeline_games (owner, user_id, finished_at, id)',
+  );
   await seedCatalog(k);
 }
