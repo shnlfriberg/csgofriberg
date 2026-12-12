@@ -23,25 +23,48 @@ import {
   adminPath,
   resolveAdminRoute,
   timelineTools,
+  type AdminSection,
   type CardTab,
   type LocationTab,
   type NavGroup,
 } from '../components/admin/nav';
 import { Segmented } from '../components/admin/ui';
+import { createModulePreloader, type ModuleLoader } from '../routePreload';
 import '../styles/admin-console.css';
 
-const ChainAdmin = lazy(() => import('../cs-chain/Admin'));
-const GridAdmin = lazy(() => import('../grid/Admin'));
-const TimelineAdmin = lazy(() => import('../timeline-sort/Admin'));
-const TimelineNewsAdmin = lazy(() => import('../timeline-sort/NewsLibraryAdmin').then(module => ({ default: module.NewsLibraryAdmin })));
+const adminLoaders = {
+  'cs-chain': () => import('../cs-chain/Admin'),
+  grid: () => import('../grid/Admin'),
+  'card-link': () => import('../components/admin/AdminCardLink'),
+  'timeline:catalog': () => import('../timeline-sort/Admin'),
+  'timeline:events': () => import('../timeline-sort/EventManager'),
+  'timeline:news': () => import('../timeline-sort/NewsLibraryAdmin').then((module) => ({ default: module.NewsLibraryAdmin })),
+  'timeline:facts': () => import('../timeline-sort/FactCatalogAdmin').then((module) => ({ default: module.FactCatalogAdmin })),
+  'timeline:test': () => import('../timeline-sort/FactPlaytest'),
+} satisfies Record<string, ModuleLoader>;
+
+type AdminModuleKey = keyof typeof adminLoaders;
+const adminPreloader = createModulePreloader<AdminModuleKey>(adminLoaders);
+
+function adminModuleKeyFor(section: AdminSection, tab?: string): AdminModuleKey | null {
+  if (section === 'cs-chain' || section === 'grid' || section === 'card-link') return section;
+  if (section === 'timeline-sort') {
+    const key = `timeline:${tab ?? 'events'}` as AdminModuleKey;
+    return key in adminLoaders ? key : 'timeline:events';
+  }
+  return null;
+}
+
+const ChainAdmin = lazy(() => adminPreloader.load('cs-chain'));
+const GridAdmin = lazy(() => adminPreloader.load('grid'));
 const timelinePages = {
-  catalog: TimelineAdmin,
-  events: lazy(() => import('../timeline-sort/EventManager')),
-  news: TimelineNewsAdmin,
-  facts: lazy(() => import('../timeline-sort/FactCatalogAdmin').then(module => ({ default: module.FactCatalogAdmin }))),
-  test: lazy(() => import('../timeline-sort/FactPlaytest')),
+  catalog: lazy(() => adminPreloader.load('timeline:catalog')),
+  events: lazy(() => adminPreloader.load('timeline:events')),
+  news: lazy(() => adminPreloader.load('timeline:news')),
+  facts: lazy(() => adminPreloader.load('timeline:facts')),
+  test: lazy(() => adminPreloader.load('timeline:test')),
 };
-const AdminCardLink = lazy(() => import('../components/admin/AdminCardLink'));
+const AdminCardLink = lazy(() => adminPreloader.load('card-link'));
 const RAIL_KEY = 'admin:sidebar-rail';
 
 function readRail(): boolean {
@@ -128,6 +151,21 @@ export default function Admin() {
   }, [navOpen]);
 
   const item = route?.item;
+  const timelineGroup = item?.tab === 'facts' ? 'review' : 'catalog';
+
+  useEffect(() => {
+    if (section === 'player-changes') {
+      return adminPreloader.schedule(['card-link']);
+    }
+    if (section === 'timeline-sort') {
+      const siblingTabs = timelineTools[timelineGroup]
+        .map((option) => `timeline:${option.value}` as AdminModuleKey)
+        .filter((key) => key !== `timeline:${tab ?? 'events'}`);
+      return adminPreloader.schedule(siblingTabs);
+    }
+    return undefined;
+  }, [section, tab, timelineGroup]);
+
   const pageTitle = item ? t(item.label) : t('admin.title');
   useEffect(() => {
     document.title = `${pageTitle} · ${t('admin.title')} · ${t('common.brand')}`;
@@ -174,9 +212,19 @@ export default function Admin() {
                       const Icon = entry.icon;
                       const active = entry === item;
                       const badge = badgeText(counts, entry.badge);
+                      const preloadKey = adminModuleKeyFor(entry.section, entry.tab);
+                      const onIntent = preloadKey ? () => void adminPreloader.preload(preloadKey) : undefined;
                       return (
                         <li key={entry.id}>
-                          <Link className="admin-nav-link" to={adminPath(entry.id)} aria-current={active ? 'page' : undefined} title={railed ? t(entry.label) : undefined}>
+                          <Link
+                            className="admin-nav-link"
+                            to={adminPath(entry.id)}
+                            aria-current={active ? 'page' : undefined}
+                            title={railed ? t(entry.label) : undefined}
+                            onMouseEnter={onIntent}
+                            onFocus={onIntent}
+                            onTouchStart={onIntent}
+                          >
                             <Icon size={16} aria-hidden="true" />
                             <span>{t(entry.label)}</span>
                             {badge && <span className="admin-nav-badge">{badge}</span>}

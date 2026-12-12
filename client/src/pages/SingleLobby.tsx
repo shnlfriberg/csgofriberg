@@ -12,6 +12,7 @@ import {
 import { getStoredSingleDifficulty, setStoredSingleDifficulty } from '../store/singleDifficulty';
 import { useTranslation } from 'react-i18next';
 import { toast } from '../components/Toast';
+import { preloadIntentProps } from '../routePreload';
 
 export default function SingleLobby() {
   const { t } = useTranslation();
@@ -80,7 +81,7 @@ export default function SingleLobby() {
             })}
           </div>
           <div className="single-lobby-action">
-            <button type="button" className="btn btn-lg btn-green" onClick={start}>
+            <button type="button" className="btn btn-lg btn-green" onClick={start} {...preloadIntentProps('singleGame')}>
               <Play size={17} /> {t('singleLobby.start')}
             </button>
           </div>

@@ -1,34 +1,36 @@
-import { lazy, Suspense } from 'react';
-const TimelineSort = lazy(() => import('./pages/TimelineSort'));
-const ChainPage = lazy(() => import('./cs-chain/Page'));
-const GridPage = lazy(() => import('./grid/GridPage'));
-const CardLink = lazy(() => import('./pages/CardLink'));
-const TurtleSoupLobby = lazy(() => import('./pages/TurtleSoupLobby'));
+import { lazy, Suspense, useEffect } from 'react';
+import { createBrowserRouter, Navigate, Outlet, useLocation } from 'react-router-dom';
+import { getNextLevelRoutes, loadRouteModule, scheduleRoutePreload } from './routePreload';
+
+const TimelineSort = lazy(() => loadRouteModule('timelineSort'));
+const ChainPage = lazy(() => loadRouteModule('csChain'));
+const GridPage = lazy(() => loadRouteModule('grid'));
+const CardLink = lazy(() => loadRouteModule('cardLink'));
+const TurtleSoupLobby = lazy(() => loadRouteModule('turtleSoupLobby'));
 // Entertainment pages load on demand, so the 图寻 styles stay out of the main bundle.
-const Entertainment = lazy(() => import('./pages/Entertainment'));
-const LocationMenu = lazy(() => import('./pages/LocationMenu'));
-const LocationGame = lazy(() => import('./pages/LocationGame'));
-const LocationMulti = lazy(() => import('./pages/LocationMulti'));
-const LocationHistory = lazy(() => import('./pages/LocationHistory'));
-const LocationSubmission = lazy(() => import('./pages/LocationSubmission'));
-const TurtleSoupGame = lazy(() => import('./pages/TurtleSoupGame'));
-import { createBrowserRouter, Navigate, Outlet } from 'react-router-dom';
+const Entertainment = lazy(() => loadRouteModule('entertainment'));
+const LocationMenu = lazy(() => loadRouteModule('locationMenu'));
+const LocationGame = lazy(() => loadRouteModule('locationGame'));
+const LocationMulti = lazy(() => loadRouteModule('locationMulti'));
+const LocationHistory = lazy(() => loadRouteModule('locationHistory'));
+const LocationSubmission = lazy(() => loadRouteModule('locationSubmission'));
+const TurtleSoupGame = lazy(() => loadRouteModule('turtleSoupGame'));
 import { useAuth } from './store/auth';
 import Home from './pages/Home';
 import Login from './pages/Login';
 import EmailVerify from './pages/EmailVerify';
 import PasswordReset from './pages/PasswordReset';
-const Search = lazy(() => import('./pages/Search'));
-const SingleGame = lazy(() => import('./pages/SingleGame'));
+const Search = lazy(() => loadRouteModule('search'));
+const SingleGame = lazy(() => loadRouteModule('singleGame'));
 import SingleLobby from './pages/SingleLobby';
 import MultiLobby from './pages/MultiLobby';
-const MultiRoom = lazy(() => import('./pages/MultiRoom'));
-const Stats = lazy(() => import('./pages/Stats'));
-const Leaderboard = lazy(() => import('./pages/Leaderboard'));
+const MultiRoom = lazy(() => loadRouteModule('multiRoom'));
+const Stats = lazy(() => loadRouteModule('stats'));
+const Leaderboard = lazy(() => loadRouteModule('leaderboard'));
 import Announcements from './pages/Announcements';
 import DailyLobby from './pages/DailyLobby';
-const DailyChallenge = lazy(() => import('./pages/DailyChallenge'));
-const Admin = lazy(() => import('./pages/Admin'));
+const DailyChallenge = lazy(() => loadRouteModule('dailyChallenge'));
+const Admin = lazy(() => loadRouteModule('admin'));
 import NotFound from './pages/NotFound';
 import RouteError from './components/RouteError';
 import Page from './components/Page';
@@ -51,10 +53,23 @@ function RequireAdmin() {
   return user?.role === 'admin' ? <Outlet /> : <Navigate to="/" replace />;
 }
 
+export function RoutePreloader() {
+  const { pathname } = useLocation();
+  useEffect(() => scheduleRoutePreload(getNextLevelRoutes(pathname)), [pathname]);
+  return null;
+}
+
 export const router = createBrowserRouter([
   {
     errorElement: <RouteError />,
-    element: <Suspense fallback={<div className="page-loading" role="status"><div className="spinner" /></div>}><Outlet /></Suspense>,
+    element: (
+      <>
+        <RoutePreloader />
+        <Suspense fallback={<div className="page-loading" role="status"><div className="spinner" /></div>}>
+          <Outlet />
+        </Suspense>
+      </>
+    ),
     children: [
       { path: '/', element: <Home /> },
       { path: '/login', element: <Login /> },

@@ -45,6 +45,7 @@ import { useAuth } from '../store/auth';
 import ModalPortal from '../components/ModalPortal';
 import { useOccupiedRoomPrompt } from '../components/OccupiedRoomDialog';
 import { occupiedOf } from '../api/roomKernel';
+import { preloadIntentProps } from '../routePreload';
 
 type DbType = string;
 const BO_OPTIONS = [1, 3, 5, 7];
@@ -544,7 +545,7 @@ export default function MultiLobby() {
             {currentRole === 'spectator' && ` · ${t('multi.spectatorRole')}`}
           </p>
           <div className="multi-lobby-message-actions">
-            <button className="btn btn-success" onClick={() => navigate('/multi/room')}>
+            <button className="btn btn-success" onClick={() => navigate('/multi/room')} {...preloadIntentProps('multiRoom')}>
               <Rocket size={15} />
               {t('multi.reconnect')}
             </button>
@@ -576,7 +577,7 @@ export default function MultiLobby() {
               duration: (createdRoom.roundDurationMs ?? DEFAULT_ROUND_DURATION_MS) / 1000,
             })}
           </p>
-          <button className="btn btn-lg" onClick={() => navigate('/multi/room')}>
+          <button className="btn btn-lg" onClick={() => navigate('/multi/room')} {...preloadIntentProps('multiRoom')}>
             <Rocket size={16} />
             {t('multi.enterRoom')}
           </button>
@@ -833,6 +834,7 @@ export default function MultiLobby() {
                 className="btn btn-lg"
                 onClick={() => void create()}
                 disabled={creating || !advancedSettingsValid}
+                {...preloadIntentProps('multiRoom')}
               >
                 {creating ? <span className="spinner" style={{ width: 16, height: 16 }} /> : <Zap size={16} />}
                 {creating ? t('multi.creating') : t('multi.createRoom')}
@@ -867,7 +869,7 @@ export default function MultiLobby() {
               </div>
             ) : (
               <div style={{ textAlign: 'center', marginTop: 14 }}>
-                <button className="btn btn-accent btn-lg" onClick={startMatch} disabled={!authInitialized || matchCooldownSeconds > 0 || !canUseMatchmaking}>
+                <button className="btn btn-accent btn-lg" onClick={startMatch} disabled={!authInitialized || matchCooldownSeconds > 0 || !canUseMatchmaking} {...preloadIntentProps('multiRoom')}>
                   <Dices size={16} />
                   {matchCooldownSeconds > 0
                     ? t('multi.matchmakingCooldownButton', { seconds: matchCooldownSeconds })
@@ -902,11 +904,11 @@ export default function MultiLobby() {
                 onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
                 onKeyDown={(e) => e.key === 'Enter' && join(joinCode)}
               />
-              <button className="btn btn-success" onClick={() => join(joinCode)}>
+              <button className="btn btn-success" onClick={() => join(joinCode)} {...preloadIntentProps('multiRoom')}>
                 <DoorOpen size={15} />
                 {t('multi.join')}
               </button>
-              <button className="btn btn-ghost" onClick={() => join(joinCode, true)}>
+              <button className="btn btn-ghost" onClick={() => join(joinCode, true)} {...preloadIntentProps('multiRoom')}>
                 <Eye size={15} />
                 {t('multi.spectate')}
               </button>

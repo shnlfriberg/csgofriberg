@@ -30,6 +30,7 @@ import HomeSpecialThanks from '../components/HomeSpecialThanks';
 import HomeFriendLinks from '../components/HomeFriendLinks';
 import VersionFooter from '../components/VersionFooter';
 import PersonalSettings from '../components/PersonalSettings';
+import { preloadIntentProps } from '../routePreload';
 import wanjiqiImage from '../assets/wjq.jpg';
 
 function GitHubIcon() {
@@ -146,7 +147,7 @@ export default function Home() {
                 {user.role === 'admin' && ` · ${t('home.admin')}`}
               </span>
               {user.role === 'admin' && (
-                <Link className="btn btn-ghost btn-sm" to="/admin" aria-label={t('home.adminPanel')}>
+                <Link className="btn btn-ghost btn-sm" to="/admin" aria-label={t('home.adminPanel')} {...preloadIntentProps('/admin')}>
                   <Wrench size={15} />
                   <span className="btn-text">{t('home.manage')}</span>
                 </Link>
@@ -226,12 +227,12 @@ export default function Home() {
           <MenuCard to="/entertainment" icon={<DuckIcon size={22} />} label={t('location.entertainment')} description={t('location.entertainmentDescription')} color="#ba95ed" />
         </div>
         <div className="bottom-bar">
-          <Link to="/stats" className="btn">
+          <Link to="/stats" className="btn" {...preloadIntentProps('/stats')}>
             <BarChart3 size={15} />
             {t('home.stats')}
           </Link>
           {showLeaderboard && (
-            <Link to="/leaderboard" className="btn btn-warning">
+            <Link to="/leaderboard" className="btn btn-warning" {...preloadIntentProps('/leaderboard')}>
               <Trophy size={15} />
               {t('home.leaderboard')}
             </Link>

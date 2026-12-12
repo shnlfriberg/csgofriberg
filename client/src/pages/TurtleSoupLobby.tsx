@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import Page from '../components/Page';
 import { AVAILABLE_DIFFICULTIES } from '../config/difficulties';
 import { difficultyColor, difficultyDescription, difficultyIcon, difficultyLabel } from '../utils/difficulty';
+import { preloadIntentProps } from '../routePreload';
 
 const KEY = 'csgofriberg_soup_difficulty';
 export default function TurtleSoupLobby() {
@@ -16,7 +17,7 @@ export default function TurtleSoupLobby() {
     catch { return 'beginner'; }
   });
   return <Page title={t('soup.title')} icon={<Soup size={18} />} className="soup-lobby ent-page" actions={
-    <Link className="btn btn-ghost btn-sm" to="/entertainment"><ArrowLeft size={16} aria-hidden="true" /><span className="btn-text">{t('location.entertainment')}</span></Link>
+    <Link className="btn btn-ghost btn-sm" to="/entertainment" {...preloadIntentProps('/entertainment')}><ArrowLeft size={16} aria-hidden="true" /><span className="btn-text">{t('location.entertainment')}</span></Link>
   }>
     <p className="muted single-lobby-subtitle">{t('soup.description')}</p>
     <div className="single-difficulty-grid">{AVAILABLE_DIFFICULTIES.map((difficulty) => {
@@ -31,7 +32,7 @@ export default function TurtleSoupLobby() {
         <span className="single-difficulty-check">{selected === difficulty.key && <Check size={17} />}</span>
       </button>;
     })}</div>
-    <div className="single-lobby-action"><button className="btn btn-lg btn-green" onClick={() => navigate(`/turtle-soup/${selected}`)}><Play size={17} />{t('singleLobby.start')}</button></div>
+    <div className="single-lobby-action"><button className="btn btn-lg btn-green" onClick={() => navigate(`/turtle-soup/${selected}`)} {...preloadIntentProps('turtleSoupGame')}><Play size={17} />{t('singleLobby.start')}</button></div>
     <div className="soup-rules-entry"><GameRules variant="turtle-soup" /></div>
   </Page>;
 }
