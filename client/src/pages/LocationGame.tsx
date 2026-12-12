@@ -12,6 +12,7 @@ import {
 import DailyLeaderboard from '../location/DailyLeaderboard';
 import MapBanSelect from '../location/MapBanSelect';
 import { useLocationGame } from '../location/useLocationGame';
+import { useDailyPresence } from '../hooks/useDailyPresence';
 import '../styles/location.css';
 
 export default function LocationGame({ mode }: { mode: 'random' | 'daily' }) {
@@ -43,6 +44,8 @@ export default function LocationGame({ mode }: { mode: 'random' | 'daily' }) {
     submitDaily,
     synchronize,
   } = useLocationGame(mode);
+  useDailyPresence('locationDaily', mode === 'daily' && game?.mode === 'daily' &&
+    (game.status === 'playing' || game.status === 'ready') ? game.id : null);
   // Same shell as the main game pages: progress lives in the shared status bar under the header.
   const statusBar = game ? (
     <>

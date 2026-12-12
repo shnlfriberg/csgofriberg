@@ -36,7 +36,7 @@ function gameKey(id: string): string {
   return redisKey(`single:game:${id}`);
 }
 
-function activeKey(
+export function singleActiveKey(
   identityKey: string,
   mode: SingleGameMode,
   variant: SingleGameVariant = 'classic'
@@ -112,7 +112,7 @@ export async function loadActiveSingleGame(
   variant: SingleGameVariant = 'classic'
 ): Promise<SingleGameState | null> {
   const client = requiredRedis();
-  const active = activeKey(identityKey, mode, variant);
+  const active = singleActiveKey(identityKey, mode, variant);
   const existingId = await client.get(active)
     || (variant === 'classic' ? await client.get(legacyActiveKey(identityKey, mode)) : null);
   if (!existingId) return null;
@@ -155,7 +155,7 @@ export async function saveSingleGame(game: SingleGameState): Promise<void> {
   const transaction = client.multi()
     .set(gameKey(game.id), JSON.stringify(game), { EX: ttlSeconds })
     .set(singlePresenceKey(game.id), singlePresenceCategory(game), { EX: ttlSeconds })
-    .set(activeKey(game.identityKey, game.mode, game.variant), game.id, { EX: ttlSeconds });
+    .set(singleActiveKey(game.identityKey, game.mode, game.variant), game.id, { EX: ttlSeconds });
   if (game.variant === 'classic') transaction.del(legacyActiveKey(game.identityKey, game.mode));
   await transaction
     .zAdd(redisKey('presence:single'), { score: expiresAt, value: game.id })
@@ -163,7 +163,7 @@ export async function saveSingleGame(game: SingleGameState): Promise<void> {
 }
 
 export async function deleteSingleGame(game: SingleGameState): Promise<void> {
-  const active = activeKey(game.identityKey, game.mode, game.variant);
+  const active = singleActiveKey(game.identityKey, game.mode, game.variant);
   const legacy = legacyActiveKey(game.identityKey, game.mode);
   await evalCommandScript(
     'single-game-delete-v3',

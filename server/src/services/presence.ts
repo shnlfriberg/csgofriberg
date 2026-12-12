@@ -3,7 +3,7 @@ import { db } from '../db/knex';
 import { cached } from './queryCache';
 import { ensureLocationPresenceIndex, locationPresenceKey } from './locationPresence';
 import { singlePresenceCategories } from './singleGamePresence';
-import { dayAt } from '../grid/rules';
+import { dailyCounts, dailySocketsKey } from './dailyPresence';
 
 export const ONLINE_STALE_MS = 150_000;
 
@@ -39,12 +39,13 @@ export async function cleanupPresence(): Promise<number[]> {
   if (!client) throw new Error('REDIS_UNAVAILABLE');
   const now = Date.now();
   return await evalCommandScript(
-    'presence-stats-v2',
+    'presence-stats-v3',
     `redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', ARGV[1])
      redis.call('ZREMRANGEBYSCORE', KEYS[2], '-inf', ARGV[2])
      redis.call('ZREMRANGEBYSCORE', KEYS[3], '-inf', ARGV[2])
      redis.call('ZREMRANGEBYSCORE', KEYS[4], '-inf', ARGV[2])
      redis.call('ZREMRANGEBYSCORE', KEYS[5], '-inf', ARGV[2])
+     redis.call('ZREMRANGEBYSCORE', KEYS[6], '-inf', ARGV[2])
      return {
        redis.call('ZCARD', KEYS[1]),
        redis.call('ZCARD', KEYS[2]),
@@ -56,6 +57,7 @@ export async function cleanupPresence(): Promise<number[]> {
       redisKey('presence:single'),
       locationPresenceKey('daily'),
       locationPresenceKey('random'),
+      dailySocketsKey(),
     ],
     [String(now - ONLINE_STALE_MS), String(now)]
   ) as number[];
@@ -74,30 +76,30 @@ async function readModes(): Promise<PresenceModes> {
     gridPractice: 0, gridDaily: 0, chainSolo:0, chainRooms:0,
     cardSingle: 0, cardDaily: 0, cardFriend: 0, cardRanked: 0,
   };
-  const [singles, rooms, locationRooms, cards, timeline, timelineRooms, grids, chainSolo, chainRooms] = await Promise.all([
+  const [singles, rooms, locationRooms, cards, timeline, timelineRooms, grids, chainSolo, chainRooms, daily] = await Promise.all([
     client.zRangeByScore(redisKey('presence:single'), now + 1, '+inf'),
     client.zRangeByScore(redisKey('presence:rooms'), now + 1, '+inf'),
     client.zRange(redisKey('location:rooms'), 0, -1),
-    db('card_matches').whereIn('status', ['waiting', 'preparing', 'playing', 'roundOver'])
+    db('card_matches').whereNot('scene', 'daily').whereIn('status', ['waiting', 'preparing', 'playing', 'roundOver'])
       .select('scene').count<Array<{ scene: string; count: number | string }>>({ count: '*' }).groupBy('scene'),
-    db('timeline_games').where({status:'playing'}).whereIn('scene',['practice','daily']).select('scene').count<Array<{scene:string;n:number|string}>>({n:'id'}).groupBy('scene'),
+    db('timeline_games').where({status:'playing', scene:'practice'}).where('expires_at', '>', now).count({n:'id'}).first(),
     db('timeline_rooms').whereIn('status',['waiting','playing']).count({n:'id'}).first(),
-    db('grid_games').where({ finished: false }).whereNotNull('slot')
-      .andWhere(q => q.where('expires_at', '>', now).orWhere({ mode: 'daily', day: dayAt(now) }))
-      .select('mode').groupBy('mode').count<Array<{ mode: 'practice' | 'daily'; n: number | string }>>({ n: 'id' }),
+    db('grid_games').where({ finished: false, mode: 'practice' }).whereNotNull('slot')
+      .where('expires_at', '>', now).count({ n: 'id' }).first(),
     db('chain_games').where({scene:'solo',finished:false}).where('deadline','>',now).count({n:'id'}).first(),
     db('chain_rooms').whereIn('status',['waiting','confirm','playing']).count({n:'id'}).first(),
+    dailyCounts(now),
   ]);
   counts.chainSolo=Number(chainSolo?.n??0);counts.chainRooms=Number(chainRooms?.n??0);
-  for (const row of grids) counts[row.mode === 'daily' ? 'gridDaily' : 'gridPractice'] = Number(row.n);
-  for(const r of timeline)counts[r.scene==='daily'?'timelineDaily':'timelinePractice']=Number(r.n);
+  counts.gridPractice = Number(grids?.n ?? 0);
+  counts.timelinePractice = Number(timeline?.n ?? 0);
   counts.timelineFriend=Number(timelineRooms?.n??0);
   // Bounded batches over active indexes only. Never load historical matches or a
   // full card payload just to count it; share this snapshot across admins/instances.
   for (let offset = 0; offset < singles.length; offset += 100) {
     const categories = await singlePresenceCategories(singles.slice(offset, offset + 100));
     for (const category of categories)
-      if (category === 'turtleSoup' || category === 'classicDaily' || category === 'classicSingle') counts[category]++;
+      if (category === 'turtleSoup' || category === 'classicSingle') counts[category]++;
   }
   for (let offset = 0; offset < rooms.length; offset += 100) {
     const ids = rooms.slice(offset, offset + 100);
@@ -121,27 +123,22 @@ async function readModes(): Promise<PresenceModes> {
     const existing = await Promise.all(locationRooms.slice(offset, offset + 100).map(id => client.exists(redisKey(`location:room:${id}`))));
     counts.locationRooms += existing.filter(Boolean).length;
   }
-  const locationCounts = await evalCommandScript('presence-location-count-v1', `
-    redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', ARGV[1])
-    redis.call('ZREMRANGEBYSCORE', KEYS[2], '-inf', ARGV[1])
-    return {redis.call('ZCARD', KEYS[1]), redis.call('ZCARD', KEYS[2])}`,
-  [locationPresenceKey('daily'), locationPresenceKey('random')], [String(now)]) as number[];
-  [counts.locationDaily, counts.locationRandom] = locationCounts.map(Number);
-  const scenes = { practice: 'cardSingle', daily: 'cardDaily', friend: 'cardFriend', ranked: 'cardRanked' } as const;
+  counts.locationRandom = await client.zCount(locationPresenceKey('random'), now + 1, '+inf');
+  const scenes = { practice: 'cardSingle', friend: 'cardFriend', ranked: 'cardRanked' } as const;
   for (const row of cards) {
     const key = scenes[row.scene as keyof typeof scenes];
     if (key) counts[key] = Number(row.count);
   }
-  return counts;
+  return { ...counts, ...daily };
 }
 
 export async function getPresenceStats(): Promise<PresenceStats> {
-  const [result, modes] = await Promise.all([cleanupPresence(), cached('presence:modes:v1', 5, readModes)]);
+  const [result, modes] = await Promise.all([cleanupPresence(), cached('presence:modes:v2', 5, readModes)]);
   return {
     onlineUsers: Number(result[0] ?? 0),
     // Retain the legacy fields for older clients.
     multiplayerRooms: Number(result[1] ?? 0),
-    singleGames: Number(result[2] ?? 0),
+    singleGames: modes.classicSingle + modes.turtleSoup + modes.classicDaily,
     modes,
     updatedAt: Date.now(),
   };
