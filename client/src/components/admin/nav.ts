@@ -36,6 +36,7 @@ export type AdminSection =
   | 'cs-chain'
   | 'grid'
   | 'player-changes'
+  | 'scraper-runs'
   | 'location'
   | 'card-link'
   | 'announcements'
@@ -93,6 +94,7 @@ export const NAV_GROUPS: NavGroup[] = [
       item('cs-chain','cs-chain','Chain',Database,{label:'chain.catalog',description:'chain.audit'}),
       item('grid','grid','Grid',Database,{label:'grid.catalog',description:'grid.adminIntro'}),
       item('player-changes', 'player-changes', 'PlayerChanges', ClipboardCheck, { badge: 'changes' }),
+      item('scraper-runs', 'scraper-runs', 'ScraperRuns', RadioTower),
     ],
   },
   {

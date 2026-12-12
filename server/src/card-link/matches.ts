@@ -1,4 +1,5 @@
 import { matchOwner, identityKeys } from "./claims";
+import { shanghaiDay as today } from '../services/shanghaiDay';
 import { voteRematch, rematchUnanimous } from '../rooms/rematch';
 import { resolveOccupancy } from '../rooms/kernel/occupancy';
 import { randomBytes, randomInt, randomUUID } from "crypto";
@@ -48,13 +49,7 @@ export function seatOf(row: SeatRow): Seat {
   parsedSeats.set(row, { raw: row.payload, seat });
   return seat;
 }
-export const today = (now = Date.now()) =>
-  new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Shanghai",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date(now));
+export { today };
 export async function getMatch(id: string) {
   const row = await db("card_matches").where({ id }).first();
   if (!row) throw new HttpError(404, "CARD_MATCH_NOT_FOUND");

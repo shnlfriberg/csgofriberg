@@ -1,8 +1,9 @@
 import { Router } from 'express';
 import { requireAuth, requireAdmin } from '../middleware/auth';
-import { validateBody, validateParams, validateQuery } from '../middleware/common';
+import { asyncHandler, validateBody, validateParams, validateQuery } from '../middleware/common';
 import { rateLimit, requestIdentity } from '../middleware/rateLimit';
 import { trafficMetrics } from '../services/trafficMetrics';
+import { scraperHistory } from '../services/scraperRuns';
 import { playerImportSchema, playerSchema, playerUpdateSchema } from '../services/playerMutations';
 import {
   playerListQuerySchema, userListQuerySchema, userGameListQuerySchema, idParamsSchema,
@@ -78,6 +79,10 @@ const adminResourceBroadcastLimit = rateLimit({
 router.get('/traffic', adminReadLimit, (_req, res) => {
   res.set('Cache-Control', 'no-store').json(trafficMetrics());
 });
+
+router.get('/scraper-runs', adminReadLimit, asyncHandler(async (_req, res) => {
+  res.set('Cache-Control', 'no-store').json(await scraperHistory());
+}));
 
 router.get(
   '/reports',

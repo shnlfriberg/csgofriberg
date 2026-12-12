@@ -10,6 +10,7 @@ import AdminUsers, { AdminGuests } from '../components/admin/AdminUsers';
 import AdminApiTokens from '../components/admin/AdminApiTokens';
 import AdminReports from '../components/admin/AdminReports';
 import AdminPlayerChanges from '../components/admin/AdminPlayerChanges';
+import AdminScraperRuns from '../components/admin/AdminScraperRuns';
 import AdminLocation from '../components/admin/AdminLocation';
 import AdminDashboard from '../components/admin/AdminDashboard';
 import { OnlinePill, usePresence } from '../components/admin/AdminPresence';
@@ -239,6 +240,7 @@ export default function Admin() {
           {section === 'guests' && <AdminGuests />}
           {section === 'reports' && <AdminReports />}
           {section === 'players' && <AdminPlayers />}
+          {section === 'scraper-runs' && <AdminScraperRuns />}
           {section === 'player-changes' && <>
             <Segmented label={pageTitle} value={reviewQueue} onChange={setReviewQueue} options={[
               { value: 'players', label: t('adminUi.reviewPlayerFields') },

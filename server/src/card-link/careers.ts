@@ -9,6 +9,7 @@ import { invalidatePlayerCache } from "../services/playerCache";
 import { mergeCareer, requiresCareerReview } from "./careerSync";
 import { tenureProjection } from "./careerProjection";
 import { observedSpells } from "./careerObservation";
+import { shanghaiDay } from '../services/shanghaiDay';
 const date = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -84,6 +85,9 @@ export async function submitCareer(
   return transaction(async (trx) => {
     await lockRow(trx, "card_catalog", { id: 1 });
     return receipt(trx, `career:${source}`, requestId, input, async () => {
+      // Reject before the review fallback. A clock error is not evidence of a transfer.
+      if (input.career.observedAt > shanghaiDay())
+        throw new HttpError(422, 'CAREER_FUTURE_OBSERVATION');
       if (!(await trx("players").where({ id: input.playerId }).first()))
         throw new HttpError(404, "PLAYER_NOT_FOUND");
       const current = await trx("card_careers")

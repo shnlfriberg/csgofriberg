@@ -3,6 +3,8 @@ import express from 'express';
 import { AddressInfo } from 'net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../../src/db/knex';
+import { randomUUID } from 'node:crypto';
+import { shanghaiDay } from '../../src/services/shanghaiDay';
 import { initDb } from '../../src/db/init';
 import { errorHandler } from '../../src/middleware/common';
 import { signToken, userNameFromUsername } from '../../src/middleware/auth';
@@ -42,11 +44,49 @@ describe('player change submissions', () => {
     if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 
+  it('accepts only privileged, bounded sync reports and keeps the final receipt on retries', async () => {
+    const username = 'monitor-' + Date.now();
+    const [admin] = await db('users').insert({ username, display_id: userNameFromUsername(username),
+      password_hash: 'test', role: 'admin', token_version: 0 }).returning(['id', 'token_version']);
+    const headers = { Cookie: 'csgofriberg_session=' + signToken(admin) };
+    const runId = randomUUID();
+    try {
+      const issue = async (name: string, scopes: string[]) => {
+        const token = await request('/api/admin/api-tokens', { method: 'POST', headers,
+          body: JSON.stringify({ name, scopes, expiresInDays: 1 }) });
+        return { Authorization: 'Bearer ' + token.data.token };
+      };
+      const weak = await issue('review', ['changes:submit']);
+      const full = await issue('sync', ['players:write', 'changes:submit']);
+      const startedAt = Date.now() - 104000;
+      const start = { runId, startedAt, finishedAt: null, businessDay: shanghaiDay(startedAt),
+        stage: 'baseline', status: 'running', total: 0, processed: 0, failed: 0, skipped: 0,
+        changed: 0, submitted: 0, alreadyPending: 0, observed: 0, careerReviews: 0 };
+      const post = async (report: object, auth = full) => (await request('/api/external/scraper-runs',
+        { method: 'POST', headers: auth, body: JSON.stringify(report) })).response.status;
+      expect(await post(start, weak)).toBe(403);
+      expect(await post({ ...start, raw: 'private' })).toBe(400);
+      expect(await post(start)).toBe(200);
+      expect(await post({ ...start, finishedAt: Date.now(), stage: 'complete', status: 'completed',
+        total: 669, processed: 668, skipped: 1, observed: 319, submitted: 3, changed: 3 })).toBe(200);
+      expect(await post(start)).toBe(200);
+      expect((await request('/api/admin/scraper-runs')).response.status).toBe(401);
+      const page = await request('/api/admin/scraper-runs', { headers });
+      expect(page.response.headers.get('cache-control')).toBe('no-store');
+      expect(page.data.runs.filter((r: {runId: string}) => r.runId === runId)).toEqual([
+        expect.objectContaining({ status: 'completed', observed: 319, problem: null, submitted: 3 })]);
+    } finally {
+      await db('scraper_runs').where({ run_id: runId }).delete();
+      await db('api_tokens').where({ created_by_user_id: admin.id }).delete();
+      await db('users').where({ id: admin.id }).delete();
+    }
+  });
+
   it('stores field-level changes and protects against stale approvals', async () => {
     const oldHistory = ['Copenhagen Flames', 'Spirit'];
     const returnedHistory = [...oldHistory, 'Copenhagen Flames'];
     const stamp = Date.now();
-    const username = `player-change-admin-${stamp}`;
+    const username = `review-admin-${stamp}`;
     const nickname = `player-change-${stamp}`;
     const insertedAdmin = await db('users').insert({
       username,
