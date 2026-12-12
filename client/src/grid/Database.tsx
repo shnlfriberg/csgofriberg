@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import axios from 'axios';
+import { GRID_ROLES, gridBaseRole, gridRoleFacts } from '@friberg/card-link-core';
 import { Download, Plus, Upload } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { api, errMsg } from '../api/client';
@@ -23,23 +24,10 @@ export type GridFact = {
 };
 type Profile = { id: number; facts: GridFact[] };
 const nicknameOrder = new Intl.Collator('en', { numeric: true });
-const roleKeys = [
-  'rifler',
-  'awper',
-  'primary-awper',
-  'secondary-awper',
-  'igl',
-  'igl-awper',
-  'entry',
-  'lurker',
-  'support',
-  'anchor',
-  'coach',
-  'assistant-coach',
-];
 export default function Database({
   players,
   profiles,
+  roleAliases,
   revision,
   blocked,
   reload,
@@ -47,6 +35,7 @@ export default function Database({
 }: {
   players: GridPlayer[];
   profiles: Profile[];
+  roleAliases?: Record<string, string>;
   revision: number;
   blocked: number[];
   reload: () => Promise<void>;
@@ -76,10 +65,13 @@ export default function Database({
   } | null>(null);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
-  const facts = new Map(profiles.map((p) => [p.id, p.facts]));
-  const activeRoles = (id?: number) =>
-    (facts.get(id ?? 0) ?? []).filter((f) => f.key.startsWith('role:') && !f.withdrawn && f.value);
+  const history = new Map(profiles.map((p) => [p.id, [...gridRoleFacts(p.facts, roleAliases).keys()]]));
+  const activeRoles = (id?: number) => history.get(id ?? 0) ?? [];
   const display = (key: string) => playerRoleLabel(key, t);
+  function labels(p: GridPlayer) {
+    const base = gridBaseRole(p.role);
+    return GRID_ROLES.filter((r) => r === base || activeRoles(p.id).includes(r)).map(display);
+  }
   const rows = players.filter((p) => {
     const q = search.trim().normalize('NFKC').toLowerCase();
     return (
@@ -91,7 +83,7 @@ export default function Database({
         p.region,
         p.team,
         ...p.team_history,
-        ...activeRoles(p.id).map((f) => display(f.key.slice(5))),
+        ...labels(p),
       ].some((v) => v.normalize('NFKC').toLowerCase().includes(q))
     );
   }).sort((a, b) => nicknameOrder.compare(a.nickname, b.nickname) || a.id - b.id);
@@ -99,7 +91,7 @@ export default function Database({
     current = Math.min(page, pages);
   function open(p: PlayerForm) {
     setEditing(p);
-    setRoles(activeRoles(p.id).map((f) => f.key.slice(5)));
+    setRoles(activeRoles(p.id));
     setSource('');
     setEvidence('');
     setError('');
@@ -150,7 +142,7 @@ export default function Database({
       revision,
       id,
       attributes,
-      roles,
+      roles: roleChanged ? roles : undefined,
       source: source || undefined,
       evidence: evidence || undefined,
       checked: new Date().toISOString().slice(0, 10),
@@ -232,8 +224,7 @@ export default function Database({
     {
       key: 'role',
       title: t('admin.role'),
-      render: (p) =>
-        [...new Set([display(p.role), ...activeRoles(p.id).map((f) => display(f.key.slice(5)))])].join(' · '),
+      render: (p) => labels(p).join(' · ') || '—',
     },
     { key: 'age', title: t('admin.age') },
     {
@@ -285,7 +276,7 @@ export default function Database({
       ),
     },
   ];
-  const original = activeRoles(editing?.id).map((f) => f.key.slice(5));
+  const original = activeRoles(editing?.id);
   const roleChanged = roles.length !== original.length || original.some((r) => !roles.includes(r));
   return (
     <>
@@ -361,7 +352,7 @@ export default function Database({
           <fieldset className="grid-role-editor">
             <legend>{say('历史职位', 'Role history', '役割の履歴')}</legend>
             <div className="grid-role-options">
-              {[...new Set([...roleKeys, ...original])].map((r) => (
+              {GRID_ROLES.map((r) => (
                 <label key={r}>
                   <input
                     type="checkbox"
