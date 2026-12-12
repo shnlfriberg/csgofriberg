@@ -6,6 +6,8 @@ import { ensureSchema } from '../../src/db/schema';
 import { assertDatabaseReady } from '../../src/db/ready';
 import { transaction } from '../../src/card-link/transaction';
 import { expireGridPractice, prepareDaily, gridSolo, detail, dailyDistribution, archive, summary } from '../../src/grid/games';
+import { countActiveGridPractice, GRID_PRACTICE_PRESENCE_KEY, readGridPracticeGame, readGridPracticeSlot } from '../../src/grid/practiceStore';
+import { closeRedis, initRedis, redis } from '../../src/redis';
 import { SINGLE_GAME_TTL_SECONDS } from '../../src/services/singleGameStore';
 import { buildRoster, change, emptyEdition, prepare, type Edition } from '../../src/grid/catalog';
 import { claimGrid } from '../../src/grid/claim';
@@ -50,6 +52,8 @@ const submit = async (w: Ctx, g: View, cell: number, playerId: number, requestId
 const finish = async (w: Ctx, g: View) =>
   (await gridSolo.giveup!(w, g.gameId, { version: g.version, requestId: randomUUID() })) as View;
 async function puzzle(gameId: string): Promise<Puzzle> {
+  const practice = await readGridPracticeGame(gameId);
+  if (practice) return practice.puzzle;
   const row = await db('grid_games as g')
     .join('grid_puzzles as p', 'p.id', 'g.puzzle')
     .where('g.id', gameId)
@@ -186,11 +190,19 @@ describe('Grid single-player games', () => {
     const resumed = await resume();
     expect(resumed).toMatchObject({ gameId: g.gameId, score: 7, guessCount: 18, finished: false });
     expect((await career(w.owner.key)).personal.played).toBe(0);
+    if (mode === 'practice') {
+      expect(await db('grid_games').where({ id: g.gameId }).first()).toBeUndefined();
+    }
     g = await submit(w, resumed, 7, p.answers[7][0]);
     expect(g).toMatchObject({ finished: false, score: 8, guessCount: 19 });
     const ended = mode === 'practice' ? await submit(w, g, 8, p.answers[8][0]) : await finish(w, g);
     expect(ended).toMatchObject({ finished: true, score: mode === 'practice' ? 9 : 8, answers: p.answers });
     expect(ended).toHaveProperty('guesses.length', mode === 'practice' ? 20 : 19);
+    if (mode === 'practice') {
+      const settledRow = await db('grid_games').where({ id: ended.gameId }).first();
+      expect(Boolean(settledRow?.finished)).toBe(true);
+      expect(settledRow?.slot).toBeNull();
+    }
     expect(await submit(w, ended, 8, p.answers[8][0])).toEqual(ended);
     expect((await career(w.owner.key)).personal.played).toBe(1);
   });
@@ -243,12 +255,14 @@ describe('Grid single-player games', () => {
     try {
       const who = guest(), g = await start(who);
       const id = g.gameId;
+      expect(await db('grid_games').where({ id }).first()).toBeUndefined();
       expect(g.expiresAt).toBe(t0 + ttl);
       clock.mockReturnValue(t0 + 1000);
       expect(await start(who)).toMatchObject({ gameId: id, expiresAt: g.expiresAt });
       const key = randomUUID(), pid = (await puzzle(id)).answers[0][0];
       const guessed = await submit(who, g, 0, pid, key);
       expect(guessed.expiresAt).toBe(t0 + 1000 + ttl);
+      expect(await db('grid_games').where({ id }).first()).toBeUndefined();
       clock.mockReturnValue(t0 + 2000);
       expect(await submit(who, g, 0, pid, key)).toEqual(guessed);
       await gridSolo.exit(who, id);
@@ -262,9 +276,10 @@ describe('Grid single-player games', () => {
       await expect(submit(who, guessed, 1, pid)).rejects.toThrow('GAME_NOT_FOUND');
       const next = await start(who);
       expect(next.gameId).not.toBe(id);
+      expect(await db('grid_games').where({ id: next.gameId }).first()).toBeUndefined();
       clock.mockReturnValue(next.expiresAt!);
       await expireGridPractice(db);
-      expect(await db('grid_games').where({ id: next.gameId }).first('slot')).toEqual({ slot: null });
+      expect(await db('grid_games').where({ id: next.gameId }).first()).toBeUndefined();
       await claimGrid(who.owner.guestKey, 112);
       expect((await summary('u:112')).totals).toEqual([]);
     } finally {
@@ -283,10 +298,13 @@ describe('Grid single-player games', () => {
     expect(next.gameId).not.toBe(first.gameId);
     expect(next).toMatchObject({ difficulty: 'beginner', guessCount: 0 });
     await expect(finish(who, guessed)).rejects.toThrow('GAME_NOT_FOUND');
+    expect(await db('grid_games').where({ id: first.gameId }).first()).toBeUndefined();
     expect((await summary(who.owner.key, 'beginner')).totals).toEqual([]);
     const end = await finish(who, next);
+    expect(Boolean((await db('grid_games').where({ id: end.gameId }).first())?.finished)).toBe(true);
     const after = await restart(end);
     expect(after.gameId).not.toBe(end.gameId);
+    expect(await db('grid_games').where({ id: after.gameId }).first()).toBeUndefined();
     expect(await gridSolo.state(who, end.gameId)).toEqual(end);
     await expect(restart(daily)).rejects.toThrow('GAME_VARIANT_UNAVAILABLE');
     const dailyMove = await submit(who, daily, 0, (await puzzle(daily.gameId)).answers[0][0]);
@@ -379,5 +397,49 @@ describe('Grid single-player games', () => {
       boards,
     );
     expect(await db('grid_games').where({ day })).toHaveLength(0);
+  });
+  it('stores active practice state and presence in Redis until settled', async () => {
+    const connected = await initRedis();
+    try {
+      const who = guest();
+      const baseCount = await countActiveGridPractice();
+      const g = await start(who);
+      expect(await db('grid_games').where({ id: g.gameId }).first()).toBeUndefined();
+      expect(await readGridPracticeSlot(who.owner.key, 'normal')).toBe(g.gameId);
+      expect(await countActiveGridPractice()).toBe(baseCount + 1);
+      if (connected && redis()) {
+        expect(await redis()!.zScore(GRID_PRACTICE_PRESENCE_KEY(), g.gameId)).toBe(g.expiresAt);
+      }
+
+      const p = await puzzle(g.gameId);
+      const guessed = await submit(who, g, 0, p.answers[0][0]);
+      expect(await db('grid_games').where({ id: g.gameId }).first()).toBeUndefined();
+
+      const restart = (v: View) =>
+        gridSolo.command!(who, v.gameId, { action: 'restart', version: v.version }) as Promise<View>;
+      const [next, retry] = await Promise.all([restart(guessed), restart(guessed)]);
+      expect(next).toEqual(retry);
+      expect(next.gameId).not.toBe(g.gameId);
+      expect(await readGridPracticeSlot(who.owner.key, 'normal')).toBe(next.gameId);
+      expect(await countActiveGridPractice()).toBe(baseCount + 1);
+      expect(await db('grid_games').where({ id: g.gameId }).first()).toBeUndefined();
+      if (connected && redis()) {
+        expect(await redis()!.zScore(GRID_PRACTICE_PRESENCE_KEY(), g.gameId)).toBeNull();
+        expect(await redis()!.zScore(GRID_PRACTICE_PRESENCE_KEY(), next.gameId)).toBe(next.expiresAt);
+      }
+
+      const settled = await finish(who, next);
+      expect(settled.finished).toBe(true);
+      expect(await readGridPracticeGame(next.gameId)).toBeNull();
+      expect(await readGridPracticeSlot(who.owner.key, 'normal')).toBeNull();
+      expect(await countActiveGridPractice()).toBe(baseCount);
+      const row = await db('grid_games').where({ id: next.gameId }).first();
+      expect(Boolean(row?.finished)).toBe(true);
+      expect(row?.slot).toBeNull();
+      expect(await gridSolo.owns(next.gameId, who.owner)).toBe(true);
+      expect(await gridSolo.owns(g.gameId, who.owner)).toBe(false);
+    } finally {
+      if (connected) await closeRedis();
+    }
   });
 });

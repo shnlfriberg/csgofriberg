@@ -21,6 +21,14 @@ import {
 } from '../../src/timeline-sort/catalog';
 import { draw, grade, manifest, type Deck } from '../../src/timeline-sort/rules';
 import { expireSoloGames, dailyDeck, start, submitIn, timelineSolo } from '../../src/timeline-sort/games';
+import {
+  countActiveTimelinePractice,
+  readTimelinePracticeGame,
+  readTimelinePracticeSlot,
+  saveTimelinePracticeGame,
+  TIMELINE_PRACTICE_PRESENCE_KEY,
+} from '../../src/timeline-sort/practiceStore';
+import { closeRedis, initRedis, redis } from '../../src/redis';
 import { summary, replay, dailyBoard, replays, statistics, invalidateDailyBoard } from '../../src/timeline-sort/stats';
 import { claimTimeline } from '../../src/timeline-sort/claims';
 import sharp from 'sharp';
@@ -114,8 +122,10 @@ describe('timeline rules, catalog and durable records', () => {
     expect((await start(a, 'hard', 'practice')).gameId).not.toBe(v.gameId);
     expect(v.cards).toHaveLength(5);
     expect(v.cards.every(c => !('importance' in c) && !('date' in c) && !('url' in c))).toBe(true);
-    const row = await db('timeline_games').where({ id: v.gameId }).first(),
-      deck: Deck = JSON.parse(row.deck);
+    expect(await db('timeline_games').where({ id: v.gameId }).first()).toBeUndefined();
+    const state = await readTimelinePracticeGame(v.gameId);
+    expect(state).not.toBeNull();
+    const deck: Deck = state!.deck;
     const correct = deck.cards
       .slice()
       .sort((x, y) => x.date.localeCompare(y.date))
@@ -135,13 +145,18 @@ describe('timeline rules, catalog and durable records', () => {
     expect(one).toEqual(two);
     expect(one.result.score).toBe(3);
     expect(one.cards.map(c => c.importance)).toEqual(deck.cards.map(c => c.importance));
+    expect(await readTimelinePracticeGame(v.gameId)).toBeNull();
+    expect(await db('timeline_games').where({ id: v.gameId }).first()).toMatchObject({ id: v.gameId, status: 'finished' });
     await expect(guess(v.gameId, a, correct)).rejects.toMatchObject({ code: 'STALE_ROUND' });
     expect(await summary(a.key)).toMatchObject({ completed: 1, hitRate: 0.6, pairRate: 0.9 });
     expect((await replays(a.key, {}, 1)).items).toHaveLength(1);
     await expect(replay(b.key, v.gameId)).rejects.toMatchObject({ code: 'GAME_NOT_FOUND' });
     const next = await start(a, 'normal', 'practice');
     expect(next.gameId).not.toBe(v.gameId);
+    expect(await db('timeline_games').where({ id: next.gameId }).first()).toBeUndefined();
     await timelineSolo.giveup!(ctx(a), next.gameId, {});
+    expect(await readTimelinePracticeGame(next.gameId)).toBeNull();
+    expect(await db('timeline_games').where({ id: next.gameId }).first()).toMatchObject({ id: next.gameId, status: 'abandoned' });
     expect(await summary(a.key)).toMatchObject({ abandoned: 1, completed: 1 });
     const filter = { mode: 'normal', hand: 5, scene: 'practice' } as const;
     const stats = await statistics(b.key, filter);
@@ -158,23 +173,25 @@ describe('timeline rules, catalog and durable records', () => {
     const a = who(), context = ctx(a);
     const g = await start(a, 'normal', 'practice');
     const order = g.cards.map(c => c.key).reverse();
-    const read = () => db('timeline_games').where({ id: g.gameId }).first();
+    const read = () => readTimelinePracticeGame(g.gameId);
+    expect(await db('timeline_games').where({ id: g.gameId }).first()).toBeUndefined();
     const t = Date.now(), now = vi.spyOn(Date, 'now').mockReturnValue(t);
     try {
       expect(await timelineSolo.command!(context, g.gameId, { action: 'draft', revision: 0, order })).toEqual({ revision: 1, order });
       now.mockReturnValue(t + 5_000);
       await timelineSolo.exit(context, g.gameId);
-      const until = Number((await read()).expires_at);
+      const until = Number((await read())!.expiresAt);
       expect(until).toBe(t + 5_000 + 1_800_000);
       now.mockReturnValue(until - 1);
       expect(await timelineSolo.state(context, g.gameId)).toMatchObject({ draft: { order }, status: 'playing' });
       await timelineSolo.exit(context, g.gameId);
-      expect(Number((await read()).expires_at)).toBe(until);
+      expect(Number((await read())!.expiresAt)).toBe(until);
       now.mockReturnValue(until);
       await expect(timelineSolo.state(context, g.gameId)).rejects.toMatchObject({ code: 'GAME_NOT_FOUND' });
       await expect(guess(g.gameId, a, order)).rejects.toMatchObject({ code: 'GAME_NOT_FOUND' });
       await expireSoloGames();
-      expect(await read()).toBeUndefined();
+      expect(await read()).toBeNull();
+      expect(await db('timeline_games').where({ id: g.gameId }).first()).toBeUndefined();
       expect((await start(a, 'normal', 'practice')).gameId).not.toBe(g.gameId);
       expect(await summary(a.key)).toMatchObject({ abandoned: 0, completed: 0 });
     } finally { now.mockRestore(); }
@@ -398,12 +415,11 @@ describe('timeline rules, catalog and durable records', () => {
     const [player] = await db('players')
       .insert({ nickname: 'timeline-' + randomUUID(), nationality: 'SE', age: 25 })
       .returning('id');
-    const g = await db('timeline_games').where({ id: v.gameId }).first(),
-      deck: Deck = JSON.parse(g.deck);
+    expect(await db('timeline_games').where({ id: v.gameId }).first()).toBeUndefined();
+    const g = (await readTimelinePracticeGame(v.gameId))!;
+    const deck: Deck = g.deck;
     deck.cards[0].players = [Number(player.id)];
-    await db('timeline_games')
-      .where({ id: g.id })
-      .update({ deck: JSON.stringify(deck) });
+    await saveTimelinePracticeGame(g);
     await guess(
       v.gameId,
       a,
@@ -412,12 +428,11 @@ describe('timeline rules, catalog and durable records', () => {
     expect(await career(a, player.id)).toHaveLength(1);
     expect(await career(b, player.id)).toHaveLength(0);
     const revised = await start(a, 'normal', 'practice');
-    const revisedRow = await db('timeline_games').where({ id: revised.gameId }).first();
-    const revisedDeck: Deck = JSON.parse(revisedRow.deck);
+    expect(await db('timeline_games').where({ id: revised.gameId }).first()).toBeUndefined();
+    const revisedState = (await readTimelinePracticeGame(revised.gameId))!;
+    const revisedDeck: Deck = revisedState.deck;
     revisedDeck.cards[0] = { ...deck.cards[0], key: revisedDeck.cards[0].key, cn: '修订过的事件' };
-    await db('timeline_games')
-      .where({ id: revised.gameId })
-      .update({ deck: JSON.stringify(revisedDeck) });
+    await saveTimelinePracticeGame(revisedState);
     await guess(
       revised.gameId,
       a,
@@ -433,5 +448,62 @@ describe('timeline rules, catalog and durable records', () => {
     expect((await summary('u:' + userId)).completed).toBe(2);
     expect((await summary(a.key)).completed).toBe(0);
     expect((await replay('u:' + userId, v.gameId)).gameId).toBe(v.gameId);
+  });
+  it('stores active practice games, slots and presence in Redis and settles cleanly to SQL', async () => {
+    const connected = await initRedis();
+    if (!connected) return;
+    try {
+      const client = redis()!;
+      const a = who(), context = ctx(a);
+      const baseline = await countActiveTimelinePractice();
+      const [g, resumed] = await Promise.all([start(a, 'normal', 'practice'), start(a, 'normal', 'practice')]);
+      expect(resumed.gameId).toBe(g.gameId);
+      expect(await db('timeline_games').where({ id: g.gameId }).first()).toBeUndefined();
+      expect(await readTimelinePracticeSlot(a.key, 'normal')).toBe(g.gameId);
+      expect(await readTimelinePracticeGame(g.gameId)).toMatchObject({ id: g.gameId, owner: a.key, mode: 'normal', size: 5 });
+      expect(await countActiveTimelinePractice()).toBe(baseline + 1);
+      expect(await client.zScore(TIMELINE_PRACTICE_PRESENCE_KEY(), g.gameId)).not.toBeNull();
+
+      const order = g.cards.map((c) => c.key).reverse();
+      expect(await timelineSolo.command!(context, g.gameId, { action: 'draft', revision: 0, order })).toEqual({ revision: 1, order });
+      expect(await db('timeline_games').where({ id: g.gameId }).first()).toBeUndefined();
+
+      const restart = () => timelineSolo.command!(context, g.gameId, { action: 'restart' });
+      const [r1, r2] = await Promise.all([restart(), restart()]);
+      expect(r1).toEqual(r2);
+      expect(r1.gameId).not.toBe(g.gameId);
+      expect(await readTimelinePracticeGame(g.gameId)).toBeNull();
+      expect(await client.zScore(TIMELINE_PRACTICE_PRESENCE_KEY(), g.gameId)).toBeNull();
+      expect(await db('timeline_games').where({ id: g.gameId }).first()).toMatchObject({
+        status: 'abandoned',
+        replacement_id: r1.gameId,
+      });
+      expect(await readTimelinePracticeSlot(a.key, 'normal')).toBe(r1.gameId);
+      expect(await db('timeline_games').where({ id: r1.gameId }).first()).toBeUndefined();
+      expect(await countActiveTimelinePractice()).toBe(baseline + 1);
+
+      const submitOrder = r1.cards.map((c) => c.key);
+      const [s1, s2] = await Promise.all([guess(r1.gameId, a, submitOrder), guess(r1.gameId, a, submitOrder)]);
+      expect(s1).toEqual(s2);
+      expect(s1.status).toBe('finished');
+      expect(await readTimelinePracticeGame(r1.gameId)).toBeNull();
+      expect(await readTimelinePracticeSlot(a.key, 'normal')).toBeNull();
+      expect(await client.zScore(TIMELINE_PRACTICE_PRESENCE_KEY(), r1.gameId)).toBeNull();
+      expect(await countActiveTimelinePractice()).toBe(baseline);
+      expect(await db('timeline_games').where({ id: r1.gameId }).first()).toMatchObject({ id: r1.gameId, status: 'finished' });
+
+      // Expiry cleanup in Redis
+      const expiring = await start(a, 'hard', 'practice', 7);
+      const state = (await readTimelinePracticeGame(expiring.gameId))!;
+      state.expiresAt = Date.now() - 1_000;
+      await saveTimelinePracticeGame(state, { updateSlot: true });
+      await expireSoloGames();
+      expect(await readTimelinePracticeGame(expiring.gameId)).toBeNull();
+      expect(await readTimelinePracticeSlot(a.key, 'hard')).toBeNull();
+      expect(await client.zScore(TIMELINE_PRACTICE_PRESENCE_KEY(), expiring.gameId)).toBeNull();
+      expect(await db('timeline_games').where({ id: expiring.gameId }).first()).toBeUndefined();
+    } finally {
+      await closeRedis();
+    }
   });
 });
