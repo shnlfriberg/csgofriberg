@@ -1,22 +1,22 @@
-import { useEffect, useState } from 'react';
+import { useMemo } from 'react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../store/auth';
 import { useTranslation } from 'react-i18next';
-import { BarChart3, ChevronLeft, ChevronRight, History, ListFilter, Play } from 'lucide-react';
-import { api, errMsg } from '../api/client';
-import { ensureGuestSession, hasAuthHint } from '../api/session';
+import { BarChart3, Play } from 'lucide-react';
 import Badge from '../components/Badge';
-import DataTable, { type Column } from '../components/DataTable';
-import OptionGroup from '../components/OptionGroup';
+import type { Column } from '../components/DataTable';
 import Page from '../components/Page';
 import StatsModeTabs from '../components/StatsModeTabs';
+import StatsOverview, { type StatRows } from '../components/StatsOverview';
+import StatsHistory, { StatsError } from '../components/StatsHistory';
+import { useCareerStats } from '../components/useCareerStats';
+import { hasAuthHint } from '../api/session';
 import Board from './Board';
-import CareerSummary from './CareerSummary';
 import { gridDifficulty } from './Difficulty';
-import type { GridRecord as Result, Summary } from './types';
+import type { GridRecord as Result, Summary, Career } from './types';
 import './grid.css';
 
-type Records = { summary: Summary; rows: Result[]; hasNext: boolean };
+type Stats = Summary & { global: Career & Pick<Summary, 'totals'> };
 
 function HistoryList() {
   const { t, i18n } = useTranslation(), [params, setParams] = useSearchParams();
@@ -25,29 +25,11 @@ function HistoryList() {
   const scene = params.get('mode'), mode = scene === 'daily' || scene === 'practice' ? scene : 'all';
   const requestedPage = Number(params.get('page'));
   const page = Number.isInteger(requestedPage) && requestedPage > 0 && requestedPage <= 10000 ? requestedPage : 1;
-  const query = new URLSearchParams({ variant: 'grid', difficulty });
-  if (mode !== 'all') query.set('mode', mode);
-  const filterQuery = query.toString(), listQuery = filterQuery + '&page=' + page;
-  const [result, setResult] = useState<{ key: string; data?: Records; error?: string }>();
-  const [retry, setRetry] = useState(0);
-  const current = result?.key === listQuery ? result : undefined;
-  const data = current?.data, error = current?.error, loading = !current;
-  useEffect(() => {
-    let live = true;
-    async function load() {
-      if (!hasAuthHint()) await ensureGuestSession();
-      if (!live) return;
-      const [stats, list] = await Promise.all([
-        api.get<Summary>('/stats/me?' + filterQuery),
-        api.get<Result[]>('/stats/replays?' + listQuery),
-      ]);
-      if (live) setResult({ key: listQuery, data: {
-        summary: stats.data, rows: list.data, hasNext: list.headers['x-has-next'] === 'true',
-      } });
-    }
-    load().catch(e => { if (live) setResult({ key: listQuery, error: errMsg(e) }); });
-    return () => { live = false; };
-  }, [filterQuery, listQuery, retry]);
+  const filters = useMemo(() => ({
+    variant: 'grid', difficulty, mode: mode === 'all' ? undefined : mode,
+  }), [difficulty, mode]);
+  const stats = useCareerStats<Stats, Result>(filters, page);
+  const data = stats.summary;
 
   function select(key: string, value: string) {
     const next = new URLSearchParams(params);
@@ -69,48 +51,43 @@ function HistoryList() {
     { key: 'date', title: t('grid.started'), render: date },
     { key: 'replay', title: t('stats.replay'), render: replay },
   ];
-  return <Page title={t('grid.career')} icon={<BarChart3 size={17} />}>
+  function rows(value: Career, totals: Summary['totals'], personal?: Summary): StatRows {
+    const result: StatRows = [[t('grid.played'), value.played]];
+    if (mode === 'all') for (const m of ['practice', 'daily'])
+      result.push([t('grid.' + m), totals.find(row => row.mode === m)?.played ?? 0]);
+    result.push(
+      [t('grid.perfect'), value.perfect],
+      [t('timeline.perfectRate'), value.played ? (100 * value.perfect / value.played).toFixed(1) + '%' : '—'],
+      [t('grid.avg'), value.played ? value.average.toFixed(1) + '/9' : '—'],
+      [t('grid.bestScore'), value.played ? value.best + '/9' : '—'],
+    );
+    if (personal && mode !== 'practice') {
+      result.push([t('grid.daily') + ' · ' + t('grid.days'), personal.days]);
+      if (difficulty !== 'all') result.push([t('grid.streak'), personal.streak], [t('grid.best'), personal.best]);
+    }
+    return result;
+  }
+  return <Page title={t('stats.title')} icon={<BarChart3 size={17} />} className="location-page">
     <div className="stats-content">
       <StatsModeTabs />
-      <div className="stats-overview-grid">
-        <section className="card"><h3><BarChart3 size={17} />{t('stats.personal')}</h3>
-          {data && <>
-            <CareerSummary value={data.summary.personal} />
-            {mode !== 'practice' && <dl className="player-stats-list">
-              <div><dt>{t('grid.daily')} · {t('grid.days')}</dt><dd>{data.summary.days}</dd></div>
-              {difficulty !== 'all' && (['streak', 'best'] as const).map(key => <div key={key}><dt>{t('grid.' + key)}</dt><dd>{data.summary[key]}</dd></div>)}
-            </dl>}
-          </>}
-          {loading && <p role="status">{t('common.loading')}</p>}
-          {error && <p role="alert">{error} <button className="btn" onClick={() => { setResult(undefined); setRetry(n => n + 1); }}>{t('grid.retry')}</button></p>}
-        </section>
-        <section className="card"><h3><ListFilter size={17} />{t('timeline.recordFilters')}</h3>
-          <OptionGroup label={t('grid.difficulty')} options={['all', 'beginner', 'normal'] as const}
-            value={difficulty} onChange={v => select('difficulty', v)} format={v => t(v === 'all' ? 'timeline.all' : 'grid.' + v)} />
-          <OptionGroup label={t('stats.mode')} options={['all', 'practice', 'daily'] as const}
-            value={mode} onChange={v => select('mode', v)} format={v => t(v === 'all' ? 'timeline.all' : 'grid.' + v)} />
-        </section>
+      <div className="cl-toolbar">
+        <label>{t('grid.difficulty')} <select value={difficulty} onChange={e => select('difficulty', e.target.value)}>
+          <option value="all">{t('timeline.all')}</option>
+          {['beginner', 'normal'].map(v => <option key={v} value={v}>{t('grid.' + v)}</option>)}
+        </select></label>
+        <label>{t('stats.mode')} <select value={mode} onChange={e => select('mode', e.target.value)}>
+          <option value="all">{t('timeline.all')}</option>
+          {['practice', 'daily'].map(v => <option key={v} value={v}>{t('grid.' + v)}</option>)}
+        </select></label>
       </div>
-      <section className="card stats-recent-card"><h3><History size={17} />{t('stats.personalReplays')}</h3>
-        {!error && <>
-          <div className="stats-replay-desktop-list"><DataTable columns={columns} rows={data?.rows ?? []}
-            rowKey={r => r.id} loading={loading} empty={t('grid.noResults')} /></div>
-          <div className="stats-replay-mobile-list">
-            {data?.rows.map(r => <article key={r.id} className="stats-replay-mobile-item">
-              <div className="stats-replay-mobile-heading"><strong>{describe(r)}</strong>{score(r)}</div>
-              <div className="stats-replay-mobile-footer"><time>{date(r)}</time>{replay(r)}</div>
-            </article>)}
-            {!data?.rows.length && <p className="muted">{t(loading ? 'common.loading' : 'grid.noResults')}</p>}
-          </div>
-        </>}
-        <div className="stats-pagination">
-          <button className="btn btn-ghost" aria-label={t('grid.prev')} disabled={page === 1 || loading}
-            onClick={() => select('page', String(page - 1))}><ChevronLeft size={17} /></button>
-          <span>{t('common.page', { page })}</span>
-          <button className="btn btn-ghost" aria-label={t('grid.more')} disabled={!data?.hasNext || page >= 10000}
-            onClick={() => select('page', String(page + 1))}><ChevronRight size={17} /></button>
-        </div>
-      </section>
+      <StatsError {...stats} />
+      <StatsOverview personal={data && rows(data.personal, data.totals, data)}
+        global={data && rows(data.global, data.global.totals)} error={stats.error} note={t('grid.statsNote')} />
+      <StatsHistory {...stats} columns={columns} page={page} onPage={n => select('page', String(n))}
+        empty={t('grid.noResults')} mobile={r => <>
+          <div className="stats-replay-mobile-heading"><strong>{describe(r)}</strong>{score(r)}</div>
+          <div className="stats-replay-mobile-footer"><time>{date(r)}</time>{replay(r)}</div>
+        </>} />
     </div>
   </Page>;
 }

@@ -318,11 +318,6 @@ dialog.ts-replay::backdrop { background: rgb(0 0 0 / .6); }
 dialog.ts-bank-dialog { width: min(38rem, calc(100% - 1.5rem)); color: var(--text); padding: 0; }
 dialog.ts-bank-dialog::backdrop { background: rgb(0 0 0 / .6); }
 .ts-bank-dialog p { margin-block: 0 .8rem; }
-.ts-history-overview { margin-bottom: 1rem; }
-.ts-history-filters { display: grid; gap: .65rem; }
-.ts-history-filters .option-row { margin: 0; gap: .35rem; }
-.ts-history-filters .opt-label { flex-basis: 100%; }
-.ts-history-filters .opt-btn { padding-inline: .75rem; }
 .ts-waiting-room .ts-room-info { width: 100%; }
 .ts-waiting-room .ts-room-info > p { margin-inline: auto; }
 .ts-waiting-room .ts-members, .ts-room-ready { justify-content: center; }

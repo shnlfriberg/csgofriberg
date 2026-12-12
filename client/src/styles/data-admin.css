@@ -20,6 +20,7 @@
   width: 38%;
   font-weight: 600;
   text-align: right;
+  overflow-wrap: anywhere;
 }
 .stats-recent-card { overflow: hidden; }
 .stats-recent-table { overflow-x: auto; }

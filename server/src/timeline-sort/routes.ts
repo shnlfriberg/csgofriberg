@@ -13,7 +13,7 @@ import { adminEvents } from './adminEvents';
 import { activeCatalogSummary, catalogInfo, changeCatalog, inspectPlayerManifest, mergeManifest } from './catalog';
 import { difficulty, handSize, ruleVersion, submission } from './rules';
 import { gameView, owned, start, submitIn, today } from './games';
-import { dailyBoard, replay, replays, summary } from './stats';
+import { dailyBoard, replay, replays, statistics } from './stats';
 
 const id = z.object({ id: z.string().uuid() });
 const mode = z.object({ mode: difficulty, hand: handSize.default(5) }).strict();
@@ -131,7 +131,8 @@ timelineStats.get(
   '/me',
   validateQuery(filters),
   asyncHandler(async (req, res) => {
-    res.json(await summary(requestOwner(req).key, filters.parse(req.query)));
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await statistics(requestOwner(req).key, filters.parse(req.query)));
   }),
 );
 timelineStats.get(

@@ -1,18 +1,20 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BarChart3, ChevronLeft, ChevronRight, History, ListFilter, Play } from 'lucide-react';
+import { BarChart3, Play } from 'lucide-react';
 import Badge from '../components/Badge';
-import DataTable, { type Column } from '../components/DataTable';
-import OptionGroup from '../components/OptionGroup';
+import type { Column } from '../components/DataTable';
 import Page from '../components/Page';
 import StatsModeTabs from '../components/StatsModeTabs';
+import StatsOverview, { type StatRows } from '../components/StatsOverview';
+import StatsHistory, { StatsError } from '../components/StatsHistory';
+import { useCareerStats } from '../components/useCareerStats';
 import { api, errMsg } from '../api/client';
 import { useAuth } from '../store/auth';
 import TimelineReplay from './TimelineReplay';
 import { Board } from './Board';
-import { SummaryList } from './SummaryList';
 import { HANDS, MODES, modeLabel, type Game, type Hand, type Mode, type Summary, type SeriesRecord } from './types';
 import { SeriesScore } from './SeriesScore';
+type Stats = Summary & { modes: Record<string, number> };
 interface Item {
   id: string;
   mode: Mode;
@@ -31,42 +33,16 @@ export default function TimelineStats() {
   const [mode, setMode] = useState<Mode | ''>(''),
     [hand, setHand] = useState<Hand | ''>(''),
     [scene, setScene] = useState(''),
-    [page, setPage] = useState(1),
-    [retry, setRetry] = useState(0);
-  const [summary, setSummary] = useState<Summary | null>(null),
-    [items, setItems] = useState<Item[]>([]),
-    [next, setNext] = useState(false);
+    [page, setPage] = useState(1);
+  const filters = useMemo(() => ({
+    variant: 'timeline-sort', mode: mode || undefined, hand: hand || undefined, scene: scene || undefined,
+  }), [mode, hand, scene]);
+  const stats = useCareerStats<Stats & { global: Stats }, Item>(filters, page);
   const [selected, setSelected] = useState(''),
     [detailRetry, setDetailRetry] = useState(0),
     [detailError, setDetailError] = useState(''),
-    [detail, setDetail] = useState<Game | null>(null),
-    [error, setError] = useState('');
-  useEffect(() => {
-    let active = true;
-    const params = { variant: 'timeline-sort', mode: mode || undefined, scene: scene || undefined, hand: hand || undefined };
-    setSummary(null);
-    setItems([]);
-    setNext(false);
-    setSelected('');
-    setError('');
-    Promise.all([
-      api.get('/stats/me', { params }),
-      api.get('/stats/replays', { params: { ...params, page } }),
-    ])
-      .then(([s, r]) => {
-        if (active) {
-          setSummary(s.data);
-          setItems(r.data.items);
-          setNext(r.data.hasNext);
-        }
-      })
-      .catch((e) => {
-        if (active) setError(errMsg(e));
-      });
-    return () => {
-      active = false;
-    };
-  }, [mode, hand, scene, page, retry, identity]);
+    [detail, setDetail] = useState<Game | null>(null);
+  useEffect(() => { setSelected(''); }, [filters, page, identity]);
   useEffect(() => {
     let active = true;
     setDetail(null);
@@ -97,49 +73,44 @@ export default function TimelineStats() {
     { key: 'time', title: t('stats.time'), render: date },
     { key: 'replay', title: t('stats.replay'), render: replayButton },
   ];
-  const loading = !summary && !error;
+  const scenes = ['practice', 'daily', 'friend'];
+  function rows(value: Stats): StatRows {
+    const result: StatRows = [[t('timeline.completed'), value.completed]];
+    if (!scene) for (const key of scenes) result.push([t('timeline.' + key), value.modes[key] ?? 0]);
+    result.push([t('timeline.perfect'), value.perfect], [t('timeline.abandoned'), value.abandoned]);
+    for (const key of ['hitRate', 'perfectRate', 'pairRate'] as const)
+      result.push([t('timeline.' + key), value.completed ? (value[key] * 100).toFixed(1) + '%' : '—']);
+    return result;
+  }
   return (
-    <Page title={t('stats.title')} icon={<BarChart3 size={17} />}>
+    <Page title={t('stats.title')} icon={<BarChart3 size={17} />} className="location-page">
       <div className="stats-content">
         <StatsModeTabs />
-        {error && <div role="alert" className="stats-error">{error} <button className="btn" onClick={() => setRetry(v => v + 1)}>{t('timeline.retry')}</button></div>}
-        <div className="stats-overview-grid ts-history-overview">
-          <section className="card">
-            <h3><BarChart3 size={17} />{t('stats.personal')}</h3>
-            {summary ? <SummaryList value={summary} /> : <p className="muted" role="status">{t(loading ? 'common.loading' : 'stats.loadFailed')}</p>}
-          </section>
-          <section className="card">
-            <h3><ListFilter size={17} />{t('timeline.recordFilters')}</h3>
-            <div className="ts-history-filters">
-              <OptionGroup label={t('timeline.hand')} options={['', ...HANDS] as const} value={hand}
-                format={n => n ? t('timeline.handSize', { size: n }) : t('timeline.allHands')}
-                onChange={n => { setHand(n); setPage(1); }} />
-              <OptionGroup label={t('timeline.mode')} options={['', ...MODES] as const} value={mode}
-                format={m => t(m ? modeLabel(m) : 'timeline.all')}
-                onChange={m => { setMode(m); setPage(1); }} />
-              <OptionGroup label={t('leaderboard.modeLabel')} options={['', 'practice', 'daily', 'friend']} value={scene}
-                format={s => t('timeline.' + (s || 'all'))}
-                onChange={s => { setScene(s); setPage(1); }} />
-            </div>
-          </section>
+        <div className="cl-toolbar">
+          <label>{t('timeline.hand')} <select value={hand} onChange={e => {
+            setHand(HANDS.find(n => String(n) === e.target.value) ?? ''); setPage(1);
+          }}>
+            <option value="">{t('timeline.allHands')}</option>
+            {HANDS.map(n => <option key={n} value={n}>{t('timeline.handSize', { size: n })}</option>)}
+          </select></label>
+          <label>{t('timeline.mode')} <select value={mode} onChange={e => { setMode(e.target.value as Mode | ''); setPage(1); }}>
+            <option value="">{t('timeline.all')}</option>
+            {MODES.map(m => <option key={m} value={m}>{t(modeLabel(m))}</option>)}
+          </select></label>
+          <label>{t('stats.mode')} <select value={scene} onChange={e => { setScene(e.target.value); setPage(1); }}>
+            <option value="">{t('timeline.all')}</option>
+            {scenes.map(s => <option key={s} value={s}>{t('timeline.' + s)}</option>)}
+          </select></label>
         </div>
-        <section className="card stats-recent-card">
-          <h3><History size={17} />{t('stats.personalReplays')}</h3>
-          <div className="stats-replay-desktop-list"><DataTable columns={columns} rows={items} rowKey={r => r.id}
-            loading={loading} empty={t('timeline.empty')} /></div>
-          <div className="stats-replay-mobile-list">{items.map(r => <article className="stats-replay-mobile-item" key={r.id}>
+        <StatsError {...stats} />
+        <StatsOverview personal={stats.summary && rows(stats.summary)} global={stats.summary && rows(stats.summary.global)}
+          error={stats.error} note={t('timeline.statsNote')} />
+        <StatsHistory {...stats} columns={columns} page={page} onPage={setPage} empty={t('timeline.empty')}
+          mobile={r => <>
             <div className="stats-replay-mobile-heading"><strong>{description(r)}</strong>{result(r)}</div>
             {series(r)}
             <div className="stats-replay-mobile-footer"><time>{date(r)}</time>{replayButton(r)}</div>
-          </article>)}
-            {!items.length && <p className="muted">{t(loading ? 'common.loading' : 'timeline.empty')}</p>}
-          </div>
-          <div className="stats-pagination">
-            <button className="btn btn-ghost" aria-label={t('timeline.previous')} disabled={page === 1 || loading} onClick={() => setPage(v => v - 1)}><ChevronLeft size={17} /></button>
-            <span>{t('common.page', { page })}</span>
-            <button className="btn btn-ghost" aria-label={t('timeline.more')} disabled={!next || loading} onClick={() => setPage(v => v + 1)}><ChevronRight size={17} /></button>
-          </div>
-        </section>
+          </>} />
       </div>
       {selected && <TimelineReplay close={() => setSelected('')}>
         {detailError ? <p role="alert">{detailError} <button className="btn" onClick={() => setDetailRetry(v => v + 1)}>{t('timeline.retry')}</button></p>

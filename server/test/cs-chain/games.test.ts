@@ -9,7 +9,7 @@ import { buildCatalog, defaults, publish } from '../../src/cs-chain/catalog';
 import { chainPlayerList, chainSolo, createGame, gameState, claimChain, expireSolo } from '../../src/cs-chain/games';
 import { createRoom, joinRoom, checkDeadline, isMember, act } from '../../src/cs-chain/rooms';
 import { lookupOccupancy } from '../../src/rooms/kernel/occupancy';
-import { career } from '../../src/cs-chain/stats';
+import { career, statistics } from '../../src/cs-chain/stats';
 
 const old = vi.hoisted(() => {
   const path = process.env.DB_URL!;
@@ -129,6 +129,12 @@ describe('CS chain authoritative games', () => {
       expect(v.end).toBe('timeout');
       expect(v.seats[first].outcome).toBe('win');
       expect(v.seats[other].score).toBe(0);
+      const stats = await statistics(seats[first].key, 'match');
+      expect(stats.match).toMatchObject({ games: 1, played: 1, win: 1, winRate: 1 });
+      expect(stats.global.match).toMatchObject({ games: 1, played: 2, win: 1, loss: 1, average: 0.5, winRate: 0.5 });
+      expect(stats.global.solo.played).toBe(0);
+      expect((await statistics(seats[other].key, 'match')).match.loss).toBe(1);
+      expect((await statistics(seats[other].key, 'friend')).global.match.played).toBe(0);
     } finally {
       clock.mockRestore();
     }

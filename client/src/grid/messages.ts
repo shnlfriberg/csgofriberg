@@ -47,6 +47,11 @@ const words = {
   source: ['查看依据', 'View source', '出典'],
   cellRate: ['本格答对率 {{n}}%', '{{n}}% solved this cell', 'このマスの正答率 {{n}}%'],
   distribution: ['当日得分分布', 'Daily scores', '当日の得点分布'],
+  statsNote: [
+    '只统计已结算的棋盘。每日挑战到北京时间零点自动结算，选择单一难度可查看个人连续满分纪录。全站统计最多延迟 60 秒。',
+    'Settled grids only. Daily boards close at midnight Beijing time. Select a difficulty to see your perfect streaks. Site-wide stats may lag by 60 seconds.',
+    '確定した盤面のみを集計します。デイリーは北京時間の午前0時に確定します。難易度を選ぶと連続満点記録を確認できます。全体統計は最大60秒遅れます。',
+  ],
   days: ['参与天数', 'Days played', 'プレイ日数'],
   streak: ['连续满分', 'Perfect streak', '連続満点'],
   best: ['最长满分纪录', 'Best perfect streak', '最長連続満点'],

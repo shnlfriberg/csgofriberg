@@ -439,7 +439,10 @@ describe('timeline difficulty entry points', () => {
     HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
     HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
     get.mockImplementation(async (url, { params }) => {
-      if (url === '/stats/me') return { data: { completed: 1, perfect: 1, abandoned: 0, hitRate: 1, perfectRate: 1, pairRate: 1 } };
+      if (url === '/stats/me') {
+        const summary = { completed: 1, perfect: 1, modes: { practice: 1 }, abandoned: 0, hitRate: 1, perfectRate: 1, pairRate: 1 };
+        return { data: { ...summary, global: { ...summary, completed: 42, hitRate: 0.312 } } };
+      }
       if (url === '/stats/replays') return { data: { items: params.mode ? [] : [
         { id: legacyHard.gameId, mode: 'hard', rule: 1, scene: 'practice', score: 7, size: 7, status: 'finished', finished_at: Date.now() },
       ] } };
@@ -447,7 +450,11 @@ describe('timeline difficulty entry points', () => {
       return { data: legacyHard };
     });
     renderAtRoute(<TimelineStats />);
-    const history = within(await screen.findByRole('table'));
+    const site = within(await screen.findByRole('table', { name: '全站统计' }));
+    expect(site.getByText('42')).toBeInTheDocument();
+    expect(site.getByText('31.2%')).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: '个人统计' })).not.toHaveTextContent('31.2%');
+    const history = within(await screen.findByRole('table', { name: '' }));
     expect(history.getByText('单人游戏 · 困难（旧规则） · 7 张')).toBeInTheDocument();
     fireEvent.click(history.getByRole('button', { name: '查看复盘' }));
     fireEvent.click(await screen.findByRole('button', { name: '重新读取' }));
@@ -457,11 +464,14 @@ describe('timeline difficulty entry points', () => {
     expect(screen.getByText('困难（旧规则） · 本局间隔下限 1 月 · 7 张')).toBeInTheDocument();
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /关闭/ }));
 
-    const select = screen.getByRole('group', { name: '难度' });
-    expect(within(select).getAllByRole('button').map((option) => option.textContent))
+    const select = screen.getByRole('combobox', { name: '难度' });
+    expect(within(select).getAllByRole('option').map((option) => option.textContent))
       .toEqual(['全部', '简单', '普通', '困难', '史官']);
-    fireEvent.click(choice('难度', '史官'));
-    fireEvent.click(choice('题数', '7 张'));
+    fireEvent.change(select, { target: { value: 'historian' } });
+    fireEvent.change(screen.getByRole('combobox', { name: '题数' }), { target: { value: '7' } });
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/stats/me', {
+      params: { variant: 'timeline-sort', mode: 'historian', scene: undefined, hand: 7 },
+    }));
     await waitFor(() => expect(get).toHaveBeenCalledWith('/stats/replays', {
       params: { variant: 'timeline-sort', mode: 'historian', scene: undefined, hand: 7, page: 1 },
     }));

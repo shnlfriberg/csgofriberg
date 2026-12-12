@@ -9,7 +9,7 @@ import { expireGridPractice, prepareDaily, gridSolo, detail, dailyDistribution, 
 import { SINGLE_GAME_TTL_SECONDS } from '../../src/services/singleGameStore';
 import { buildRoster, change, emptyEdition, prepare, type Edition } from '../../src/grid/catalog';
 import { claimGrid } from '../../src/grid/claim';
-import { career, replayPage } from '../../src/grid/stats';
+import { career, replayPage, statistics } from '../../src/grid/stats';
 import { getPlayerPerformance } from '../../src/services/playerPerformance';
 import { dayAt, generate, headerKey, type Puzzle } from '../../src/grid/rules';
 
@@ -196,6 +196,8 @@ describe('Grid single-player games', () => {
   });
   it('counts scored boards across difficulties and keeps paged history and replays scoped to their owner', async () => {
     const who = guest(), owner = who.owner.key;
+    const priorDaily = await db('grid_games').where({ mode: 'daily', difficulty: 'beginner', finished: true })
+      .whereNotNull('slot').count({ n: '*' }).first();
     const active = await start(who), board = await puzzle(active.gameId);
     const miss = (await gridPlayerList(active.rosterVersion)).players.find(p => !board.answers[0].includes(p.id))!.id, hit = board.answers[0][0];
     const wrong = await submit(who, active, 0, miss);
@@ -216,6 +218,16 @@ describe('Grid single-player games', () => {
     await start(who); // A new unfinished board does not count.
     const all = await summary(owner, 'all');
     expect(all.personal).toEqual({ played: 21, perfect: 19, best: 9, average: 172 / 21 });
+    const outsider = guest().owner.key;
+    const practice = await statistics(outsider, 'beginner', 'practice');
+    expect(practice.personal.played).toBe(0);
+    expect(practice.global).toMatchObject({ played: 19, best: 9, perfect: 19, average: 9 });
+    expect(practice.global).not.toHaveProperty('streak');
+    expect((await statistics(owner, 'beginner', 'practice')).personal.played).toBe(19);
+    const dailyStats = await statistics(owner, 'beginner', 'daily');
+    expect(dailyStats.personal.played).toBe(1);
+    expect(dailyStats.global.played).toBe(Number(priorDaily?.n) + 1);
+    expect((await statistics(owner, 'all', 'practice')).global.played).toBeGreaterThan(19);
     expect((await getPlayerPerformance(who.owner)).grid).toEqual(all.personal);
     expect((await career(owner, 'normal')).personal).toMatchObject({ played: 1, best: 1 });
     const first = await replayPage(owner, 'all', undefined, 1), second = await replayPage(owner, 'all', undefined, 2);
