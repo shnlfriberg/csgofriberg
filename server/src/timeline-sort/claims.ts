@@ -50,9 +50,10 @@ export async function claimTimeline(guestKey: string, userId: number, name: stri
       }
     }
     if (summaryTargets.length || dailyTargets.length) {
+      const owners = [...new Set(summaryTargets.map((t) => t.owner))];
       onCommit(trx, async () => {
         await Promise.all([
-          ...summaryTargets.map((t) => invalidateTimelineSummary(t.owner, t.mode, t.hand, t.scene)),
+          ...owners.map((targetOwner) => invalidateTimelineSummary(targetOwner)),
           ...dailyTargets.map((t) => invalidateDailyBoard(t.day, t.mode, t.hand)),
         ]);
       });

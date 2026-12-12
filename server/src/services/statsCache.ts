@@ -14,40 +14,38 @@ function selectionKey(difficulties: readonly string[]): string {
   return normalizedSelection(difficulties).join('+');
 }
 
-function allSelections(): string[][] {
-  const selections: string[][] = [];
-  for (let mask = 1; mask < (1 << difficultyKeys.length); mask += 1) {
-    selections.push(difficultyKeys.filter((_, index) => Boolean(mask & (1 << index))));
-  }
-  return selections;
-}
-
 export function globalStatsCacheKey(difficulties: readonly string[], variant: SingleGameVariant = 'classic'): string {
   return `stats:global:v4:${variant}:${selectionKey(difficulties)}`;
 }
 
 export function globalStatsGroupedCacheKey(variant: SingleGameVariant = 'classic'): string {
-  return `stats:global:v5:${variant}:grouped`;
+  return `stats:global:v6:${variant}:grouped`;
+}
+
+export function globalUsersCountCacheKey(): string {
+  return 'stats:global:v1:users';
 }
 
 export function personalStatsCacheKey(identityKey: string, difficulties: readonly string[], variant: SingleGameVariant = 'classic'): string {
   return `stats:personal:v3:${identityKey}:${variant}:${selectionKey(difficulties)}`;
 }
 
+export function personalStatsGroupedCacheKey(identityKey: string, variant: SingleGameVariant = 'classic'): string {
+  return `stats:personal:v4:${identityKey}:${variant}:grouped`;
+}
+
 export function allGlobalStatsCacheKeys(): string[] {
-  return variants.map((variant) => globalStatsGroupedCacheKey(variant));
+  return [...variants.map((variant) => globalStatsGroupedCacheKey(variant)), globalUsersCountCacheKey()];
 }
 
 export function allPersonalStatsCacheKeys(identityKey: string): string[] {
-  return variants.flatMap((variant) => allSelections().map((difficulties) => personalStatsCacheKey(identityKey, difficulties, variant)));
+  return variants.map((variant) => personalStatsGroupedCacheKey(identityKey, variant));
 }
 
 export function globalStatsCacheKeysForDifficulty(_difficulty: string, variant: SingleGameVariant = 'classic'): string[] {
   return [globalStatsGroupedCacheKey(variant)];
 }
 
-export function personalStatsCacheKeysForDifficulty(identityKey: string, difficulty: string, variant: SingleGameVariant = 'classic'): string[] {
-  return allSelections()
-    .filter((selection) => selection.includes(difficulty))
-    .map((difficulties) => personalStatsCacheKey(identityKey, difficulties, variant));
+export function personalStatsCacheKeysForDifficulty(identityKey: string, _difficulty: string, variant: SingleGameVariant = 'classic'): string[] {
+  return [personalStatsGroupedCacheKey(identityKey, variant)];
 }

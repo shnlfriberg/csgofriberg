@@ -198,7 +198,7 @@ router.get(
         rank: rows.findIndex((r) => Number(r.score) === Number(row.score)) + 1,
         userId: Number(row.id),
       }));
-    });
+    }, { localTtlMs: 10_000, staleSeconds: date === today ? 180 : 3600 });
     res.json({
       date,
       difficulty,

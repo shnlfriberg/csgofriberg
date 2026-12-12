@@ -173,6 +173,7 @@ export async function reviewSubmission(id: string, rawInput: z.infer<typeof subm
   const input = parsed.data;
   await authorizedReviewer(reviewerId);
   let shouldCleanupPrivate = false;
+  let approvedOwnerKey: string | null = null;
   const result = await withKeyLock('location:submissions', async () => {
     const reviewed = await db('location_submission_reviews').where({ id }).first();
     if (reviewed) {
@@ -230,12 +231,16 @@ export async function reviewSubmission(id: string, rawInput: z.infer<typeof subm
       await trx('location_submissions').where({ id }).delete();
     } });
     shouldCleanupPrivate = true;
+    approvedOwnerKey = String(row.identity_key);
     return { accepted: true, questionId: question.id };
   });
   // Reclaim private source files right after releasing the submission lock;
   // public asset reference scans stay on the background asset-removals worker.
   if (shouldCleanupPrivate) {
-    await invalidateCached('location:contributor-leaderboard');
+    await invalidateCached(
+      'location:contributor-leaderboard',
+      ...(approvedOwnerKey ? [`location:stats:personal:v1:${approvedOwnerKey}`] : []),
+    );
     await cleanupSubmissionAssets(20, { flushPublic: false }).catch(error => console.error('[location:submission-cleanup]', error));
   }
   return result;
@@ -251,7 +256,13 @@ export async function claimSubmissions(guestKey: string, userId: number, name: s
     await trx('location_submission_reviews').where({ identity_key: `g:${guestKey}` }).update({ identity_key: `u:${userId}` });
     return count;
   }));
-  if (claimed > 0) await invalidateCached('location:contributor-leaderboard');
+  if (claimed > 0) {
+    await invalidateCached(
+      'location:contributor-leaderboard',
+      `location:stats:personal:v1:g:${guestKey}`,
+      `location:stats:personal:v1:u:${userId}`,
+    );
+  }
   return claimed;
 }
 
@@ -274,7 +285,7 @@ export async function contributorLeaderboard(owner: Identity, page: number): Pro
       accepted: Number(row.accepted),
       rank: Number(row.rank),
     }));
-  });
+  }, { localTtlMs: 10_000, staleSeconds: 300 });
   const start = (page - 1) * 50;
   const pageRows = rankedRows.slice(start, start + 50);
   const ownEntry = rankedRows.find(row => row.identityKey === owner.key);

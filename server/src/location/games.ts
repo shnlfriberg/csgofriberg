@@ -5,6 +5,7 @@ import { HttpError } from '../middleware/common';
 import { withKeyLock } from './lock';
 import { startGameSchema } from './validation';
 import { encodeReplay, decodeReplay, decodeProgress, type ReplayEncodeMemo } from './replayStorage';
+import { invalidateLocationPersonalStats } from './statistics';
 import type { Knex } from 'knex';
 import { assertGuess, dayWindow, sample, sampleDaily, score } from './rules';
 import {
@@ -364,7 +365,7 @@ export async function answerGameWithBase(
     if (game.mode === 'random') game.expiresAt = Date.now() + 1800_000;
     if (game.guesses.length === 5)
       game.status = game.mode === 'daily' ? 'ready' : 'finished';
-    if (game.status === 'finished')
+    if (game.status === 'finished') {
       await recordResult(
         game.id,
         game.owner,
@@ -375,6 +376,8 @@ export async function answerGameWithBase(
         gameView(game),
         { answerRequests: game.requests }
       );
+      await invalidateLocationPersonalStats(game.owner.key);
+    }
     await saveGame(game);
     return { view: gameView(game), base };
   });
@@ -441,6 +444,7 @@ export async function submitDaily(
           trx
         );
       });
+      await invalidateLocationPersonalStats(owner.key);
       await saveGame(game);
       return view;
     })
@@ -501,5 +505,8 @@ export async function claimLocation(
       }
       return claimed;
     })
-  );
+  ).then(async (claimed) => {
+    if (claimed > 0) await invalidateLocationPersonalStats(from, to);
+    return claimed;
+  });
 }

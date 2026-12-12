@@ -8,6 +8,8 @@ import { initDb } from '../../src/db/init';
 import { initRedis } from '../../src/redis';
 import { errorHandler } from '../../src/middleware/common';
 import statsRoutes from '../../src/routes/stats';
+import { invalidateCached } from '../../src/services/queryCache';
+import { LOCATION_GLOBAL_STATS_CACHE_KEY } from '../../src/location/statistics';
 import { testMap } from './fixtures';
 import type { Difficulty, Mode, RoundResult } from '../../src/location/types';
 
@@ -48,6 +50,7 @@ describe('location statistics and personal replays', () => {
         }),
       });
     }
+    await invalidateCached(LOCATION_GLOBAL_STATS_CACHE_KEY);
     const app = express(); app.use('/api/stats', statsRoutes); app.use(errorHandler);
     server = app.listen(0); await new Promise<void>((resolve) => server.once('listening', resolve));
     base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/stats`;
@@ -55,6 +58,7 @@ describe('location statistics and personal replays', () => {
   afterAll(async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await db('location_results').whereIn('identity_key', [owner, other]).delete();
+    await invalidateCached(LOCATION_GLOBAL_STATS_CACHE_KEY);
   });
   it('merges selected difficulties, counts multiplayer games once globally and excludes retired winners', async () => {
     const all = await req('/me?variant=location');

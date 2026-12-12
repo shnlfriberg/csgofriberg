@@ -4,7 +4,7 @@ import { db } from '../db/knex';
 import { HttpError } from '../middleware/common';
 import { cardDirectory } from './directory';
 import { loadGraph } from './graphs';
-import { cached } from '../services/queryCache';
+import { cached, invalidateCached } from '../services/queryCache';
 import { identityKeys } from './claims';
 import { decodeReplay } from './replay';
 import { edgeKey, evidenceIndex, seatId } from './views';
@@ -12,35 +12,97 @@ import type { Owner } from './types';
 import { variantSchema } from './validation';
 import { replaySummary, replaySummarySchema } from './replaySummary';
 
+export const CARD_GLOBAL_STATS_CACHE_KEY = 'card:stats:global:v2:grouped';
+export const cardPersonalStatsCacheKey = (ownerKey: string) => `card:stats:personal:v1:${ownerKey}`;
+
+export async function invalidateCardPersonalStats(...ownerKeys: string[]): Promise<void> {
+  const unique = [...new Set(ownerKeys.filter(Boolean))];
+  if (!unique.length) return;
+  await invalidateCached(...unique.map(cardPersonalStatsCacheKey));
+}
+
 export const statsQuery = z.object({ variant: variantSchema.default('unlimited') }).strict();
 export const replaysQuery = statsQuery.extend({
   scene: z.enum(['all', 'practice', 'daily', 'friend', 'ranked']).default('all'),
   page: z.coerce.number().int().min(1).max(500).default(1),
 });
-async function aggregate(variant: Variant, keys?: string[]) {
-  const query = db('card_participants').where({ variant });
-  if (keys) query.whereIn('identity_key', keys);
-  const rows = await query.groupBy('scene').select('scene')
-    .countDistinct({ games: 'match_id' }).count({ entries: '*' })
-    .sum({ solved: 'solved', hops: 'hops', elapsed: 'elapsed' }) as unknown as { scene: string; games: string | number; entries: string | number; solved: string | number; hops: string | number; elapsed: string | number }[];
-  const modes = Object.fromEntries(rows.map(row => [row.scene, Number(row.games)]));
-  let games = 0, entries = 0, rounds = 0, solved = 0, hops = 0, elapsed = 0;
-  for (const row of rows) {
-    games += Number(row.games); entries += Number(row.entries);
-    rounds += Number(row.entries) * (['friend', 'ranked'].includes(row.scene) ? 3 : 1);
-    solved += Number(row.solved); hops += Number(row.hops); elapsed += Number(row.elapsed);
-  }
-  return { games, entries, rounds, solved, modes, solveRate: rounds ? solved / rounds : null,
-    averageHops: solved ? hops / solved : null, averageElapsed: solved ? elapsed / solved : null };
+
+interface CardBucket {
+  variant: Variant;
+  scene: string;
+  games: number;
+  entries: number;
+  solved: number;
+  hops: number;
+  elapsed: number;
 }
+
+interface GroupedCardPersonal {
+  buckets: CardBucket[];
+  ratings: Record<string, number>;
+}
+
+async function loadGroupedBuckets(keys?: string[]): Promise<CardBucket[]> {
+  const query = db('card_participants');
+  if (keys) query.whereIn('identity_key', keys);
+  const rows = await query.groupBy('variant', 'scene').select('variant', 'scene')
+    .countDistinct({ games: 'match_id' }).count({ entries: '*' })
+    .sum({ solved: 'solved', hops: 'hops', elapsed: 'elapsed' }) as unknown as {
+      variant: Variant; scene: string; games: string | number; entries: string | number;
+      solved: string | number; hops: string | number; elapsed: string | number;
+    }[];
+  return rows.map((row) => ({
+    variant: row.variant,
+    scene: row.scene,
+    games: Number(row.games),
+    entries: Number(row.entries),
+    solved: Number(row.solved),
+    hops: Number(row.hops),
+    elapsed: Number(row.elapsed),
+  }));
+}
+
+function summarizeVariant(buckets: CardBucket[], variant: Variant) {
+  const filtered = buckets.filter((row) => row.variant === variant);
+  const modes = Object.fromEntries(filtered.map((row) => [row.scene, row.games]));
+  let games = 0, entries = 0, rounds = 0, solved = 0, hops = 0, elapsed = 0;
+  for (const row of filtered) {
+    games += row.games;
+    entries += row.entries;
+    rounds += row.entries * (['friend', 'ranked'].includes(row.scene) ? 3 : 1);
+    solved += row.solved;
+    hops += row.hops;
+    elapsed += row.elapsed;
+  }
+  return {
+    games, entries, rounds, solved, modes,
+    solveRate: rounds ? solved / rounds : null,
+    averageHops: solved ? hops / solved : null,
+    averageElapsed: solved ? elapsed / solved : null,
+  };
+}
+
 export async function cardStats(owner: Owner, variant: Variant) {
-  const keys = await identityKeys(owner);
-  const [personal, global, rating] = await Promise.all([
-    aggregate(variant, keys),
-    cached(`card:stats:v1:${variant}`, 60, () => aggregate(variant)),
-    owner.userId ? db('card_ratings').where({ user_id: owner.userId, variant }).first() : null,
+  const [personalGrouped, globalBuckets] = await Promise.all([
+    cached(cardPersonalStatsCacheKey(owner.key), 60, async (): Promise<GroupedCardPersonal> => {
+      const keys = await identityKeys(owner);
+      const [buckets, ratingRows] = await Promise.all([
+        loadGroupedBuckets(keys),
+        owner.userId ? db('card_ratings').where({ user_id: owner.userId }).select('variant', 'rating') : Promise.resolve([]),
+      ]);
+      const ratings: Record<string, number> = {};
+      for (const row of ratingRows as Array<{ variant: string; rating: string | number }>) {
+        ratings[row.variant] = Number(row.rating);
+      }
+      return { buckets, ratings };
+    }),
+    cached(CARD_GLOBAL_STATS_CACHE_KEY, 120, () => loadGroupedBuckets(), { localTtlMs: 15_000, staleSeconds: 600 }),
   ]);
-  return { personal, global, rating: rating ? Number(rating.rating) : null };
+  return {
+    personal: summarizeVariant(personalGrouped.buckets, variant),
+    global: summarizeVariant(globalBuckets, variant),
+    rating: personalGrouped.ratings[variant] ?? null,
+  };
 }
 export async function cardReplays(owner: Owner, options: z.infer<typeof replaysQuery>) {
   const query = db('card_participants as p').join('card_results as r', 'r.match_id', 'p.match_id')

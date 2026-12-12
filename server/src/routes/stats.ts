@@ -14,7 +14,11 @@ import { getPlayer, isDifficultyAvailable } from '../services/playerCache';
 import { getPlayerPerformance } from '../services/playerPerformance';
 import { GuessFeedback, Player } from '../types';
 import { rateLimit, requestIdentity } from '../middleware/rateLimit';
-import { globalStatsGroupedCacheKey, personalStatsCacheKey } from '../services/statsCache';
+import {
+  globalStatsGroupedCacheKey,
+  globalUsersCountCacheKey,
+  personalStatsGroupedCacheKey,
+} from '../services/statsCache';
 import { DIFFICULTY_LEVELS } from '../difficulties';
 import { locationReplays, locationReplaysQuery, locationStatistics, locationStatsQuery } from '../location/statistics';
 import { replay as locationReplay } from '../location/games';
@@ -69,61 +73,6 @@ function qualifiedOwner(owner: Owner, alias: string): Record<string, number | st
   );
 }
 
-function singleSummary(row: any) {
-  const totalGames = Number(row?.totalGames ?? 0);
-  const wins = Number(row?.wins ?? 0);
-  return {
-    totalGames,
-    wins,
-    winRate: totalGames ? wins / totalGames : 0,
-    avgGuesses: row?.avgGuesses != null ? Number(row.avgGuesses) : null,
-    bestGuesses: row?.bestGuesses != null ? Number(row.bestGuesses) : null,
-  };
-}
-
-function singleAggregate(query: ReturnType<typeof db>, variant: SingleGameVariant) {
-  const count = variant === 'turtle-soup' ? db.raw('coalesce(??, 0) + ??', ['question_count', 'guess_count']) : db.ref('guess_count');
-  return query
-    .whereNot('status', 'playing')
-    .first()
-    .count({ totalGames: 'id' })
-    .sum({ wins: db.raw("case when status = 'won' then 1 else 0 end") })
-    .avg({ avgGuesses: db.raw("case when status = 'won' then ? else null end", [count]) })
-    .min({ bestGuesses: db.raw("case when status = 'won' then ? else null end", [count]) });
-}
-
-function multiAvgWinningGuesses(row: any): number | null {
-  const winningRounds = Number(row?.winningRounds ?? 0);
-  return winningRounds ? Number(row?.winningGuessSum ?? 0) / winningRounds : null;
-}
-
-async function firstGuessSummary(query: ReturnType<typeof db>) {
-  const rows = await query.clone()
-    .where('first_guess_player_id', '>', 0)
-    .select({ playerId: 'first_guess_player_id' })
-    .count({ count: '*' })
-    .groupBy('first_guess_player_id') as unknown as Array<{ playerId: unknown; count: unknown }>;
-  const counts = new Map<number, number>();
-  for (const row of rows) {
-    const playerId = Number(row.playerId);
-    const count = Number(row.count);
-    if (Number.isInteger(playerId) && playerId > 0 && count > 0) {
-      counts.set(playerId, (counts.get(playerId) ?? 0) + count);
-    }
-  }
-  const validCounts = Array.from(counts, ([playerId, count]) => ({ playerId, count }))
-    .filter((row) => Boolean(getPlayer(row.playerId)));
-  const total = validCounts.reduce((sum, row) => sum + row.count, 0);
-  const top = validCounts
-    .sort((a, b) => b.count - a.count || a.playerId - b.playerId)[0];
-  if (!top || !total) return null;
-  return {
-    playerId: top.playerId,
-    nickname: getPlayer(top.playerId)!.nickname,
-    percentage: top.count / total,
-  };
-}
-
 function answerView(target: Player) {
   return {
     id: target.id,
@@ -152,46 +101,49 @@ interface GroupedGlobalStats {
     winningRounds: number;
   }>;
   firstGuessByMode: Record<string, Array<{ playerId: number; count: number }>>;
-  registeredUsers: number;
 }
 
-async function loadGroupedGlobalStats(variant: SingleGameVariant): Promise<GroupedGlobalStats> {
-  const countExpr = variant === 'turtle-soup'
-    ? db.raw('coalesce(??, 0) + ??', ['question_count', 'guess_count'])
-    : db.ref('guess_count');
-  const [singleRows, multiRows, multiGuessRows, users, firstGuessRows] = await Promise.all([
-    db('games')
-      .where('variant', variant)
-      .whereNot('status', 'playing')
-      .select('mode')
-      .count({ totalGames: 'id' })
-      .sum({ wins: db.raw("case when status = 'won' then 1 else 0 end") })
-      .sum({ winGuessSum: db.raw("case when status = 'won' then ? else 0 end", [countExpr]) })
-      .min({ bestGuesses: db.raw("case when status = 'won' then ? else null end", [countExpr]) })
-      .groupBy('mode') as Promise<Array<Record<string, unknown>>>,
-    db('match_records')
-      .where('game_mode', 'classic')
-      .select('db_type as mode')
-      .count({ total: 'id' })
-      .groupBy('db_type') as Promise<Array<Record<string, unknown>>>,
-    db('match_players as mp')
-      .join('match_records as m', 'm.id', 'mp.match_id')
-      .where('m.game_mode', 'classic')
-      .select('m.db_type as mode')
-      .sum({ winningGuessSum: 'mp.winning_guess_sum' })
-      .sum({ winningRounds: 'mp.winning_rounds' })
-      .groupBy('m.db_type') as Promise<Array<Record<string, unknown>>>,
-    db('users').count({ total: 'id' }).first(),
-    db('games')
-      .where('variant', variant)
-      .where('first_guess_player_id', '>', 0)
-      .select('mode', { playerId: 'first_guess_player_id' })
-      .count({ count: '*' })
-      .groupBy('mode', 'first_guess_player_id') as Promise<Array<Record<string, unknown>>>,
-  ]);
+interface GroupedPersonalStats {
+  singleByMode: Record<string, {
+    totalGames: number;
+    wins: number;
+    winGuessSum: number;
+    bestGuesses: number | null;
+  }>;
+  multiByMode: Record<string, {
+    total: number;
+    wins: number;
+    winningGuessSum: number;
+    winningRounds: number;
+  }>;
+  firstGuessByMode: Record<string, Array<{ playerId: number; count: number }>>;
+}
 
+function summarizeFirstGuessByMode(
+  firstGuessByMode: Record<string, Array<{ playerId: number; count: number }>>,
+  difficulties: string[],
+) {
+  const firstGuessCounts = new Map<number, number>();
+  for (const mode of difficulties) {
+    for (const entry of firstGuessByMode[mode] ?? []) {
+      if (!getPlayer(entry.playerId)) continue;
+      firstGuessCounts.set(entry.playerId, (firstGuessCounts.get(entry.playerId) ?? 0) + entry.count);
+    }
+  }
+  const entries = Array.from(firstGuessCounts, ([playerId, count]) => ({ playerId, count }));
+  const total = entries.reduce((sum, row) => sum + row.count, 0);
+  const top = entries.sort((a, b) => b.count - a.count || a.playerId - b.playerId)[0];
+  if (!top || !total) return null;
+  return {
+    playerId: top.playerId,
+    nickname: getPlayer(top.playerId)!.nickname,
+    percentage: top.count / total,
+  };
+}
+
+function indexSingleByMode(rows: Array<Record<string, unknown>>) {
   const singleByMode: GroupedGlobalStats['singleByMode'] = {};
-  for (const row of singleRows) {
+  for (const row of rows) {
     const mode = String(row.mode ?? '');
     if (!mode) continue;
     singleByMode[mode] = {
@@ -201,6 +153,71 @@ async function loadGroupedGlobalStats(variant: SingleGameVariant): Promise<Group
       bestGuesses: row.bestGuesses != null ? Number(row.bestGuesses) : null,
     };
   }
+  return singleByMode;
+}
+
+function indexFirstGuessByMode(rows: Array<Record<string, unknown>>) {
+  const firstGuessByMode: GroupedGlobalStats['firstGuessByMode'] = {};
+  for (const row of rows) {
+    const mode = String(row.mode ?? '');
+    const playerId = Number(row.playerId);
+    const count = Number(row.count);
+    if (!mode || !Number.isInteger(playerId) || playerId <= 0 || count <= 0) continue;
+    (firstGuessByMode[mode] ??= []).push({ playerId, count });
+  }
+  return firstGuessByMode;
+}
+
+async function loadRegisteredUsersCount(): Promise<number> {
+  return cached(
+    globalUsersCountCacheKey(),
+    120,
+    async () => Number((await db('users').count({ total: '*' }).first())?.total ?? 0),
+    { localTtlMs: 15_000, staleSeconds: 600 },
+  );
+}
+
+async function loadGroupedGlobalStats(variant: SingleGameVariant): Promise<GroupedGlobalStats> {
+  const countExpr = variant === 'turtle-soup'
+    ? db.raw('coalesce(??, 0) + ??', ['question_count', 'guess_count'])
+    : db.ref('guess_count');
+  const includeClassicOnly = variant === 'classic';
+  const [singleRows, multiRows, multiGuessRows, firstGuessRows] = await Promise.all([
+    db('games')
+      .where('variant', variant)
+      .whereNot('status', 'playing')
+      .select('mode')
+      .count({ totalGames: '*' })
+      .sum({ wins: db.raw("case when status = 'won' then 1 else 0 end") })
+      .sum({ winGuessSum: db.raw("case when status = 'won' then ? else 0 end", [countExpr]) })
+      .min({ bestGuesses: db.raw("case when status = 'won' then ? else null end", [countExpr]) })
+      .groupBy('mode') as Promise<Array<Record<string, unknown>>>,
+    includeClassicOnly
+      ? db('match_records')
+          .where('game_mode', 'classic')
+          .select('db_type as mode')
+          .count({ total: '*' })
+          .groupBy('db_type') as Promise<Array<Record<string, unknown>>>
+      : Promise.resolve([] as Array<Record<string, unknown>>),
+    includeClassicOnly
+      ? db('match_records as m')
+          .join('match_players as mp', 'mp.match_id', 'm.id')
+          .where('m.game_mode', 'classic')
+          .select('m.db_type as mode')
+          .sum({ winningGuessSum: 'mp.winning_guess_sum' })
+          .sum({ winningRounds: 'mp.winning_rounds' })
+          .groupBy('m.db_type') as Promise<Array<Record<string, unknown>>>
+      : Promise.resolve([] as Array<Record<string, unknown>>),
+    includeClassicOnly
+      ? db('games')
+          .where('variant', variant)
+          .whereNotNull('first_guess_player_id')
+          .where('first_guess_player_id', '>', 0)
+          .select('mode', { playerId: 'first_guess_player_id' })
+          .count({ count: '*' })
+          .groupBy('mode', 'first_guess_player_id') as Promise<Array<Record<string, unknown>>>
+      : Promise.resolve([] as Array<Record<string, unknown>>),
+  ]);
 
   const multiByMode: GroupedGlobalStats['multiByMode'] = {};
   for (const row of multiRows) {
@@ -221,30 +238,23 @@ async function loadGroupedGlobalStats(variant: SingleGameVariant): Promise<Group
     multiByMode[mode] = entry;
   }
 
-  const firstGuessByMode: GroupedGlobalStats['firstGuessByMode'] = {};
-  for (const row of firstGuessRows) {
-    const mode = String(row.mode ?? '');
-    const playerId = Number(row.playerId);
-    const count = Number(row.count);
-    if (!mode || !Number.isInteger(playerId) || playerId <= 0 || count <= 0) continue;
-    (firstGuessByMode[mode] ??= []).push({ playerId, count });
-  }
-
   return {
-    singleByMode,
+    singleByMode: indexSingleByMode(singleRows),
     multiByMode,
-    firstGuessByMode,
-    registeredUsers: Number(users?.total ?? 0),
+    firstGuessByMode: indexFirstGuessByMode(firstGuessRows),
   };
 }
 
 async function globalStats(difficulties: string[], variant: SingleGameVariant) {
-  const grouped = await cached(
-    globalStatsGroupedCacheKey(variant),
-    10,
-    () => loadGroupedGlobalStats(variant),
-    { localTtlMs: 3000 }
-  );
+  const [grouped, registeredUsers] = await Promise.all([
+    cached(
+      globalStatsGroupedCacheKey(variant),
+      120,
+      () => loadGroupedGlobalStats(variant),
+      { localTtlMs: 15_000, staleSeconds: 600 },
+    ),
+    loadRegisteredUsersCount(),
+  ]);
 
   let totalGames = 0;
   let wins = 0;
@@ -253,7 +263,6 @@ async function globalStats(difficulties: string[], variant: SingleGameVariant) {
   let multiGames = 0;
   let winningGuessSum = 0;
   let winningRounds = 0;
-  const firstGuessCounts = new Map<number, number>();
 
   for (const mode of difficulties) {
     const single = grouped.singleByMode[mode];
@@ -271,15 +280,7 @@ async function globalStats(difficulties: string[], variant: SingleGameVariant) {
       winningGuessSum += multi.winningGuessSum;
       winningRounds += multi.winningRounds;
     }
-    for (const entry of grouped.firstGuessByMode[mode] ?? []) {
-      if (!getPlayer(entry.playerId)) continue;
-      firstGuessCounts.set(entry.playerId, (firstGuessCounts.get(entry.playerId) ?? 0) + entry.count);
-    }
   }
-
-  const firstGuessEntries = Array.from(firstGuessCounts, ([playerId, count]) => ({ playerId, count }));
-  const firstGuessTotal = firstGuessEntries.reduce((sum, row) => sum + row.count, 0);
-  const topFirstGuess = firstGuessEntries.sort((a, b) => b.count - a.count || a.playerId - b.playerId)[0];
 
   return {
     totalGames,
@@ -289,41 +290,116 @@ async function globalStats(difficulties: string[], variant: SingleGameVariant) {
     bestGuesses,
     multiGames,
     multiAvgWinningGuesses: winningRounds ? winningGuessSum / winningRounds : null,
-    registeredUsers: grouped.registeredUsers,
-    firstGuess: topFirstGuess && firstGuessTotal
-      ? {
-          playerId: topFirstGuess.playerId,
-          nickname: getPlayer(topFirstGuess.playerId)!.nickname,
-          percentage: topFirstGuess.count / firstGuessTotal,
-        }
-      : null,
+    registeredUsers,
+    firstGuess: summarizeFirstGuessByMode(grouped.firstGuessByMode, difficulties),
+  };
+}
+
+async function loadGroupedPersonalStats(owner: Owner, identityKey: string, variant: SingleGameVariant): Promise<GroupedPersonalStats> {
+  const countExpr = variant === 'turtle-soup'
+    ? db.raw('coalesce(??, 0) + ??', ['question_count', 'guess_count'])
+    : db.ref('guess_count');
+  const includeClassicOnly = variant === 'classic';
+  const [singleRows, firstGuessRows, multiRows] = await Promise.all([
+    db('games')
+      .where(owner)
+      .where('variant', variant)
+      .whereNot('status', 'playing')
+      .select('mode')
+      .count({ totalGames: '*' })
+      .sum({ wins: db.raw("case when status = 'won' then 1 else 0 end") })
+      .sum({ winGuessSum: db.raw("case when status = 'won' then ? else 0 end", [countExpr]) })
+      .min({ bestGuesses: db.raw("case when status = 'won' then ? else null end", [countExpr]) })
+      .groupBy('mode') as Promise<Array<Record<string, unknown>>>,
+    includeClassicOnly
+      ? db('games')
+          .where(owner)
+          .where('variant', variant)
+          .whereNotNull('first_guess_player_id')
+          .where('first_guess_player_id', '>', 0)
+          .select('mode', { playerId: 'first_guess_player_id' })
+          .count({ count: '*' })
+          .groupBy('mode', 'first_guess_player_id') as Promise<Array<Record<string, unknown>>>
+      : Promise.resolve([] as Array<Record<string, unknown>>),
+    includeClassicOnly
+      ? db('match_players as mp')
+          .join('match_records as m', 'm.id', 'mp.match_id')
+          .where('mp.player_key', identityKey)
+          .where('m.game_mode', 'classic')
+          .select('m.db_type as mode')
+          .count({ total: '*' })
+          .sum({ wins: db.raw('case when mp.is_winner then 1 else 0 end') })
+          .sum({ winningGuessSum: 'mp.winning_guess_sum' })
+          .sum({ winningRounds: 'mp.winning_rounds' })
+          .groupBy('m.db_type') as Promise<Array<Record<string, unknown>>>
+      : Promise.resolve([] as Array<Record<string, unknown>>),
+  ]);
+
+  const multiByMode: GroupedPersonalStats['multiByMode'] = {};
+  for (const row of multiRows) {
+    const mode = String(row.mode ?? '');
+    if (!mode) continue;
+    multiByMode[mode] = {
+      total: Number(row.total ?? 0),
+      wins: Number(row.wins ?? 0),
+      winningGuessSum: Number(row.winningGuessSum ?? 0),
+      winningRounds: Number(row.winningRounds ?? 0),
+    };
+  }
+
+  return {
+    singleByMode: indexSingleByMode(singleRows),
+    multiByMode,
+    firstGuessByMode: indexFirstGuessByMode(firstGuessRows),
   };
 }
 
 async function personalStats(owner: Owner, identityKey: string, difficulties: string[], variant: SingleGameVariant) {
-  return cached(personalStatsCacheKey(identityKey, difficulties, variant), 30, async () => {
-    const [single, firstGuess, multi] = await Promise.all([
-      singleAggregate(db('games').where(owner).where('variant', variant).whereIn('mode', difficulties), variant),
-      firstGuessSummary(db('games').where(owner).where('variant', variant).whereIn('mode', difficulties)),
-      db('match_players as mp')
-        .join('match_records as m', 'm.id', 'mp.match_id')
-        .where('mp.player_key', identityKey)
-        .whereIn('m.db_type', difficulties)
-        .where('m.game_mode', 'classic')
-        .first()
-        .count({ total: 'mp.id' })
-        .sum({ wins: db.raw('case when mp.is_winner then 1 else 0 end') })
-        .sum({ winningGuessSum: 'mp.winning_guess_sum' })
-        .sum({ winningRounds: 'mp.winning_rounds' }),
-    ]);
-    return {
-      ...singleSummary(single),
-      multiGames: Number(multi?.total ?? 0),
-      multiWins: Number(multi?.wins ?? 0),
-      multiAvgWinningGuesses: multiAvgWinningGuesses(multi),
-      firstGuess,
-    };
-  });
+  const grouped = await cached(
+    personalStatsGroupedCacheKey(identityKey, variant),
+    60,
+    () => loadGroupedPersonalStats(owner, identityKey, variant),
+  );
+
+  let totalGames = 0;
+  let wins = 0;
+  let winGuessSum = 0;
+  let bestGuesses: number | null = null;
+  let multiGames = 0;
+  let multiWins = 0;
+  let winningGuessSum = 0;
+  let winningRounds = 0;
+
+  for (const mode of difficulties) {
+    const single = grouped.singleByMode[mode];
+    if (single) {
+      totalGames += single.totalGames;
+      wins += single.wins;
+      winGuessSum += single.winGuessSum;
+      if (single.bestGuesses != null) {
+        bestGuesses = bestGuesses == null ? single.bestGuesses : Math.min(bestGuesses, single.bestGuesses);
+      }
+    }
+    const multi = grouped.multiByMode[mode];
+    if (multi) {
+      multiGames += multi.total;
+      multiWins += multi.wins;
+      winningGuessSum += multi.winningGuessSum;
+      winningRounds += multi.winningRounds;
+    }
+  }
+
+  return {
+    totalGames,
+    wins,
+    winRate: totalGames ? wins / totalGames : 0,
+    avgGuesses: wins > 0 ? winGuessSum / wins : null,
+    bestGuesses,
+    multiGames,
+    multiWins,
+    multiAvgWinningGuesses: winningRounds ? winningGuessSum / winningRounds : null,
+    firstGuess: summarizeFirstGuessByMode(grouped.firstGuessByMode, difficulties),
+  };
 }
 
 const replayListQuery = z.object({

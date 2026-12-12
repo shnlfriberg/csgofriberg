@@ -28,33 +28,70 @@ function history(owner: string | null, filters: Filters) {
   if (filters.scene) q.where({ scene: filters.scene });
   return q;
 }
-async function aggregate(owner: string | null, filters: Filters) {
-  const rows = await history(owner, filters)
+export const TIMELINE_GLOBAL_STATS_CACHE_KEY = 'timeline:stats:global:v2:grouped';
+const summaryCacheKey = (owner: string) => `timeline:summary:v2:${owner}`;
+const dailyBoardCacheKey = (day: string, mode: string, hand: HandSize = 5) =>
+  `timeline:daily-board:v1:${day}:${mode}:${hand}`;
+
+interface TimelineBucket {
+  mode: string;
+  size: number;
+  scene: string;
+  status: string;
+  completed: number;
+  perfect: number;
+  score: number;
+  positions: number;
+  pairs: number;
+  pairTotal: number;
+}
+
+async function loadGroupedBuckets(owner: string | null): Promise<TimelineBucket[]> {
+  const rows = await history(owner, {})
     .whereIn('status', ['finished', 'abandoned'])
-    .groupBy('scene', 'status')
-    .select('scene', 'status')
-    .count({ completed: 'id' })
+    .groupBy('mode', 'size', 'scene', 'status')
+    .select('mode', 'size', 'scene', 'status')
+    .count({ completed: '*' })
     .sum({ score: 'score', positions: 'size', pairs: 'pairs' })
     .sum({ perfect: db.raw('case when score = size then 1 else 0 end') })
     .sum<Array<{
-      scene: string; status: string; completed: number | string; perfect: number | string;
-      score: number | string | null; positions: number | string; pairs: number | string | null; pairTotal: number | string;
+      mode: string; size: number | string; scene: string; status: string;
+      completed: number | string; perfect: number | string;
+      score: number | string | null; positions: number | string;
+      pairs: number | string | null; pairTotal: number | string;
     }>>({ pairTotal: db.raw('size * (size - 1) / 2') });
+  return rows.map((row) => ({
+    mode: row.mode,
+    size: Number(row.size),
+    scene: row.scene,
+    status: row.status,
+    completed: Number(row.completed),
+    perfect: Number(row.perfect),
+    score: Number(row.score ?? 0),
+    positions: Number(row.positions ?? 0),
+    pairs: Number(row.pairs ?? 0),
+    pairTotal: Number(row.pairTotal ?? 0),
+  }));
+}
+
+function summarizeBuckets(buckets: TimelineBucket[], filters: Filters) {
   const modes: Record<string, number> = {};
   let completed = 0, abandoned = 0, perfect = 0, score = 0, positions = 0, pairs = 0, pairTotal = 0;
-  for (const row of rows) {
-    const count = Number(row.completed);
+  for (const row of buckets) {
+    if (filters.mode && row.mode !== filters.mode) continue;
+    if (filters.hand && row.size !== filters.hand) continue;
+    if (filters.scene && row.scene !== filters.scene) continue;
     if (row.status === 'abandoned') {
-      abandoned += count;
+      abandoned += row.completed;
       continue;
     }
-    modes[row.scene] = count;
-    completed += count;
-    perfect += Number(row.perfect);
-    score += Number(row.score);
-    positions += Number(row.positions);
-    pairs += Number(row.pairs);
-    pairTotal += Number(row.pairTotal);
+    modes[row.scene] = (modes[row.scene] ?? 0) + row.completed;
+    completed += row.completed;
+    perfect += row.perfect;
+    score += row.score;
+    positions += row.positions;
+    pairs += row.pairs;
+    pairTotal += row.pairTotal;
   }
   return {
     completed,
@@ -66,37 +103,26 @@ async function aggregate(owner: string | null, filters: Filters) {
     perfectRate: completed ? perfect / completed : 0,
   };
 }
-const summaryCacheKey = (owner: string, filters: Filters = {}) =>
-  `timeline:summary:v1:${owner}:${filters.mode ?? 'all'}:${filters.hand ?? 'all'}:${filters.scene ?? 'all'}`;
-const dailyBoardCacheKey = (day: string, mode: string, hand: HandSize = 5) =>
-  `timeline:daily-board:v1:${day}:${mode}:${hand}`;
-export async function invalidateTimelineSummary(owner: string, mode?: string, hand?: number, scene?: string) {
-  const modes = mode ? ['all', mode] : ['all'];
-  const hands = hand ? [undefined, hand] : [undefined];
-  const scenes = scene ? ['all', scene] : ['all'];
-  const keys: string[] = [];
-  for (const m of modes) {
-    for (const h of hands) {
-      for (const s of scenes) {
-        keys.push(summaryCacheKey(owner, { mode: m === 'all' ? undefined : m, hand: h as HandSize | undefined, scene: s === 'all' ? undefined : s }));
-      }
-    }
-  }
-  await invalidateCached(...keys);
+
+export async function invalidateTimelineSummary(owner: string, _mode?: string, _hand?: number, _scene?: string) {
+  await invalidateCached(summaryCacheKey(owner), `room-player-performance:${owner}`);
 }
 export async function invalidateDailyBoard(day: string, mode: string, hand: HandSize = 5) {
   await invalidateCached(dailyBoardCacheKey(day, mode, hand));
 }
-export function summary(owner: string, filters: Filters = {}) {
-  return cached(summaryCacheKey(owner, filters), 30, () => aggregate(owner, filters));
+export async function summary(owner: string, filters: Filters = {}) {
+  const buckets = await cached(summaryCacheKey(owner), 60, () => loadGroupedBuckets(owner));
+  return summarizeBuckets(buckets, filters);
 }
 export async function statistics(owner: string, filters: Filters) {
-  const key = `timeline:stats:v1:${filters.mode ?? 'all'}:${filters.hand ?? 'all'}:${filters.scene ?? 'all'}`;
-  const [personal, global] = await Promise.all([
-    summary(owner, filters),
-    cached(key, 60, () => aggregate(null, filters)),
+  const [personalBuckets, globalBuckets] = await Promise.all([
+    cached(summaryCacheKey(owner), 60, () => loadGroupedBuckets(owner)),
+    cached(TIMELINE_GLOBAL_STATS_CACHE_KEY, 120, () => loadGroupedBuckets(null), {
+      localTtlMs: 15_000,
+      staleSeconds: 600,
+    }),
   ]);
-  return { ...personal, global };
+  return { ...summarizeBuckets(personalBuckets, filters), global: summarizeBuckets(globalBuckets, filters) };
 }
 export async function replays(owner: string, filters: Filters, page: number) {
   const rows = await history(owner, filters)
@@ -140,5 +166,5 @@ export async function dailyBoard(day: string, mode: string, hand: HandSize = 5) 
       if (!i || r.score !== rows[i - 1].score) rank = i + 1;
       return { ...r, rank };
     });
-  });
+  }, { localTtlMs: 10_000, staleSeconds: day === today() ? 120 : 3600 });
 }

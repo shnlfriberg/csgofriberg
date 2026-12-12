@@ -8,6 +8,7 @@ import type { SoloVariantAdapter } from '../services/soloGames';
 import { buildCatalog, drawTopic, MIN_PEOPLE, readCatalog, type Catalog } from './catalog';
 import { LOCAL_ID_MIN } from '../grid/directory';
 import { onPlayerListChanged } from '../services/playerCache';
+import { invalidateChainPersonalStats } from './stats';
 
 export type Scene = 'solo' | 'friend' | 'match';
 export interface Owner {
@@ -268,6 +269,8 @@ export async function gameState(k: Knex.Transaction, id: string, owner: string |
           seats.length === 1 ? p.end : p.end === 'full' ? 'draw' : seat.side === p.active ? 'loss' : 'win';
         await k('chain_seats').where({ game_id: id, side: seat.side }).update({ outcome: seat.outcome });
       }
+      const owners = seats.map((seat) => seat.career_owner);
+      onCommit(k, () => invalidateChainPersonalStats(...owners));
     }
     if (changed)
       await k('chain_games')
@@ -365,9 +368,11 @@ export async function claimChain(guest: string, userId: number) {
         .where({ id: active.id, slot: old })
         .update({ slot: other ? null : next });
     }
-    return k('chain_seats')
+    const claimed = await k('chain_seats')
       .where({ career_owner: old })
       .whereNotIn('game_id', k('chain_seats').select('game_id').where({ career_owner: next }))
       .update({ career_owner: next });
+    if (claimed > 0) onCommit(k, () => invalidateChainPersonalStats(old, next));
+    return claimed;
   });
 }

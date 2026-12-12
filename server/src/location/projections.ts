@@ -44,7 +44,11 @@ export async function ensureLocationProjections(db: Knex) {
       }
     }
     const indexes = table === 'location_progress' ? [['identity_key', 'game_id'], ['storage_version', 'expires_at']]
-      : table === 'location_results' ? [['difficulty', 'mode', 'rank', 'retired']]
+      : table === 'location_results' ? [
+          ['difficulty', 'mode', 'rank', 'retired'],
+          ['difficulty', 'mode', 'game_id', 'score', 'rank', 'retired'],
+          ['identity_key', 'difficulty', 'mode', 'game_id', 'score', 'rank', 'retired'],
+        ]
       : [['map_id', 'point_id'], ['map_id', 'floor_id', 'u', 'v'], ...(table === 'location_questions' ? [['status', 'map_id', 'map_version', 'tier']] : [])];
     for (const columns of indexes) await db.raw(`create index if not exists ${table}_${columns.join('_')}_idx on ${table} (${columns.join(', ')})`);
   }

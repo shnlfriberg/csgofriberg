@@ -3,9 +3,27 @@ import { evalCommandScript, redis, redisKey } from '../redis';
 
 const MAX_LOCAL_ENTRIES = 10_000;
 export const CACHE_GENERATION_TTL_SECONDS = 600;
-const local = new Map<string, { value: unknown; expiresAt: number }>();
+const STALE_L1_CAP_MS = 3_000;
+const REFRESH_LOCK_TTL_SECONDS = 30;
+const local = new Map<string, { value: unknown; expiresAt: number; staleUntil?: number }>();
 const generations = new Map<string, { version: string; expiresAt: number }>();
 const inFlight = new Map<string, { generation: string; promise: Promise<unknown> }>();
+const refreshing = new Set<string>();
+
+interface StaleEnvelope<T> {
+  __swr: 1;
+  v: T;
+  freshUntil: number;
+}
+
+function isStaleEnvelope<T>(value: unknown): value is StaleEnvelope<T> {
+  return Boolean(
+    value &&
+    typeof value === 'object' &&
+    (value as Record<string, unknown>).__swr === 1 &&
+    typeof (value as Record<string, unknown>).freshUntil === 'number'
+  );
+}
 
 // Capture a nonempty random fence BEFORE reading SQL. Expiry/eviction can
 // never make an old loader match a missing fence or a newly created one.
@@ -36,6 +54,8 @@ function localGeneration(key: string): string {
 
 export interface CacheOptions {
   localTtlMs?: number;
+  /** Serve expired values immediately while refreshing in the background for up to this many seconds. */
+  staleSeconds?: number;
 }
 
 export async function cached<T>(
@@ -47,6 +67,55 @@ export async function cached<T>(
   return cachedAt(redisKey(`cache:${key}`), ttlSeconds, loader, options);
 }
 
+function triggerBackgroundRefresh<T>(
+  fullKey: string,
+  generationKey: string,
+  generation: string,
+  ttlSeconds: number,
+  staleSeconds: number,
+  localTtlMs: number,
+  loader: () => Promise<T>,
+): void {
+  if (refreshing.has(fullKey) || refreshing.size >= MAX_LOCAL_ENTRIES) return;
+  refreshing.add(fullKey);
+  const client = redis();
+  const totalTtl = ttlSeconds + staleSeconds;
+  const fenceTtl = Math.max(CACHE_GENERATION_TTL_SECONDS, totalTtl + 1);
+  const lockKey = `${fullKey}:refresh-lock`;
+  void (async () => {
+    let locked = false;
+    try {
+      if (client) {
+        const acquired = await client.set(lockKey, '1', { NX: true, EX: REFRESH_LOCK_TTL_SECONDS });
+        if (acquired === null) return;
+        locked = true;
+      }
+      const value = await loader();
+      const now = Date.now();
+      const freshUntil = now + ttlSeconds * 1000;
+      if (client) {
+        const payload: StaleEnvelope<T> = { __swr: 1, v: value, freshUntil };
+        const published = await evalCommandScript('query-cache-publish-v2', publish,
+          [fullKey, generationKey], [generation.slice(6), JSON.stringify(payload), String(totalTtl), String(fenceTtl)]);
+        if (published !== null && localTtlMs > 0) {
+          local.set(fullKey, { value, expiresAt: Math.min(now + localTtlMs, freshUntil) });
+          bound(local);
+        }
+      } else if (generations.get(fullKey)?.version === generation.slice(6) && generations.get(fullKey)!.expiresAt > now) {
+        local.set(fullKey, { value, expiresAt: freshUntil, staleUntil: now + totalTtl * 1000 });
+        bound(local);
+      }
+    } catch (error) {
+      console.warn('[queryCache:swr-refresh]', error);
+    } finally {
+      refreshing.delete(fullKey);
+      if (client && locked) {
+        await client.del(lockKey).catch(() => undefined);
+      }
+    }
+  })();
+}
+
 async function cachedAt<T>(
   fullKey: string,
   ttlSeconds: number,
@@ -54,46 +123,80 @@ async function cachedAt<T>(
   options?: CacheOptions
 ): Promise<T> {
   const localTtlMs = options?.localTtlMs && options.localTtlMs > 0 ? options.localTtlMs : 0;
-  if (localTtlMs > 0) {
+  const staleSeconds = options?.staleSeconds && options.staleSeconds > 0 ? options.staleSeconds : 0;
+  const totalTtl = ttlSeconds + staleSeconds;
+  const now = Date.now();
+  const client = redis();
+  if (client && localTtlMs > 0) {
     const localHit = local.get(fullKey);
-    if (localHit && localHit.expiresAt > Date.now()) return localHit.value as T;
+    if (localHit && localHit.expiresAt > now) return localHit.value as T;
     local.delete(fullKey);
   }
   const generationKey = `${fullKey}:generation`;
-  const client = redis();
-  const fenceTtl = Math.max(CACHE_GENERATION_TTL_SECONDS, ttlSeconds + 1);
+  const fenceTtl = Math.max(CACHE_GENERATION_TTL_SECONDS, totalTtl + 1);
   let generation: string;
   if (client) {
     const [hit, version] = await evalCommandScript('query-cache-read-v2', read,
       [fullKey, generationKey], [randomUUID(), String(fenceTtl)]) as [string | null, string];
+    generation = `redis:${version}`;
     if (hit !== null) {
-      const parsed = JSON.parse(String(hit)) as T;
+      const parsed = JSON.parse(String(hit)) as T | StaleEnvelope<T>;
+      if (staleSeconds > 0 && isStaleEnvelope<T>(parsed)) {
+        const currentNow = Date.now();
+        if (parsed.freshUntil > currentNow) {
+          if (localTtlMs > 0) {
+            local.set(fullKey, { value: parsed.v, expiresAt: Math.min(currentNow + localTtlMs, parsed.freshUntil) });
+            bound(local);
+          }
+          return parsed.v;
+        }
+        triggerBackgroundRefresh(fullKey, generationKey, generation, ttlSeconds, staleSeconds, localTtlMs, loader);
+        if (localTtlMs > 0) {
+          local.set(fullKey, { value: parsed.v, expiresAt: currentNow + Math.min(localTtlMs, STALE_L1_CAP_MS) });
+          bound(local);
+        }
+        return parsed.v;
+      }
+      const value = isStaleEnvelope<T>(parsed) ? parsed.v : parsed;
       if (localTtlMs > 0) {
-        local.set(fullKey, { value: parsed, expiresAt: Date.now() + localTtlMs });
+        local.set(fullKey, { value, expiresAt: Date.now() + localTtlMs });
         bound(local);
       }
-      return parsed;
+      return value;
     }
-    generation = `redis:${version}`;
   } else {
     const hit = local.get(fullKey);
-    if (hit && hit.expiresAt > Date.now()) return hit.value as T;
-    local.delete(fullKey);
+    if (hit && hit.expiresAt > now) return hit.value as T;
     generation = `local:${localGeneration(fullKey)}`;
+    if (hit && staleSeconds > 0 && hit.staleUntil && hit.staleUntil > now) {
+      triggerBackgroundRefresh(fullKey, generationKey, generation, ttlSeconds, staleSeconds, localTtlMs, loader);
+      return hit.value as T;
+    }
+    local.delete(fullKey);
   }
   const existing = inFlight.get(fullKey);
   if (existing?.generation === generation) return existing.promise as Promise<T>;
   if (!existing && inFlight.size >= MAX_LOCAL_ENTRIES) return loader();
   const promise = Promise.resolve().then(loader).then(async value => {
+    const publishedAt = Date.now();
+    const freshUntil = publishedAt + ttlSeconds * 1000;
     if (client) {
-      await evalCommandScript('query-cache-publish-v2', publish,
-        [fullKey, generationKey], [generation.slice(6), JSON.stringify(value), String(ttlSeconds), String(fenceTtl)]);
-      if (localTtlMs > 0) {
-        local.set(fullKey, { value, expiresAt: Date.now() + localTtlMs });
+      const serialized = staleSeconds > 0
+        ? JSON.stringify({ __swr: 1, v: value, freshUntil } satisfies StaleEnvelope<T>)
+        : JSON.stringify(value);
+      const published = await evalCommandScript('query-cache-publish-v2', publish,
+        [fullKey, generationKey], [generation.slice(6), serialized, String(totalTtl), String(fenceTtl)]);
+      if (published !== null && localTtlMs > 0) {
+        local.set(fullKey, { value, expiresAt: Math.min(publishedAt + localTtlMs, freshUntil) });
         bound(local);
       }
-    } else if (generations.get(fullKey)?.version === generation.slice(6) && generations.get(fullKey)!.expiresAt > Date.now()) {
-      local.set(fullKey, { value, expiresAt: Date.now() + ttlSeconds * 1000 }); bound(local);
+    } else if (generations.get(fullKey)?.version === generation.slice(6) && generations.get(fullKey)!.expiresAt > publishedAt) {
+      local.set(fullKey, {
+        value,
+        expiresAt: freshUntil,
+        ...(staleSeconds > 0 ? { staleUntil: publishedAt + totalTtl * 1000 } : {}),
+      });
+      bound(local);
     }
     return value;
   }).finally(() => {
@@ -124,7 +227,7 @@ let cleanupCursor = '0';
 /** Bounded legacy metadata cleanup; no game/identity-state keys are scanned. */
 export async function expireLegacyCacheGenerations(): Promise<void> {
   const now = Date.now();
-  for (const [key, entry] of local) if (entry.expiresAt <= now) local.delete(key);
+  for (const [key, entry] of local) if (Math.max(entry.expiresAt, entry.staleUntil ?? 0) <= now) local.delete(key);
   for (const [key, entry] of generations) if (entry.expiresAt <= now) generations.delete(key);
   const client = redis();
   if (!client) return;

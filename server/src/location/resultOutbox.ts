@@ -4,6 +4,7 @@ import { redis, redisKey } from '../redis';
 import { withKeyLock } from './lock';
 import { readState, writeState, deleteState } from './store';
 import { recordResult } from './games';
+import { invalidateLocationPersonalStats } from './statistics';
 import { roomView } from './roomView';
 import { publicPlayerKey } from './publicIdentity';
 import { countMetric } from './metrics';
@@ -69,6 +70,7 @@ export async function flushResult(id: string): Promise<void> {
           );
         }
       });
+      await invalidateLocationPersonalStats(...room.players.map((p) => p.identity.key));
       const client = redis();
       if (client) await client.zRem(redisKey('location:outbox'), id);
       await deleteState(`outbox:${id}`);

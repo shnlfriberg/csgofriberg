@@ -2,7 +2,6 @@ import { db } from '../../db/knex';
 import { HttpError } from '../../middleware/common';
 import type { GuessFeedback, Player } from '../../types';
 import { compareGuess, MAX_GUESSES, refreshGuessFeedback } from '../gameService';
-import { leaderboardCacheKey } from '../leaderboardCache';
 import { getEnabledPlayer, getPlayer } from '../playerCache';
 import { invalidateCached } from '../queryCache';
 import { deleteSingleGame, saveSingleGame, type SingleGameState } from '../singleGameStore';
@@ -57,7 +56,6 @@ async function settleGame(game: SingleGameState, status: 'won' | 'lost'): Promis
   if (!shouldPersist) return false;
   const identityKey = game.userId != null ? `u:${game.userId}` : `g:${game.guestKey}`;
   await invalidateCached(
-    leaderboardCacheKey('single', game.mode),
     ...personalStatsCacheKeysForDifficulty(identityKey, game.mode),
     `room-player-performance:${identityKey}`
   );

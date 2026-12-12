@@ -1,5 +1,6 @@
 import { gameSlot } from './rules';
-import { lockRow, transaction } from '../card-link/transaction';
+import { lockRow, onCommit, transaction } from '../card-link/transaction';
+import { invalidateGridPersonalStats } from './stats';
 export function claimGrid(guestKey: string, userId: number) {
   return transaction(async (k) => {
     const owner = 'u:' + userId;
@@ -40,6 +41,7 @@ export function claimGrid(guestKey: string, userId: number) {
         .update({ owner, slot, finished: Boolean(row.finished || (row.mode === 'daily' && !slot)),
           ...(!slot ? { expires_at: null, left_at: null } : {}) });
     }
+    if (claimed > 0) onCommit(k, () => invalidateGridPersonalStats('g:' + guestKey, owner));
     return claimed;
   });
 }

@@ -224,7 +224,7 @@ router.get(
         username: userNameFromUsername(r.username),
         rating: r.rating,
       }));
-    });
+    }, { localTtlMs: 10_000, staleSeconds: 300 });
     res.json(list);
   }),
 );
@@ -237,7 +237,10 @@ router.get(
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/)
       .parse(req.query.day ?? today());
-    res.json(await cached(`card:daily-lb:v1:${variant}:${day}`, 45, () => dailyLeaderboard(variant, day)));
+    res.json(await cached(`card:daily-lb:v1:${variant}:${day}`, 45, () => dailyLeaderboard(variant, day), {
+      localTtlMs: 10_000,
+      staleSeconds: day === today() ? 180 : 3600,
+    }));
   }),
 );
 export default router;

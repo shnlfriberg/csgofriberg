@@ -60,7 +60,11 @@ export async function claimCardResults(
         .onConflict(["day", "variant", "identity_key"])
         .ignore();
     }
-    onCommit(trx, () => invalidateCached(`card:claims:v1:${userId}`));
+    onCommit(trx, () => invalidateCached(
+      `card:claims:v1:${userId}`,
+      `card:stats:personal:v1:${identity}`,
+      `card:stats:personal:v1:u:${userId}`,
+    ));
     return trx("card_participants")
       .where({ identity_key: identity })
       .whereNull("user_id")

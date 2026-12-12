@@ -31,7 +31,7 @@ import { invalidateCached } from '../services/queryCache';
 import { leaderboardCacheKey } from '../services/leaderboardCache';
 import { hashPassword, passwordFitsBcrypt, passwordNeedsRehash, verifyPassword } from '../services/password';
 import { DIFFICULTY_LEVELS } from '../difficulties';
-import { allGlobalStatsCacheKeys, allPersonalStatsCacheKeys } from '../services/statsCache';
+import { allPersonalStatsCacheKeys, globalUsersCountCacheKey } from '../services/statsCache';
 import {
   EmailVerificationCooldownError,
   issueEmailVerification,
@@ -189,7 +189,7 @@ router.post(
       .then((rows) => rows.map((r: any) => (typeof r === 'object' ? r.id : r)));
 
     const user = { id, username, role, token_version: 0, email, emailVerified: false };
-    await invalidateCached(...allGlobalStatsCacheKeys());
+    await invalidateCached(globalUsersCountCacheKey());
     setAuthCookies(res, user);
     if (email) void issueEmailVerification(id, email).catch((error) => console.warn('[email:register]', error));
     res.json({ user: publicUser(user) });

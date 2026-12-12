@@ -28,17 +28,17 @@ router.get(
     if (!isDifficultyAvailable(difficulty)) {
       throw new HttpError(400, 'DIFFICULTY_UNAVAILABLE');
     }
-    const board = await cached(leaderboardCacheKey(mode, difficulty), 30, async () => {
+    const board = await cached(leaderboardCacheKey(mode, difficulty), 60, async () => {
       const rows = mode === 'multi'
-        ? await db('match_players as mp')
+        ? await db('match_records as m')
+          .join('match_players as mp', 'mp.match_id', 'm.id')
           .join('users as u', 'u.id', 'mp.user_id')
-          .join('match_records as m', 'm.id', 'mp.match_id')
           .where('u.leaderboard_hidden', false)
           .where('m.db_type', difficulty)
           .where('m.game_mode', 'classic')
           .groupBy('u.id', 'u.username')
           .select('u.id', 'u.username')
-          .count({ total: 'mp.id' })
+          .count({ total: '*' })
           .sum({ wins: db.raw("case when mp.is_winner then 1 else 0 end") })
         : await db('games as g')
           .join('users as u', 'u.id', 'g.user_id')
@@ -48,7 +48,7 @@ router.get(
           .whereNot('g.status', 'playing')
           .groupBy('u.id', 'u.username')
           .select('u.id', 'u.username')
-          .count({ total: 'g.id' })
+          .count({ total: '*' })
           .sum({ wins: db.raw("case when g.status = 'won' then 1 else 0 end") })
           .avg({
             avgGuesses: db.raw("case when g.status = 'won' then ? else null end", [mode === 'turtle-soup' ? db.raw('coalesce(??, 0) + ??', ['g.question_count', 'g.guess_count']) : db.ref('g.guess_count')]),
@@ -64,7 +64,7 @@ router.get(
           avgGuesses: mode === 'multi' || row.avgGuesses == null ? null : Number(row.avgGuesses),
         }))
         .sort((a, b) => b.wins - a.wins || b.winRate - a.winRate || b.total - a.total || a.id - b.id);
-    });
+    }, { localTtlMs: 10_000, staleSeconds: 300 });
 
     const currentIndex = req.user
       ? board.findIndex((row) => row.id === req.user!.id)

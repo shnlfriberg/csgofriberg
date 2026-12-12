@@ -133,4 +133,7 @@ export async function ensureChainSchema(k: Knex) {
     t.primary(['game_id', 'request_id']);
     t.unique(['game_id', 'accepted']);
   });
+  await k.raw('CREATE INDEX IF NOT EXISTS chain_games_stats_covering_idx ON chain_games (finished, scene, id)');
+  await k.raw('CREATE INDEX IF NOT EXISTS chain_seats_stats_covering_idx ON chain_seats (game_id, score, outcome)');
+  await k.raw('CREATE INDEX IF NOT EXISTS chain_seats_career_stats_idx ON chain_seats (career_owner, game_id, score, outcome)');
 }

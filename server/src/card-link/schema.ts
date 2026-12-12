@@ -233,6 +233,8 @@ export async function ensureCardSchema(k: Knex): Promise<void> {
   });
   await k.raw("CREATE INDEX IF NOT EXISTS card_claims_user_id_index ON card_claims (user_id)");
   await k.raw("CREATE INDEX IF NOT EXISTS card_reservations_match_id_index ON card_reservations (match_id)");
+  await k.raw("CREATE INDEX IF NOT EXISTS card_participants_stats_covering_idx ON card_participants (variant, scene, match_id, solved, hops, elapsed)");
+  await k.raw("CREATE INDEX IF NOT EXISTS card_participants_owner_stats_idx ON card_participants (identity_key, variant, scene, match_id, solved, hops, elapsed)");
   if (!(await k.schema.hasColumn('card_graphs', 'source_hash')))
     await k.schema.alterTable('card_graphs', t => t.string('source_hash', 64).nullable());
   if (!(await k.schema.hasColumn('card_graphs', 'published_at'))) {

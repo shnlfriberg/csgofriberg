@@ -3,7 +3,6 @@ import { db } from '../../db/knex';
 import { HttpError } from '../../middleware/common';
 import { redis, redisKey } from '../../redis';
 import { withKeyLock } from '../keyLock';
-import { leaderboardCacheKey } from '../leaderboardCache';
 import { getEnabledPlayer, getEnabledPlayers } from '../playerCache';
 import { invalidateCached } from '../queryCache';
 import { deleteSingleGame, saveSingleGame, type SingleGameState } from '../singleGameStore';
@@ -37,7 +36,6 @@ async function settleSoup(game: SingleGameState): Promise<void> {
       }).onConflict('session_id').ignore();
     }
     await invalidateCached(
-      leaderboardCacheKey('turtle-soup', game.mode),
       ...personalStatsCacheKeysForDifficulty(game.identityKey, game.mode, 'turtle-soup'),
     );
     soup.recorded = recorded;

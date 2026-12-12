@@ -476,6 +476,19 @@ export async function ensureSchema(instance: Knex = db): Promise<void> {
       `create index${concurrently} if not exists \"${name}\" on \"games\" (${quotedColumns})`
     );
   }
+  const statsIndexConcurrently = instance.client.config.client === 'pg' ? ' concurrently' : '';
+  await instance.raw(
+    `create index${statsIndexConcurrently} if not exists "games_stats_covering_idx" on "games" ("variant", "mode", "status", "user_id", "guess_count", "question_count")`
+  );
+  await instance.raw(
+    `create index${statsIndexConcurrently} if not exists "games_variant_mode_first_guess_idx" on "games" ("variant", "mode", "first_guess_player_id") where "first_guess_player_id" is not null and "first_guess_player_id" > 0`
+  );
+  await instance.raw(
+    `create index${statsIndexConcurrently} if not exists "games_user_stats_covering_idx" on "games" ("user_id", "variant", "mode", "status", "guess_count", "question_count", "first_guess_player_id")`
+  );
+  await instance.raw(
+    `create index${statsIndexConcurrently} if not exists "games_guest_stats_covering_idx" on "games" ("guest_key", "variant", "mode", "status", "guess_count", "question_count", "first_guess_player_id")`
+  );
 
   await instance.raw(
     'create unique index if not exists "match_records_room_id_unique" on "match_records" ("room_id")'
@@ -487,10 +500,19 @@ export async function ensureSchema(instance: Knex = db): Promise<void> {
     'create index if not exists "match_records_mode_db_type_idx" on "match_records" ("game_mode", "db_type")'
   );
   await instance.raw(
+    `create index${statsIndexConcurrently} if not exists "match_records_stats_covering_idx" on "match_records" ("game_mode", "db_type", "id")`
+  );
+  await instance.raw(
     'create index if not exists "match_players_user_match_idx" on "match_players" ("user_id", "match_id")'
   );
   await instance.raw(
     'create index if not exists "match_players_key_match_idx" on "match_players" ("player_key", "match_id")'
+  );
+  await instance.raw(
+    `create index${statsIndexConcurrently} if not exists "match_players_stats_covering_idx" on "match_players" ("match_id", "user_id", "is_winner", "winning_guess_sum", "winning_rounds")`
+  );
+  await instance.raw(
+    `create index${statsIndexConcurrently} if not exists "match_players_key_stats_covering_idx" on "match_players" ("player_key", "match_id", "is_winner", "winning_guess_sum", "winning_rounds")`
   );
 
   if (!(await instance.schema.hasTable('announcements'))) {

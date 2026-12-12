@@ -114,4 +114,16 @@ export async function ensureGridSchema(k: Knex) {
     t.string('hash', 64).primary();
     t.binary('bytes').notNullable();
   });
+  await k.raw(
+    'CREATE INDEX IF NOT EXISTS grid_games_practice_stats_idx ON grid_games (mode, finished, difficulty, score)',
+  );
+  await k.raw(
+    'CREATE INDEX IF NOT EXISTS grid_games_daily_stats_idx ON grid_games (mode, difficulty, day, finished, score, slot) WHERE slot IS NOT NULL',
+  );
+  await k.raw(
+    'CREATE INDEX IF NOT EXISTS grid_games_owner_stats_idx ON grid_games (owner, mode, difficulty, finished, day, score, slot)',
+  );
+  await k.raw(
+    'CREATE INDEX IF NOT EXISTS grid_games_owner_daily_stats_idx ON grid_games (owner, mode, difficulty, day, finished, score, slot) WHERE slot IS NOT NULL',
+  );
 }

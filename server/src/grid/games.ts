@@ -3,7 +3,8 @@ import { z } from 'zod';
 import type { Knex } from 'knex';
 import { db } from '../db/knex';
 import { HttpError } from '../middleware/common';
-import { fingerprint, lockRow, transaction } from '../card-link/transaction';
+import { fingerprint, lockRow, onCommit, transaction } from '../card-link/transaction';
+import { invalidateGridPersonalStats } from './stats';
 import { cached } from '../services/queryCache';
 import type { SoloVariantAdapter } from '../services/soloGames';
 import { SINGLE_GAME_TTL_SECONDS } from '../services/singleGameStore';
@@ -403,6 +404,7 @@ export const gridSolo: SoloVariantAdapter = {
           left_at: null,
           ...(row.finished && row.mode === 'practice' ? { slot: null } : {}),
         });
+      if (row.finished) onCommit(k, () => invalidateGridPersonalStats(ctx.owner.key));
       return view(row, puzzle, roster);
     }),
   giveup: (ctx, id, input) =>
@@ -424,6 +426,7 @@ export const gridSolo: SoloVariantAdapter = {
             version: row.version,
             ...(row.mode === 'practice' ? released : {}),
           });
+        onCommit(k, () => invalidateGridPersonalStats(ctx.owner.key));
       }
       const { puzzle, roster } = await puzzleData(k, row.puzzle);
       return view(row, puzzle, roster);
@@ -518,6 +521,6 @@ export async function dailyDistribution(day: string, difficulty: Difficulty = 'n
       });
     }
     return { total: rows.length, scores, correct, picks };
-  });
+  }, { localTtlMs: 10_000, staleSeconds: day < today ? 3600 : 120 });
 }
 export { summary } from './stats';

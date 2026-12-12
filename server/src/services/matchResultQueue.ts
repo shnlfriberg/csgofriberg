@@ -3,7 +3,6 @@ import { db } from '../db/knex';
 import { duplicateRedisClient, redis, redisKey } from '../redis';
 import { invalidateCached } from './queryCache';
 import { logTransientError } from './transientLog';
-import { leaderboardCacheKey } from './leaderboardCache';
 import {
   personalStatsCacheKeysForDifficulty,
 } from './statsCache';
@@ -195,9 +194,6 @@ export async function persistMatchResult(payload: MatchResultPayload): Promise<v
   });
   if (insertedMatch) {
     await invalidateCached(
-      ...(gameMode === 'classic' ? [
-        leaderboardCacheKey('multi', payload.dbType),
-      ] : []),
       ...payload.participants.flatMap((player) => [
         ...personalStatsCacheKeysForDifficulty(player.key, payload.dbType),
         `room-player-performance:${player.key}`,

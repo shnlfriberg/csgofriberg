@@ -1,6 +1,7 @@
 import { compareResults, RULES } from "@friberg/card-link-core";
 import { db } from "../db/knex";
-import { lockRow, transaction } from "./transaction";
+import { lockRow, onCommit, transaction } from "./transaction";
+import { invalidateCardPersonalStats } from "./stats";
 import { rowsFor } from "./matches";
 import { seatId } from "./views";
 import type { Match, Seat } from "./types";
@@ -49,6 +50,7 @@ export async function settle(id: string) {
       payload: JSON.stringify(result),
       created_at: Date.now(),
     });
+    const affectedOwners: string[] = [];
     for (const s of seats) {
       const claimed =
         s.owner.userId === null
@@ -56,11 +58,14 @@ export async function settle(id: string) {
               .where({ guest_key: s.owner.key.slice(2) })
               .first()
           : null;
+      const resolvedUserId = s.owner.userId ?? claimed?.user_id ?? null;
+      affectedOwners.push(s.owner.key);
+      if (resolvedUserId !== null) affectedOwners.push(`u:${resolvedUserId}`);
       const solved = s.results.filter((x) => x !== null);
       await trx("card_participants").insert({
         match_id: id,
         identity_key: s.owner.key,
-        user_id: s.owner.userId ?? claimed?.user_id ?? null,
+        user_id: resolvedUserId,
         variant: m.variant,
         scene: m.scene,
         day: m.day,
@@ -70,6 +75,7 @@ export async function settle(id: string) {
         replay_summary: JSON.stringify(replaySummary(result, s.owner.key)),
       });
     }
+    onCommit(trx, () => invalidateCardPersonalStats(...affectedOwners));
     if (
       m.scene === "ranked" &&
       seats.length === 2 &&
