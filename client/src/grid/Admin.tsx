@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { GRID_ROLES, gridRoleFacts } from '@friberg/card-link-core';
 import { api, errMsg } from '../api/client';
 import { playerPhotoUrl } from '../api/playerList';
 import { FilterSelect, Panel, SearchBox, Segmented } from '../components/admin/ui';
@@ -86,12 +87,7 @@ const fields = [
   'earnings',
   'retired',
   'top:2025',
-  'role:igl',
-  'role:awper',
-  'role:rifler',
-  'role:entry',
-  'role:support',
-  'role:lurker',
+  ...GRID_ROLES.map((role) => 'role:' + role),
 ];
 const fieldGroups: Record<string, string[]> = {
   top: ['年度排名', 'Annual rankings', '年間順位'],
@@ -176,17 +172,26 @@ export default function Admin() {
   const names = new Map(cat?.players.map((p) => [p.id, p.nickname]));
   const roster = new Set(cat?.rosters[level]);
   const pictured = [...roster].filter(id => profiles.get(id)?.portrait).length;
+  function hasField(facts: Fact[], key: string) {
+    if (key === 'role') return gridRoleFacts(facts, cat?.edition.roleAliases).size > 0;
+    return facts.some((fact) => !fact.withdrawn && fact.key.split(':')[0] === key);
+  }
   const visible = (cat?.players ?? []).filter((p) => {
     const facts = profiles.get(p.id)?.facts ?? [];
     return (
       (includeOthers || roster.has(p.id)) &&
       (p.nickname.toLowerCase().includes(search.trim().toLowerCase()) || String(p.id) === search.trim()) &&
-      (!filter || (filter === 'portrait' ? !profiles.get(p.id)?.portrait : !facts.some((f) => !f.withdrawn && f.key.split(':')[0] === filter))) &&
+      (!filter || (filter === 'portrait' ? !profiles.get(p.id)?.portrait : !hasField(facts, filter))) &&
       (!before || facts.some((f) => f.checked < before))
     );
   });
   const person = visible.find((p) => p.id === id) ?? visible[0],
     profile = profiles.get(person?.id);
+  const shownFacts = profile?.facts.filter((x) => !x.key.startsWith('role:') || fields.includes(x.key)) ?? [];
+  for (const [role, fact] of gridRoleFacts(profile?.facts ?? [], cat?.edition.roleAliases)) {
+    const key = 'role:' + role;
+    if (!shownFacts.some((x) => x.key === key)) shownFacts.push({ ...fact, key });
+  }
   useEffect(() => {
     setF({
       key: 'role:igl',
@@ -223,7 +228,7 @@ export default function Admin() {
   function fieldLabel(key: string) {
     if (!key.startsWith('role:')) return key;
     const role = key.slice(5);
-    return clue(t, { kind: 'role', value: cat?.edition.roleAliases?.[role] ?? role });
+    return clue(t, { kind: 'role', value: role });
   }
   return (
     <section className="grid-admin">
@@ -231,6 +236,7 @@ export default function Admin() {
         { value: 'database', label: t('grid.catalog') }, { value: 'players', label: L('playersTab') }, { value: 'releases', label: L('releasesTab') },
       ]} />
       {tool === 'database' && <Database players={cat.players} profiles={cat.edition.players} revision={cat.revision}
+        roleAliases={cat.edition.roleAliases}
         blocked={cat.blocked} reload={load} inspect={id=>{setId(id);setIncludeOthers(true);setBefore('');setFilter('');setSearch('');setTool('players');}} />}
       {tool !== 'database' && <>
       <Panel title={L('coverage')} actions={<FilterSelect label={t('grid.difficulty')} value={level}
@@ -251,7 +257,7 @@ export default function Admin() {
                 <dd>
                   {
                     [...roster].filter(
-                      id => profiles.get(id)?.facts.some((f) => !f.withdrawn && f.key.split(':')[0] === key),
+                      id => hasField(profiles.get(id)?.facts ?? [], key),
                     ).length
                   }
                 </dd>
@@ -315,7 +321,7 @@ export default function Admin() {
           <>
             {profile?.portrait && <img key={profile.portrait} className="grid-admin-portrait" src={playerPhotoUrl(person.id)} alt={person.nickname} />}
             <div className="grid-admin-facts">
-              {profile?.facts.map((x) => (
+              {shownFacts.map((x) => (
                 <button className="btn btn-sm" key={x.key} title={x.evidence} onClick={() => setF({ ...x })}>
                   {fieldLabel(x.key)} · {x.value}
                   {x.manual ? ' 🔒' : ''}
@@ -332,6 +338,7 @@ export default function Admin() {
                 {L('field')}
                 <input
                   list="grid-fields"
+                  pattern={'(?!role:).*|role:(' + GRID_ROLES.join('|') + ')'}
                   value={f.key}
                   required
                   onChange={(e) => setF({ ...f, key: e.target.value })}
@@ -379,7 +386,7 @@ export default function Admin() {
                   onChange={(e) => setF({ ...f, evidence: e.target.value })}
                 />
               </label>
-              {profile?.facts.some((x) => x.key === f.key) && (
+              {shownFacts.some((x) => x.key === f.key) && (
                 <label>
                   <input
                     type="checkbox"

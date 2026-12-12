@@ -1,4 +1,4 @@
-import { playerNationality } from '@friberg/card-link-core';
+import { GRID_ROLES, gridBaseRole, gridRoleFacts, playerNationality, type GridRole } from '@friberg/card-link-core';
 import { z } from 'zod';
 import type { Knex } from 'knex';
 import { fingerprint, lockRow } from '../card-link/transaction';
@@ -99,9 +99,6 @@ export interface FrozenRoster {
   people: Person[];
   groups: Record<string, Record<string, Reason>>;
 }
-const awperRoles = new Set([
-  'primary-awper', 'secondary-awper', 'primary-awp', 'secondary-awp', 'main-awper', 'second-awper',
-]);
 export async function readGridPlayers(k: Knex, e: Edition, difficulty: Difficulty = 'normal') {
   const rows = (await directory(k,e.records)).filter(r => r.is_enabled && r.difficulties.includes(difficulty));
   const extras = new Map(e.players.map((p) => [p.id, p]));
@@ -110,32 +107,26 @@ export async function readGridPlayers(k: Knex, e: Edition, difficulty: Difficult
     const extra = extras.get(id);
     const facts = new Map(extra?.facts.filter((f) => !f.withdrawn).map((f) => [f.key, f]));
     const teams = new Map<string, Reason>();
-    const roles = new Map<string, Reason>();
+    const roles = new Map<GridRole, Reason>();
     function team(raw: string, reason: Reason) {
       teams.set(Object.hasOwn(e.teamAliases, raw) ? e.teamAliases[raw] : raw, reason);
     }
     for (const name of row.team_history) team(name, row.teamEvidence?.[name] ?? {value:name});
-    if (row.role === 'AWPer' || row.role === 'Rifler')
-      roles.set(row.role.toLowerCase(), { value: row.role });
+    const base = gridBaseRole(row.role);
+    if (base) roles.set(base, { value: row.role });
     for (const f of facts.values()) {
       if (f.key.startsWith('team:') && f.value)
         team(f.key.slice(5), { value: f.key.slice(5), source: f.source });
-      if (f.key.startsWith('role:') && f.value) {
-        const raw = f.key.slice(5);
-        const role = e.roleAliases?.[raw] ?? raw;
-        const reason: Reason = { value: f.evidence, source: f.source };
-        if (f.history?.length)
-          reason.evidence = f.history.map((o) => ({
-            source: o.source,
-            label: [o.team, o.start || o.end ? [o.start, o.end].filter(Boolean).join(' – ') : o.published, o.evidence]
-              .filter(Boolean).join(' · '),
-          }));
-        roles.set(role, reason);
-        if (awperRoles.has(role) && !roles.get('awper')?.source) roles.set('awper', reason);
-        if (role === 'igl-awper') {
-          for (const duty of ['igl', 'awper']) if (!roles.get(duty)?.source) roles.set(duty, reason);
-        }
-      }
+    }
+    for (const [role, f] of gridRoleFacts(extra?.facts ?? [], e.roleAliases)) {
+      const reason: Reason = { value: f.evidence, source: f.source };
+      if (f.history?.length)
+        reason.evidence = f.history.map((o) => ({
+          source: o.source,
+          label: [o.team, o.start || o.end ? [o.start, o.end].filter(Boolean).join(' – ') : o.published, o.evidence]
+            .filter(Boolean).join(' · '),
+        }));
+      roles.set(role, reason);
     }
     return {
       id,
@@ -275,6 +266,8 @@ export async function prepare(
     }
     const fields = new Map(prior?.facts.map((f) => [f.key, f]));
     for (const f of p.facts) {
+      if (manual && f.key.startsWith('role:') && !GRID_ROLES.some((role) => f.key === 'role:' + role))
+        throw new HttpError(400, 'VALIDATION_FAILED');
       const before = fields.get(f.key);
       if (!manual && before && (before.manual || before.checked > f.checked)) {
         if (before.value !== f.value)

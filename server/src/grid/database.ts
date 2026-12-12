@@ -1,5 +1,6 @@
 import { randomInt, randomUUID, createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import { GRID_ROLES, gridRoleFacts, gridRoleTargets } from '@friberg/card-link-core';
 import type { Knex } from 'knex';
 import { Router } from 'express';
 import sharp from 'sharp';
@@ -200,14 +201,19 @@ export async function editPlayer(k: Knex.Transaction, input: z.infer<typeof edit
     const retired = profile.facts.find((f) => f.key === 'retired' && !f.withdrawn);
     if (retired && retired.value !== Number(!record.is_active)) retired.withdrawn = true;
     if (input.roles) {
-      const desired = new Set(input.roles);
+      // Accept old combined values from existing clients, but only edit the
+      // seven supported fields. Never withdraw hidden source records on save.
+      const targets = input.roles.map((r) => gridRoleTargets(r, edition.roleAliases));
+      if (targets.some((roles) => !roles.length)) throw new HttpError(400, 'VALIDATION_FAILED');
+      const desired = new Set(targets.flat());
+      const active = gridRoleFacts(profile.facts, edition.roleAliases);
       const present = new Map(
         profile.facts.filter((f) => f.key.startsWith('role:')).map((f) => [f.key.slice(5), f]),
       );
-      for (const role of new Set([...desired, ...present.keys()])) {
+      for (const role of GRID_ROLES) {
         const prev = present.get(role),
           want = desired.has(role);
-        if (Boolean(prev?.value && !prev.withdrawn) === want) continue;
+        if (active.has(role) === want) continue;
         if (!input.source || !input.evidence || !input.checked) throw new HttpError(400, 'VALIDATION_FAILED');
         const entry: Fact = {
           ...prev,
