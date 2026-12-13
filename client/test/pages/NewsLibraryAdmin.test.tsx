@@ -66,9 +66,9 @@ it('opens the admin library, filters reports, previews a UTF-8 file and publishe
   const publish = await screen.findByRole('button', { name: '发布此版本' });
   expect(screen.getByText(/移除 1 篇/)).toBeInTheDocument();
   expect(api.post).toHaveBeenCalledWith(path + '/imports', { revision: 1, mode: 'replace' });
-  expect(api.put).toHaveBeenCalledWith(path + '/imports/staged-version/chunks/0', { rows: [row] });
+  expect(api.put).toHaveBeenCalledWith(path + '/imports/staged-version/chunks/0', { rows: [row] }, { timeout: 60_000 });
   expect(api.post.mock.calls.map(([url]) => url)).toEqual([path + '/imports', path + '/imports/staged-version/preview']);
   fireEvent.click(publish);
   expect(await screen.findByText('新闻事件库已发布。')).toBeInTheDocument();
-  expect(api.post).toHaveBeenLastCalledWith(path + '/imports/staged-version/publish');
+  expect(api.post).toHaveBeenLastCalledWith(path + '/imports/staged-version/publish', undefined, { timeout: 120_000 });
 });

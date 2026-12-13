@@ -20,7 +20,7 @@ export function MediaImport() {
         reader.onerror = reject;
         reader.readAsDataURL(file);
       });
-      setHash((await api.post('/admin/timeline-sort/media', { content })).data.approved_image);
+      setHash((await api.post('/admin/timeline-sort/media', { content }, { timeout: 60_000 })).data.approved_image);
     } catch (e) {
       setError(e instanceof RangeError ? t('errors.PAYLOAD_TOO_LARGE') : errMsg(e));
     } finally {

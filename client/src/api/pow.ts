@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-const powApi = axios.create({ baseURL: '/api/pow', withCredentials: true });
+const powApi = axios.create({ baseURL: '/api/pow', withCredentials: true, timeout: 10_000 });
 
 interface ChallengeResponse {
   valid?: boolean;

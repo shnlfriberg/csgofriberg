@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Megaphone } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../api/client';
+import { lockBodyScroll } from '../utils/scrollLock';
 import ModalPortal from './ModalPortal';
 
 const ACKNOWLEDGED_STORAGE_KEY = 'csgofriberg.acknowledged-popup-announcements';
@@ -81,11 +82,10 @@ export default function AnnouncementDialog() {
 
   useEffect(() => {
     if (!current) return;
-    const oldOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const unlockScroll = lockBodyScroll();
     acknowledgeButtonRef.current?.focus();
     return () => {
-      document.body.style.overflow = oldOverflow;
+      unlockScroll();
     };
   }, [current]);
 

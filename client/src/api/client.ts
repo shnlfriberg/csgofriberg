@@ -3,7 +3,7 @@ import { translate } from '../i18n/messages';
 import { createRegisterPow, ensurePow, notePowExpiry } from './pow';
 import { hasAuthHint, refreshAuthenticatedSession } from './authSession';
 
-export const api = axios.create({ baseURL: '/api', withCredentials: true });
+export const api = axios.create({ baseURL: '/api', withCredentials: true, timeout: 15_000 });
 
 api.interceptors.request.use(async (request) => {
   const isRegisterRequest = request.method?.toLowerCase() === 'post' &&
@@ -45,7 +45,8 @@ api.interceptors.response.use(
       !config._authRetried
     ) {
       config._authRetried = true;
-      await refreshAuthenticatedSession();
+      const refreshed = await refreshAuthenticatedSession();
+      if (!refreshed) throw error;
       return api.request(config);
     }
     throw error;

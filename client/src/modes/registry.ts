@@ -455,6 +455,7 @@ export const GAME_MODES: readonly GameModeDescriptor[] = [
     roomKernel: {
       gameId: 'card-link',
       path: '/entertainment/card-link',
+      sessionRoomKey: (userId) => `card-room:${userId ?? 'guest'}`,
       canLeaveWhenPlaying: true,
       leaveStrategy: { kind: 'control-action', event: 'card-link:control' },
     },

@@ -8,6 +8,7 @@ import type {
   MapDefinition,
 } from '../../../location/types';
 import { locationAdmin, uploadCaptureImage, validCaptureFile } from './api';
+import { requestId } from '../../../utils/requestId';
 import {
   restoreCapturePoints,
   CAPTURE_STORAGE_KEY,
@@ -23,7 +24,7 @@ export function useBatchCapture(maps: MapDefinition[], revision: number, visible
   const [drafts, setDrafts] = useState<CaptureDraft[]>([]);
   const [pending, setPending] = useState(() => restoreCapturePoints(maps));
   const [batchId, setBatchId] = useState(
-    () => restoreCapturePoints(maps)[0]?.batchId || crypto.randomUUID()
+    () => restoreCapturePoints(maps)[0]?.batchId || requestId()
   );
   const [batchName, setBatchName] = useState(
     () =>
@@ -113,7 +114,7 @@ export function useBatchCapture(maps: MapDefinition[], revision: number, visible
   };
   const lastOrder = useRef(0);
   const newBatch = () => {
-    setBatchId(crypto.randomUUID());
+    setBatchId(requestId());
     setBatchName(new Date().toLocaleDateString('zh-CN'));
     setBatchFilter('');
     setSelectedId('');
@@ -122,7 +123,7 @@ export function useBatchCapture(maps: MapDefinition[], revision: number, visible
   };
   const addPoint = (guess: Guess) => {
     if (isBusy() || loading || pending.length >= 500) return;
-    const id = crypto.randomUUID();
+    const id = requestId();
     setSelectedId(id);
     const order =
       Math.max(
@@ -190,7 +191,7 @@ export function useBatchCapture(maps: MapDefinition[], revision: number, visible
               file.name.replace(/\.[^.]+$/, '').toLowerCase().startsWith(`${d.capturePointId.toLowerCase()}__`))
         );
         return {
-          id: crypto.randomUUID(),
+          id: requestId(),
           file,
           preview: URL.createObjectURL(file),
           target: singleTarget || (matches.length === 1 ? matches[0].id : ''),

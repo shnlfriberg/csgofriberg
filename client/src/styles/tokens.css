@@ -35,6 +35,16 @@
   --fs-3xs: clamp(0.66rem, 0.56rem + 0.45vw, 0.8rem);
   --fs-2xs: clamp(0.72rem, 0.62rem + 0.45vw, 0.86rem);
   --fs-xs: clamp(0.78rem, 0.7rem + 0.4vw, 0.92rem);
+
+  /* 全局层级刻度:所有弹层、下拉、确认框与提示共享同一顺序 */
+  --z-header: 20;
+  --z-sticky: 30;
+  --z-dropdown: 120;
+  --z-modal: 200;
+  --z-modal-nested: 240;
+  --z-system-dialog: 300;
+  --z-tooltip: 350;
+  --z-toast: 400;
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }

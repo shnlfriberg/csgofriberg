@@ -10,6 +10,7 @@ import {
 } from '@friberg/shared-core';
 import { getSocket } from './socket';
 import { requestId } from '../utils/requestId';
+import { writeSession } from '../utils/sessionStorage';
 import { getRoomKernelMode } from '../modes/registry';
 
 /**
@@ -70,11 +71,7 @@ export function occupiedPath(ref: OccupancyRef, userId?: number | null): string 
   const mode = getRoomKernelMode(ref.game);
   if (!mode) return '/entertainment/card-link';
   if (mode.sessionRoomKey) {
-    try {
-      sessionStorage.setItem(mode.sessionRoomKey(userId), ref.roomId);
-    } catch {
-      /* optional; the page also restores from its own storage */
-    }
+    writeSession(mode.sessionRoomKey(userId), ref.roomId);
   }
   return mode.path;
 }

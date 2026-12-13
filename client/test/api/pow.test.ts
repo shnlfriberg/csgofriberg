@@ -64,6 +64,7 @@ describe('PoW worker fallback', () => {
     expect(vi.mocked(axios.create)).toHaveBeenCalledWith({
       baseURL: '/api/pow',
       withCredentials: true,
+      timeout: 10_000,
     });
   });
 

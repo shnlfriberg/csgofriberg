@@ -79,7 +79,7 @@
   width: 100%;
   height: 100vh;
   height: 100dvh;
-  z-index: 220;
+  z-index: var(--z-modal);
   display: grid;
   place-items: center;
   padding: 20px;
@@ -577,7 +577,7 @@
   width: 100%;
   height: 100vh;
   height: 100dvh;
-  z-index: 210;
+  z-index: var(--z-modal);
   display: grid;
   place-items: center;
   padding: 20px;

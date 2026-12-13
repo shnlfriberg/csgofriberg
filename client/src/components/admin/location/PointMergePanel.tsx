@@ -5,6 +5,7 @@ import type { Guess, MapDefinition } from '../../../location/types';
 import Radar from '../../../location/Radar';
 import { message } from '../../../location/api';
 import { locationAdmin } from './api';
+import { requestId } from '../../../utils/requestId';
 import { useAdminTask } from './useAdminTask';
 
 export default function PointMergePanel({ map, floorId, onChanged }: {
@@ -45,7 +46,7 @@ export default function PointMergePanel({ map, floorId, onChanged }: {
   };
   const merge = () => task.run(async () => {
     if (!target || selected.length < 2) return;
-    const input = request || { ...target, mapVersion: map.version, operationId: crypto.randomUUID(),
+    const input = request || { ...target, mapVersion: map.version, operationId: requestId(),
       points: chosen.map(({ capturePointId, fingerprint }) => ({ capturePointId, fingerprint })) };
     setRequest(input);
     const result = await locationAdmin.mergePoints(input);

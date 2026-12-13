@@ -21,10 +21,12 @@ function Popup({ title, close, children }: { title: string; close: () => void; c
   const el = useRef<HTMLDialogElement>(null),
     { t } = useTranslation();
   useLayoutEffect(() => {
-    const dialog = el.current!;
-    dialog.showModal();
-    dialog.querySelector<HTMLInputElement>('input[role="combobox"]')?.focus({ preventScroll: true });
-    return () => dialog.close();
+    const dialog = el.current;
+    if (dialog && !dialog.open) dialog.showModal();
+    dialog?.querySelector<HTMLInputElement>('input[role="combobox"]')?.focus({ preventScroll: true });
+    return () => {
+      if (dialog?.open) dialog.close?.();
+    };
   }, []);
   return (
     <dialog

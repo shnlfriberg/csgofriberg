@@ -171,7 +171,7 @@ export default function Database({
     });
   }
   async function download() {
-    const { data } = await api.get('/admin/grid/database/export');
+    const { data } = await api.get('/admin/grid/database/export', { timeout: 120_000 });
     const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
     const a = document.createElement('a');
     a.href = url;

@@ -99,6 +99,7 @@ export async function uploadCaptureImage(
       await file.arrayBuffer(),
       {
         headers: { 'Content-Type': file.type },
+        timeout: 120_000,
         onUploadProgress: (event) =>
           onProgress?.(
             Math.min(
@@ -155,7 +156,8 @@ export async function importQuestionManifest(files: File[]) {
   return (
     await api.post<{ results: QuestionImportResult[] }>(
       `${root}/questions/import`,
-      { questions: prepared }
+      { questions: prepared },
+      { timeout: 120_000 }
     )
   ).data.results;
 }

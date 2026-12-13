@@ -4,6 +4,7 @@ export const GAME_SESSION_PREFIXES = [
   'card-pending:',
   'card-room:',
   'location:room:',
+  'tuxun:',
   'timeline:',
   'chain:room:',
   'grid:selection:',
@@ -24,6 +25,10 @@ export function writeSession(key: string, value: string | null): void {
   } catch {
     /* Session storage is optional. */
   }
+}
+
+export function removeSession(key: string): void {
+  writeSession(key, null);
 }
 
 export const read = readSession;

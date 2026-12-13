@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Check, GripHorizontal, MapPin, Maximize2, PictureInPicture2, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { difficultyColor, difficultyIcon } from '../utils/difficulty';
+import { readSession, writeSession } from '../utils/sessionStorage';
 import Radar from './Radar';
 import type { Difficulty, Guess, MapDefinition, RoundResult } from './types';
 
@@ -98,7 +99,7 @@ export function DifficultySelect({
 type PipPosition = { x: number; y: number };
 function storedPipPosition(): PipPosition | null {
   try {
-    const value = JSON.parse(sessionStorage.getItem(PIP_POSITION_KEY) || 'null');
+    const value = JSON.parse(readSession(PIP_POSITION_KEY) || 'null');
     return Number.isFinite(value?.x) && Number.isFinite(value?.y) ? { x: value.x, y: value.y } : null;
   } catch {
     return null;
@@ -150,7 +151,7 @@ function PhotoPip({ url, onExpand, onClose }: { url: string; onExpand: () => voi
     const next = live.current;
     if (!next) return;
     setPosition(next);
-    try { sessionStorage.setItem(PIP_POSITION_KEY, JSON.stringify(next)); } catch { /* optional */ }
+    writeSession(PIP_POSITION_KEY, JSON.stringify(next));
   };
   return createPortal(
     <div
@@ -196,8 +197,15 @@ export function Photo({ url, pip = false, onPipClose }: { url: string; pip?: boo
   const figure = useRef<HTMLElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    if (expanded) dialog.current?.showModal();
-    else dialog.current?.close();
+    const node = dialog.current;
+    if (expanded) {
+      if (node && !node.open) node.showModal();
+    } else if (node?.open) {
+      node.close?.();
+    }
+    return () => {
+      if (node?.open) node.close?.();
+    };
   }, [expanded]);
   useEffect(() => {
     setFailed(false);

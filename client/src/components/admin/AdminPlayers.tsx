@@ -149,7 +149,7 @@ export default function AdminPlayers() {
   const doExport = async () => {
     setExporting(true);
     try {
-      const res = await api.get<PlayerForm[]>('/admin/players/export');
+      const res = await api.get<PlayerForm[]>('/admin/players/export', { timeout: 120_000 });
       const blob = new Blob([`${JSON.stringify(res.data, null, 2)}\n`], {
         type: 'application/json;charset=utf-8',
       });
@@ -303,7 +303,7 @@ function PlayerImportDialog({ onClose, onImported }: { onClose: () => void; onIm
     try {
       const parsed = JSON.parse(text);
       const list = Array.isArray(parsed) ? parsed : parsed.players;
-      const res = await api.post('/admin/players/import', { players: list });
+      const res = await api.post('/admin/players/import', { players: list }, { timeout: 120_000 });
       clearPlayerListCache();
       toast.success(t('admin.importDone', { created: res.data.created, updated: res.data.updated }));
       if (res.data.careerReviews) toast.success(t('card.careerView.importReviews', { count: res.data.careerReviews }));

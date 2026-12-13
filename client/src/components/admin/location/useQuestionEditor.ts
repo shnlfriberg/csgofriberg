@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, message } from '../../../location/api';
+import { requestId } from '../../../utils/requestId';
+import { lockBodyScroll } from '../../../utils/scrollLock';
 import {
   parseCapturePosition,
   type WorldPosition,
@@ -99,7 +101,7 @@ export function useQuestionEditor({
     question?.capturePointId ||
       captureDraft?.capturePointId ||
       pointReference?.capturePointId ||
-      crypto.randomUUID()
+      requestId()
   );
   const [capturedAt, setCapturedAt] = useState(localDate(question?.capturedAt));
   const [build, setBuild] = useState(question?.build || pointReference?.build || '');
@@ -164,12 +166,13 @@ export function useQuestionEditor({
     !mismatch;
   useEffect(() => {
     mounted.current = true;
-    dialog.current?.showModal();
-    const old = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const node = dialog.current;
+    if (node && !node.open) node.showModal();
+    const unlockScroll = lockBodyScroll();
     return () => {
       mounted.current = false;
-      document.body.style.overflow = old;
+      if (node?.open) node.close?.();
+      unlockScroll();
     };
   }, []);
   const upload = async (file?: File) => {

@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
 import ModalPortal from './ModalPortal';
+import { lockBodyScroll } from '../utils/scrollLock';
 import { useTranslation } from 'react-i18next';
 
 export interface ConfirmOptions {
@@ -60,8 +61,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!pending) return;
-    const oldOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const unlockScroll = lockBodyScroll();
     cancelButtonRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -71,7 +71,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
     };
     document.addEventListener('keydown', onKeyDown);
     return () => {
-      document.body.style.overflow = oldOverflow;
+      unlockScroll();
       document.removeEventListener('keydown', onKeyDown);
     };
   }, [pending, settle]);

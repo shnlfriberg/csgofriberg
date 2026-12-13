@@ -3,6 +3,7 @@ import { RefreshCw, X } from 'lucide-react';
 import { RESOURCE_VERSION } from '../resourceVersion';
 import type { ResourceVersionNotice } from '../resourceVersion';
 import ModalPortal from './ModalPortal';
+import { lockBodyScroll } from '../utils/scrollLock';
 import { toast } from './Toast';
 import { useTranslation } from 'react-i18next';
 
@@ -65,15 +66,14 @@ export default function ResourceUpdateDialog() {
 
   useEffect(() => {
     if (!notice) return;
-    const oldOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const unlockScroll = lockBodyScroll();
     refreshButtonRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') dismissNotice(notice, setNotice);
     };
     document.addEventListener('keydown', onKeyDown);
     return () => {
-      document.body.style.overflow = oldOverflow;
+      unlockScroll();
       document.removeEventListener('keydown', onKeyDown);
     };
   }, [notice]);

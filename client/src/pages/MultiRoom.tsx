@@ -44,6 +44,8 @@ import type { TFunction } from 'i18next';
 import { difficultyLabel } from '../utils/difficulty';
 import PlayerStatsDialog, { type PlayerStatsView } from '../components/PlayerStatsDialog';
 import ModalPortal from '../components/ModalPortal';
+import { lockBodyScroll } from '../utils/scrollLock';
+import { requestId } from '../utils/requestId';
 
 interface RoundOver {
   winnerKey: string | null;
@@ -832,7 +834,7 @@ export default function MultiRoom() {
     socket.emit('game:guess', {
       playerId,
       roundId: current.roundId,
-      eventId: crypto.randomUUID(),
+      eventId: requestId(),
     }, (res: any) => {
       if (settled) return;
       window.clearTimeout(timer);
@@ -1085,6 +1087,7 @@ export default function MultiRoom() {
   useEffect(() => {
     if (!reportOpen) return;
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const unlockScroll = lockBodyScroll();
     const focusDialog = () => reportDialogRef.current?.querySelector<HTMLElement>('textarea, button, [href], input, select, [tabindex]:not([tabindex="-1"])')?.focus();
     const frame = window.requestAnimationFrame(focusDialog);
     const onKeyDown = (event: KeyboardEvent) => {
@@ -1104,6 +1107,7 @@ export default function MultiRoom() {
     document.addEventListener('keydown', onKeyDown);
     return () => {
       window.cancelAnimationFrame(frame);
+      unlockScroll();
       document.removeEventListener('keydown', onKeyDown);
       if (previousFocus?.isConnected) previousFocus.focus();
     };

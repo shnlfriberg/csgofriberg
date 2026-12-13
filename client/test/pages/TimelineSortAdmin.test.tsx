@@ -26,7 +26,7 @@ it('waits for the published revision before enabling another import', async () =
   await act(async () => finishRefresh(catalog(9)));
   fireEvent.click(preview);
   await waitFor(() => expect(api.post).toHaveBeenLastCalledWith('/admin/timeline-sort/import',
-    expect.objectContaining({ publish: false, revision: 9 })));
+    expect.objectContaining({ publish: false, revision: 9 }), { timeout: 120_000 }));
 });
 
 it('requires a successful refresh after losing access to the current revision', async () => {
@@ -98,7 +98,7 @@ it('shows current and legacy pool counts and reports unavailable difficulties in
   expect(screen.getByRole('button', { name: '发布此版本' })).toBeEnabled();
   expect(api.post).toHaveBeenLastCalledWith('/admin/timeline-sort/import', {
     manifest: { format: 1, cards: [] }, importMode: 'merge', publish: false, revision: 4,
-  });
+  }, { timeout: 120_000 });
 
   selectFile();
   await waitFor(() => expect(preview).toBeEnabled());

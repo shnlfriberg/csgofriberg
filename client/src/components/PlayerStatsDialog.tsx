@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { PlayerPerformanceStats } from '../types';
 import ModalPortal from './ModalPortal';
+import { lockBodyScroll } from '../utils/scrollLock';
 import PlayerStatsSummary from './PlayerStatsSummary';
 
 export interface PlayerStatsView {
@@ -16,16 +17,15 @@ export default function PlayerStatsDialog({ view, onClose }: { view: PlayerStats
   const closeRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    const oldOverflow = document.body.style.overflow;
+    const unlockScroll = lockBodyScroll();
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    document.body.style.overflow = 'hidden';
     closeRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
     };
     document.addEventListener('keydown', onKeyDown);
     return () => {
-      document.body.style.overflow = oldOverflow;
+      unlockScroll();
       document.removeEventListener('keydown', onKeyDown);
       previousFocus?.focus();
     };

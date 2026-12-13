@@ -142,7 +142,7 @@
 }
 .cl-connection-tooltip {
   position: fixed;
-  z-index: 1000;
+  z-index: var(--z-tooltip);
   width: min(320px, calc(100vw - 24px));
   box-sizing: border-box;
   max-height: min(400px, calc(100vh - 24px));

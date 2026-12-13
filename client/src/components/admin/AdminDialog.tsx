@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import ModalPortal from '../ModalPortal';
+import { lockBodyScroll } from '../../utils/scrollLock';
 
 const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [href], [tabindex]:not([tabindex="-1"])';
 
@@ -43,8 +44,7 @@ export default function AdminDialog({
 
   useEffect(() => {
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const oldOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const unlockScroll = lockBodyScroll();
     const frame = window.requestAnimationFrame(() => {
       const dialog = ref.current;
       if (!dialog || (document.activeElement instanceof Node && dialog.contains(document.activeElement))) return;
@@ -69,7 +69,7 @@ export default function AdminDialog({
     document.addEventListener('keydown', onKeyDown);
     return () => {
       window.cancelAnimationFrame(frame);
-      document.body.style.overflow = oldOverflow;
+      unlockScroll();
       document.removeEventListener('keydown', onKeyDown);
       if (previousFocus?.isConnected) previousFocus.focus();
     };

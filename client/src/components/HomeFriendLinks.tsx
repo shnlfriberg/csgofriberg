@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Link2, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { FRIEND_LINKS, type FriendLink } from '../config/friendLinks';
+import { lockBodyScroll } from '../utils/scrollLock';
 import ModalPortal from './ModalPortal';
 
 export default function HomeFriendLinks({ links = FRIEND_LINKS }: { links?: readonly FriendLink[] }) {
@@ -13,8 +14,7 @@ export default function HomeFriendLinks({ links = FRIEND_LINKS }: { links?: read
 
   useEffect(() => {
     if (!open) return;
-    const oldOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const unlockScroll = lockBodyScroll();
     closeButtonRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
@@ -23,7 +23,7 @@ export default function HomeFriendLinks({ links = FRIEND_LINKS }: { links?: read
     };
     document.addEventListener('keydown', onKeyDown);
     return () => {
-      document.body.style.overflow = oldOverflow;
+      unlockScroll();
       document.removeEventListener('keydown', onKeyDown);
       triggerRef.current?.focus();
     };

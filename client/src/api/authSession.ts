@@ -5,7 +5,7 @@ import { ensurePow } from './pow';
 
 const AUTH_HINT = 'csgofriberg_auth_hint';
 const GUEST_HINT = 'csgofriberg_guest_hint';
-const authApi = axios.create({ baseURL: '/api', withCredentials: true });
+const authApi = axios.create({ baseURL: '/api', withCredentials: true, timeout: 15_000 });
 
 let refreshRequest: Promise<boolean> | null = null;
 

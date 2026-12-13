@@ -4,6 +4,8 @@ import { api, errMsg } from '../api/client';
 import { useAuth } from '../store/auth';
 import { ensureGuestSession } from '../api/session';
 import { mergeSoup, type SoupGame, type SoupOptions, type SoupResponse } from '../turtleSoup';
+import { requestId } from '../utils/requestId';
+import { readSession, writeSession } from '../utils/sessionStorage';
 
 type Pending = { gameId: string; action: 'question' | 'guess' | 'giveup'; body: Record<string, unknown> };
 type Session = { gameId?: string; pending?: Pending };
@@ -30,7 +32,7 @@ export function useTurtleSoup(mode: string) {
   const save = useCallback((next: Session) => {
     session.current = next;
     setPending(next.pending ?? null);
-    try { sessionStorage.setItem(key, JSON.stringify(next)); } catch { /* In-memory retries still work. */ }
+    writeSession(key, JSON.stringify(next));
   }, [key]);
 
   const accept = useCallback((next: SoupGame, keepPending = false) => {
@@ -98,7 +100,7 @@ export function useTurtleSoup(mode: string) {
     currentGame.current = null;
     choicesFor.current = null;
     setGame(null); setOptions(null); setExpired(false);
-    try { session.current = JSON.parse(sessionStorage.getItem(key) || '{}'); }
+    try { session.current = JSON.parse(readSession(key) || '{}'); }
     catch { session.current = {}; }
     setPending(session.current.pending ?? null);
     void load();
@@ -112,7 +114,7 @@ export function useTurtleSoup(mode: string) {
     const alive = () => epoch.current === generation && (useAuth.getState().user?.id ?? 'guest') === identity;
     inFlight.current = true;
     setBusy(true);
-    const operation: Pending = { gameId: current.gameId, action, body: { ...body, requestId: crypto.randomUUID(), version: current.version } };
+    const operation: Pending = { gameId: current.gameId, action, body: { ...body, requestId: requestId(), version: current.version } };
     save({ gameId: current.gameId, pending: operation });
     try {
       const res = await api.post<SoupResponse>(`/game/${current.gameId}/${action}`, operation.body);

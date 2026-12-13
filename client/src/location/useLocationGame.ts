@@ -7,22 +7,8 @@ import type { AnswerInput, Difficulty, GameView, Guess } from './types';
 import type { DailyLeaderboardEntry } from './DailyLeaderboard';
 import type { LocationSoloView } from '@friberg/location-core';
 import { MapsUnknownError, receiveAnswer, receiveGame, soloRequest, type SoloResponse } from './soloProtocol';
-
-function stored(key: string): string | null {
-  try {
-    return sessionStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-function store(key: string, value: string | null) {
-  try {
-    if (value === null) sessionStorage.removeItem(key);
-    else sessionStorage.setItem(key, value);
-  } catch {
-    /* The game can still run without browser storage. */
-  }
-}
+import { requestId } from '../utils/requestId';
+import { readSession as stored, writeSession as store } from '../utils/sessionStorage';
 type ViewResponse = { data: GameView | LocationSoloView };
 /** A full view in protocol v2; resent once with maps if they were unknown. */
 async function viewRequest(gameId: string | null, request: (config: ReturnType<typeof soloRequest>) => Promise<ViewResponse>): Promise<GameView> {
@@ -283,7 +269,7 @@ export function useLocationGame(mode: 'random' | 'daily') {
       ...guess,
       round: game.round,
       version: game.version,
-      requestId: crypto.randomUUID(),
+      requestId: requestId(),
     });
   const abandon = async () => {
     if (

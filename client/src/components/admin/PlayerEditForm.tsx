@@ -2,6 +2,7 @@ import { FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'r
 import { X } from 'lucide-react';
 import { PLAYER_ROLE_OPTIONS } from '../../utils/playerRoles';
 import ModalPortal from '../ModalPortal';
+import { lockBodyScroll } from '../../utils/scrollLock';
 import { toast } from '../Toast';
 import { useTranslation } from 'react-i18next';
 import DifficultyMultiSelect from './DifficultyMultiSelect';
@@ -68,11 +69,10 @@ export default function PlayerEditForm({ initial, difficultyKeys, difficultyName
   const set = (patch: Partial<PlayerForm>) => setForm((current) => ({ ...current, ...patch }));
 
   useEffect(() => {
-    const oldOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const unlockScroll = lockBodyScroll();
     firstInputRef.current?.focus();
     return () => {
-      document.body.style.overflow = oldOverflow;
+      unlockScroll();
     };
   }, []);
 

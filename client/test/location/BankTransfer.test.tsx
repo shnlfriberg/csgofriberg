@@ -54,6 +54,7 @@ describe('bank transfer workflow', () => {
         fingerprint: preview.fingerprint,
         updateQuestions: false,
       },
+      { timeout: 0 },
     ]);
     expect(screen.getByText(/导入完成：新增 5/)).toBeInTheDocument();
   });
@@ -96,6 +97,7 @@ describe('bank transfer workflow', () => {
     expect(post.mock.calls[1]).toEqual([
       '/admin/location/bank/recheck',
       { token: preview.token, updateQuestions: true },
+      { timeout: 120_000 },
     ]);
     fireEvent.click(screen.getByRole('button', { name: '确认导入题库' }));
     await waitFor(() => expect(post).toHaveBeenCalledTimes(3));

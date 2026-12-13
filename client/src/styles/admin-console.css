@@ -563,7 +563,7 @@ html[data-theme='blast'] .admin-switch input:checked { border-color: var(--prima
 .admin-dialog-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 200;
+  z-index: var(--z-modal);
   display: grid;
   place-items: center;
   padding: 20px;
@@ -813,7 +813,7 @@ html[data-theme='blast'] .admin-switch input:checked { border-color: var(--prima
     top: 0;
     bottom: 0;
     left: 0;
-    z-index: 120;
+    z-index: var(--z-dropdown);
     width: min(280px, 86vw);
     box-shadow: var(--shadow-lg);
     transform: translateX(-104%);
@@ -835,7 +835,7 @@ html[data-theme='blast'] .admin-switch input:checked { border-color: var(--prima
   .admin-scrim {
     position: fixed;
     inset: 0;
-    z-index: 110;
+    z-index: calc(var(--z-dropdown) - 10);
     border: 0;
     background: rgba(17, 12, 20, 0.45);
     cursor: pointer;

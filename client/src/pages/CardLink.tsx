@@ -1,6 +1,7 @@
 import CardLobby, { lobbySceneFrom } from '../card-link/Lobby';
 import { useCardMotion } from "../hooks/useCardMotion";
 import { requestId } from "../utils/requestId";
+import { readSession, writeSession } from "../utils/sessionStorage";
 import { useCardPointerDrag } from "../card-link/useCardPointerDrag";
 import ConnectionSlot from "../card-link/ConnectionSlot";
 import SolutionRoute from "../card-link/SolutionRoute";
@@ -43,11 +44,10 @@ export default function CardLink() {
   const [params, setParams] = useSearchParams();
   const identity = useAuth(state => state.user?.id ?? null);
   const roomStorageKey = `card-room:${identity ?? 'guest'}`;
-  const [multiSession, setMultiSession] = useState<{ identity: number | null; id: string | null }>(() => {
-    let saved: string | null = null;
-    try { saved = sessionStorage.getItem(roomStorageKey); } catch { /* optional */ }
-    return { identity, id: saved };
-  });
+  const [multiSession, setMultiSession] = useState<{ identity: number | null; id: string | null }>(() => ({
+    identity,
+    id: readSession(roomStorageKey),
+  }));
   const multiId = multiSession.identity === identity ? multiSession.id : null;
   // Multiplayer IDs stay in the identity-bound session; URL IDs are for solo/daily.
   const soloId = params.get("solo"),
@@ -141,10 +141,7 @@ export default function CardLink() {
   const storeMulti = (next: string | null) => {
     autoRestore.current = false;
     setMultiSession({ identity, id: next });
-    try {
-      if (next) sessionStorage.setItem(roomStorageKey, next);
-      else sessionStorage.removeItem(roomStorageKey);
-    } catch { /* optional */ }
+    writeSession(roomStorageKey, next);
   };
   const enter = (next: string, scene: 'practice' | 'daily' | 'friend' = 'friend') => {
     cardDrag.end();
@@ -175,9 +172,7 @@ export default function CardLink() {
   useEffect(() => {
     setResume(null); setQueued(false);
     autoRestore.current = true;
-    let saved: string | null = null;
-    try { saved = sessionStorage.getItem(roomStorageKey); } catch { /* optional */ }
-    setMultiSession({ identity, id: saved });
+    setMultiSession({ identity, id: readSession(roomStorageKey) });
   }, [identity]);
   useEffect(() => {
     if (id) return;

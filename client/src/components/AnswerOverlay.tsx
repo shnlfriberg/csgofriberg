@@ -4,6 +4,7 @@ import { playerRoleLabel } from '../utils/playerRoles';
 import { teamLabel } from '../utils/playerTeam';
 import { countryLabel, regionLabel } from '../utils/playerGeography';
 import ModalPortal from './ModalPortal';
+import { lockBodyScroll } from '../utils/scrollLock';
 import { useTranslation } from 'react-i18next';
 import { difficultyLabel } from '../utils/difficulty';
 
@@ -71,14 +72,13 @@ interface Props {
 /** 结算/答案遮罩卡片 */
 export default function AnswerOverlay({ title, answer, extra, actions, onClose, tone }: Props) {
   useEffect(() => {
-    const oldOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const unlockScroll = lockBodyScroll();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose?.();
     };
     document.addEventListener('keydown', onKeyDown);
     return () => {
-      document.body.style.overflow = oldOverflow;
+      unlockScroll();
       document.removeEventListener('keydown', onKeyDown);
     };
   }, [onClose]);

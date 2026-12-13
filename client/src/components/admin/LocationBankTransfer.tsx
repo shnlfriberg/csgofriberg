@@ -59,6 +59,7 @@ export default function LocationBankTransfer({
     setPhase('bankExporting');
     const response = await api.get<Blob>('/admin/location/bank/export', {
       responseType: 'blob',
+      timeout: 0,
     });
     const url = URL.createObjectURL(response.data);
     const anchor = document.createElement('a');
@@ -87,6 +88,7 @@ export default function LocationBankTransfer({
         file,
         {
           headers: { 'Content-Type': 'application/zip' },
+          timeout: 0,
           onUploadProgress: (event) => {
             const value = Math.min(
               100,
@@ -106,7 +108,7 @@ export default function LocationBankTransfer({
     const response = await api.post<Preview>('/admin/location/bank/recheck', {
       token: preview.token,
       updateQuestions: update,
-    });
+    }, { timeout: 120_000 });
     setUpdateQuestions(update);
     setPreview(response.data);
   };
@@ -117,7 +119,7 @@ export default function LocationBankTransfer({
       token: preview.token,
       fingerprint: preview.fingerprint,
       updateQuestions,
-    });
+    }, { timeout: 0 });
     setPreview(null);
     setNotice(String(t('location.bankImported', response.data)));
     await onImported();

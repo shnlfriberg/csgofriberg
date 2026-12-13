@@ -6,6 +6,7 @@ import Badge from './Badge';
 import GuessBoard from './GuessBoard';
 import { PlayerInfoTable } from './AnswerOverlay';
 import ModalPortal from './ModalPortal';
+import { lockBodyScroll } from '../utils/scrollLock';
 import type { GuessFeedback, MatchReplay, MatchReplayRound, PlayerInfo, PlayerPerformanceStats } from '../types';
 import { useTranslation } from 'react-i18next';
 import { difficultyLabel } from '../utils/difficulty';
@@ -129,8 +130,7 @@ export default function ReplayDialog({
   }, [multiPlayerRounds, selectedParticipantId]);
 
   useEffect(() => {
-    const oldOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const unlockScroll = lockBodyScroll();
     const onKeyDown = (event: KeyboardEvent) => {
       if (opponentStatsOpenRef.current) return;
       if (event.key === 'Escape') onClose();
@@ -143,7 +143,7 @@ export default function ReplayDialog({
     };
     document.addEventListener('keydown', onKeyDown);
     return () => {
-      document.body.style.overflow = oldOverflow;
+      unlockScroll();
       document.removeEventListener('keydown', onKeyDown);
     };
   }, [onClose, replay]);

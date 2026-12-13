@@ -149,7 +149,7 @@ export default function TimelineAdmin() {
       importMode,
       publish,
       revision,
-    });
+    }, { timeout: 120_000 });
     if (!publish && request === catalogRequest.current) setPreview({ ...r.data, revision });
     if (publish) {
       window.dispatchEvent(new Event('timeline-catalog-changed'));
@@ -157,7 +157,7 @@ export default function TimelineAdmin() {
     }
   }
   async function download(version: string) {
-    const r = await api.get('/admin/timeline-sort/export/' + version, { responseType: 'blob' });
+    const r = await api.get('/admin/timeline-sort/export/' + version, { responseType: 'blob', timeout: 120_000 });
     const link = document.createElement('a');
     const url = URL.createObjectURL(r.data);
     link.href = url;

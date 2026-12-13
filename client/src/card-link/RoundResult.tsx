@@ -26,8 +26,10 @@ export default function RoundResult({ view, directory, close, back, restart, rem
   const label = (id: number) => players.get(id)?.nickname ?? String(id);
   useEffect(() => {
     const node = dialog.current;
-    node?.showModal();
-    return () => node?.close();
+    if (node && !node.open) node.showModal();
+    return () => {
+      if (node?.open) node.close?.();
+    };
   }, []);
   return <ModalPortal><dialog ref={dialog}
     className={`overlay-card cl-result-dialog${best ? ' overlay-card-win' : ' overlay-card-lose'}`}

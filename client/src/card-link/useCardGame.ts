@@ -7,6 +7,7 @@ import { getSocket } from "../api/socket";
 import { roomAction } from '../api/roomKernel';
 import { refreshAuthenticatedSession } from '../api/authSession';
 import { requestId } from '../utils/requestId';
+import { readSession, removeSession, writeSession } from '../utils/sessionStorage';
 import type { Directory, View } from "./types";
 import { fromSoloPatch, fromSoloView, isSoloPatch, type SoloCardPatch, type SoloCardView } from './solo';
 type Pending = {
@@ -80,7 +81,7 @@ export function useCardGame(id: string | null, solo = false, daily = false) {
     if (!id) return;
     let alive = true;
     try {
-      const raw = sessionStorage.getItem(storageKey);
+      const raw = readSession(storageKey);
       if (raw) setPending(JSON.parse(raw));
     } catch {
       /* Memory fallback. */
@@ -198,15 +199,11 @@ export function useCardGame(id: string | null, solo = false, daily = false) {
     setBusy(true);
     setPending(input);
     setError("");
-    try {
-      sessionStorage.setItem(storageKey, JSON.stringify(input));
-    } catch {}
+    writeSession(storageKey, JSON.stringify(input));
     const clear = () => {
       if (activeContext.current !== contextToken) return;
       setPending(null);
-      try {
-        sessionStorage.removeItem(storageKey);
-      } catch {}
+      removeSession(storageKey);
     };
     try {
       if (solo) {

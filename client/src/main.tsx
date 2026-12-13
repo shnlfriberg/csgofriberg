@@ -10,7 +10,15 @@ import { initializeMotionPreference } from './store/motion';
 import ResourceUpdateDialog from './components/ResourceUpdateDialog';
 import ToastViewport from './components/Toast';
 import AnnouncementDialog from './components/AnnouncementDialog';
+import RootErrorBoundary from './components/RootErrorBoundary';
+import { tryRecoverFromChunkError } from './utils/chunkRecovery';
 import './i18n';
+
+window.addEventListener('vite:preloadError', (event) => {
+  if (tryRecoverFromChunkError()) {
+    event.preventDefault();
+  }
+});
 
 initializeTheme();
 initializeMotionPreference();
@@ -49,12 +57,14 @@ function stylesheetsReady(): Promise<void> {
 void stylesheetsReady().then(() => {
   ReactDOM.createRoot(document.getElementById('root')!).render(
     <React.StrictMode>
-      <ConfirmProvider>
-        <RouterProvider router={router} />
-        <ResourceUpdateDialog />
-        <AnnouncementDialog />
-        <ToastViewport />
-      </ConfirmProvider>
+      <RootErrorBoundary>
+        <ConfirmProvider>
+          <RouterProvider router={router} />
+          <ResourceUpdateDialog />
+          <AnnouncementDialog />
+          <ToastViewport />
+        </ConfirmProvider>
+      </RootErrorBoundary>
     </React.StrictMode>
   );
 

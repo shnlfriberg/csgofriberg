@@ -25,6 +25,7 @@ import { toast } from '../components/Toast';
 import { useTranslation } from 'react-i18next';
 import { AVAILABLE_DIFFICULTIES } from '../config/difficulties';
 import { difficultyLabel } from '../utils/difficulty';
+import { lockBodyScroll } from '../utils/scrollLock';
 import {
   loadMultiLobbyPreferences,
   saveMultiLobbyPreferences,
@@ -208,15 +209,14 @@ export default function MultiLobby() {
   useEffect(() => {
     if (!settingsOpen) return;
     const previousFocus = document.activeElement as HTMLElement | null;
-    const oldOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const unlockScroll = lockBodyScroll();
     settingsCloseRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setSettingsOpen(false);
     };
     document.addEventListener('keydown', onKeyDown);
     return () => {
-      document.body.style.overflow = oldOverflow;
+      unlockScroll();
       document.removeEventListener('keydown', onKeyDown);
       previousFocus?.focus();
     };

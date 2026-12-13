@@ -2,7 +2,7 @@
   position: fixed;
   top: max(14px, env(safe-area-inset-top));
   right: 14px;
-  z-index: 1500;
+  z-index: var(--z-toast, 400);
   display: grid;
   width: min(380px, calc(100vw - 28px));
   gap: 8px;

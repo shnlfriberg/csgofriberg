@@ -298,7 +298,7 @@
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: contain;
   touch-action: pan-y;
-  z-index: 30;
+  z-index: var(--z-dropdown);
 }
 .autocomplete-list li {
   padding: 12px 14px;
@@ -320,7 +320,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 100;
+  z-index: var(--z-modal);
   padding: 20px;
 }
 .overlay-card {
@@ -365,7 +365,7 @@
   width: 100%;
   height: 100vh;
   height: 100dvh;
-  z-index: 200;
+  z-index: var(--z-system-dialog);
   display: grid;
   place-items: center;
   padding: 20px;

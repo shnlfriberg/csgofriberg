@@ -8,11 +8,11 @@ export function TimelineDialog({ title, close, children, wide = false }: {
   const { t } = useTranslation();
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    const dialog = ref.current!;
+    const dialog = ref.current;
     const trigger = document.activeElement;
-    dialog.showModal();
+    if (dialog && !dialog.open) dialog.showModal();
     return () => {
-      dialog.close();
+      if (dialog?.open) dialog.close?.();
       if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus();
     };
   }, []);

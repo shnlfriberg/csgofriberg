@@ -3,6 +3,7 @@ import { DoorOpen, LogOut, Users, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import ModalPortal from './ModalPortal';
+import { lockBodyScroll } from '../utils/scrollLock';
 import { leaveOccupied, occupiedPath, type OccupancyRef } from '../api/roomKernel';
 import { getRoomKernelMode } from '../modes/registry';
 import { useAuth } from '../store/auth';
@@ -43,12 +44,16 @@ export function useOccupiedRoomPrompt(): [ReactNode, (ref: OccupancyRef) => Prom
 
   useEffect(() => {
     if (!pending) return;
+    const unlockScroll = lockBodyScroll();
     returnButton.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !leaving) settle('dismissed');
     };
     document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
+    return () => {
+      unlockScroll();
+      document.removeEventListener('keydown', onKeyDown);
+    };
   }, [pending, leaving, settle]);
 
   useEffect(() => () => setPending((current) => {

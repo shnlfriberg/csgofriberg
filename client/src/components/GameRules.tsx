@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { SOUP_MAX_ATTEMPTS } from '../turtleSoup';
 import ModalPortal from './ModalPortal';
+import { lockBodyScroll } from '../utils/scrollLock';
 import { useTranslation } from 'react-i18next';
 import { ensureI18nBundles, hasLoadedI18nBundle, type I18nBundleId } from '../i18n/lazyBundles';
 import {
@@ -184,8 +185,7 @@ export default function GameRules({ variant = 'all' }: GameRulesProps) {
 
   useEffect(() => {
     if (!open) return;
-    const oldOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const unlockScroll = lockBodyScroll();
     closeRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -205,7 +205,7 @@ export default function GameRules({ variant = 'all' }: GameRulesProps) {
     };
     document.addEventListener('keydown', onKeyDown);
     return () => {
-      document.body.style.overflow = oldOverflow;
+      unlockScroll();
       document.removeEventListener('keydown', onKeyDown);
     };
   }, [closeRules, open]);

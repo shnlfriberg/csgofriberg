@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { currentLocale } from '../i18n';
+import { lockBodyScroll } from '../utils/scrollLock';
 import { RoundReview } from './Components';
 import type { LocationReplayItem, ReplayRecord } from './types';
 
@@ -18,10 +19,13 @@ export default function LocationReplayDialog({ replay, item, onClose }: {
   const total = selected ? rounds.reduce((sum, result) => sum + result.score, 0) : replay.totalScore;
   const playerName = selected && selected.key !== (replay.myKey || replay.owner.key) ? selected.name : undefined;
   useEffect(() => {
-    dialog.current?.showModal();
-    const oldOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => { document.body.style.overflow = oldOverflow; };
+    const node = dialog.current;
+    if (node && !node.open) node.showModal();
+    const unlockScroll = lockBodyScroll();
+    return () => {
+      if (node?.open) node.close?.();
+      unlockScroll();
+    };
   }, []);
   return <dialog ref={dialog} className="replay-dialog location-replay-dialog location-page"
     onClick={(event) => {

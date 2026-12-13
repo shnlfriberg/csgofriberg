@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { CardPlayer, EdgeEvidence, Variant } from '@friberg/card-link-core';
+import { lockBodyScroll } from '../utils/scrollLock';
 import ConnectionSlot from './ConnectionSlot';
 import PlayerCardFace from './PlayerCardFace';
 import './cards.css';
@@ -25,10 +26,13 @@ export default function CardReplayDialog({ replay, close }: { replay: CardReplay
   const path = result?.path ?? (question ? [question.start, question.end] : []);
   const label = (id: number) => players.get(id)?.nickname ?? String(id);
   useEffect(() => {
-    dialog.current?.showModal();
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => { document.body.style.overflow = overflow; };
+    const node = dialog.current;
+    if (node && !node.open) node.showModal();
+    const unlockScroll = lockBodyScroll();
+    return () => {
+      if (node?.open) node.close?.();
+      unlockScroll();
+    };
   }, []);
   return <dialog ref={dialog} className="replay-dialog cl-replay-dialog" aria-label={tr('open')}
     onCancel={event => { event.preventDefault(); close(); }}>

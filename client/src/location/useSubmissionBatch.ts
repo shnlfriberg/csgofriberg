@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { SUBMISSION_LIMITS } from '@friberg/location-core';
 import { validCaptureFile } from '../components/admin/location/api';
 import { api, message } from './api';
+import { requestId } from '../utils/requestId';
 import type { Guess, MapDefinition } from './types';
 
 export interface SubmissionPoint extends Guess { id: string; order: number; mapVersion: number }
@@ -126,7 +127,7 @@ export function useSubmissionBatch(onSubmitted: () => void, allowed: boolean, us
       return;
     }
     if (points.length >= SUBMISSION_LIMITS.points) { setError(t('location.submissionPointLimit')); return; }
-    const point = { ...guess, id: crypto.randomUUID(), order: nextOrder.current++, mapVersion: map.version };
+    const point = { ...guess, id: requestId(), order: nextOrder.current++, mapVersion: map.version };
     setPoints(items => [...items, point]); setSelectedId(point.id);
     // Also support selecting images before the very first pin.
     setImages(items => items.map(row => !row.pointId && !row.locked ? { ...row, pointId: point.id } : row));
@@ -143,7 +144,7 @@ export function useSubmissionBatch(onSubmitted: () => void, allowed: boolean, us
       }
       // Only reject the same browser File object; different same-name images may be valid.
       if ([...images, ...added].some(row => row.file === file)) continue;
-      added.push({ id: crypto.randomUUID(), file, name: file.name, pointId: selectedId, note: '', status: 'queued' }); bytes += file.size;
+      added.push({ id: requestId(), file, name: file.name, pointId: selectedId, note: '', status: 'queued' }); bytes += file.size;
     }
     if (added.length) { setImages(items => [...items, ...added]); setImageId(added[0].id); }
   };

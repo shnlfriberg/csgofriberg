@@ -201,7 +201,7 @@ export function NewsLibraryAdmin() {
       const chunks = await uploadNewsFile(file, async (chunk, rows) => {
         const url = destination + '/chunks/' + chunk;
         async function send() {
-          return api.put<{ received: number }>(url, { rows });
+          return api.put<{ received: number }>(url, { rows }, { timeout: 60_000 });
         }
         let result;
         try {
@@ -212,7 +212,7 @@ export function NewsLibraryAdmin() {
         }
         setProgress(result.data.received);
       });
-      setPreview((await api.post<Preview>(destination + '/preview', { chunks })).data);
+      setPreview((await api.post<Preview>(destination + '/preview', { chunks }, { timeout: 120_000 })).data);
     } catch (e) {
       await api.delete(destination).catch(() => undefined);
       throw e;
@@ -221,7 +221,7 @@ export function NewsLibraryAdmin() {
 
   async function publish() {
     if (!preview) return;
-    const { data } = await api.post<{ unchanged: boolean }>(PATH + '/imports/' + preview.version + '/publish');
+    const { data } = await api.post<{ unchanged: boolean }>(PATH + '/imports/' + preview.version + '/publish', undefined, { timeout: 120_000 });
     setPreview(null);
     setProgress(0);
     setNotice(data.unchanged ? '内容相同，沿用当前版本。' : '新闻事件库已发布。');

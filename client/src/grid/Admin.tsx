@@ -164,7 +164,7 @@ export default function Admin() {
       revision: cat!.revision,
       publish: false,
       manual: isManual,
-    });
+    }, { timeout: 120_000 });
     setPreview(data);
     setCell(0);
   }
@@ -415,7 +415,7 @@ export default function Admin() {
                       reader.onerror = reject;
                       reader.readAsDataURL(file);
                     });
-                    const result = await api.post('/admin/grid/media', { content: data });
+                    const result = await api.post('/admin/grid/media', { content: data }, { timeout: 60_000 });
                     await inspect(single({ portrait: result.data.hash }), true);
                   });
                   e.target.value = '';
@@ -515,7 +515,7 @@ export default function Admin() {
                   revision: cat.revision,
                   manual,
                   publish: true,
-                });
+                }, { timeout: 120_000 });
                 await load();
               })
             }

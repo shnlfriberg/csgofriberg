@@ -13,6 +13,8 @@ import { useOccupiedRoomPrompt } from '../components/OccupiedRoomDialog';
 import { useAuth } from '../store/auth';
 import { getSocket } from '../api/socket';
 import { negotiateRoomProtocols, occupiedOf } from '../api/roomKernel';
+import { requestId } from '../utils/requestId';
+import { readSession, removeSession, writeSession } from '../utils/sessionStorage';
 import {
   DifficultySelect,
   QuestionPanel,
@@ -77,12 +79,7 @@ export default function LocationMulti() {
   identityRef.current = user?.id;
 
   const storeRoomId = (id: string | null) => {
-    try {
-      if (id) sessionStorage.setItem(key, id);
-      else sessionStorage.removeItem(key);
-    } catch {
-      /* optional */
-    }
+    writeSession(key, id);
   };
 
   const accept = (next: RoomView) => {
@@ -93,7 +90,7 @@ export default function LocationMulti() {
       privateRef.current.clear();
       setPending(null);
       setSelectedPlayer('');
-      try { sessionStorage.removeItem(pendingKey); } catch { /* optional */ }
+      removeSession(pendingKey);
     }
     const waiting = privateRef.current.get(next.revision);
     if (waiting !== undefined) {
@@ -156,10 +153,9 @@ export default function LocationMulti() {
       if (!live()) return;
       protocolRef.current = protocols.location ?? 1;
       if (protocolRef.current === 1) socket.emit('location:room:delta', true);
-      let id: string | null = null;
+      const id = readSession(key);
       try {
-        id = sessionStorage.getItem(key);
-        const saved = JSON.parse(sessionStorage.getItem(pendingKey) || 'null');
+        const saved = JSON.parse(readSession(pendingKey) || 'null');
         if (saved?.roomId === id && saved.input?.gameId) setPending(saved.input);
       } catch {
         /* optional */
@@ -254,11 +250,7 @@ export default function LocationMulti() {
       (room.myGuess || room.round !== pending.round || room.status === 'round_over' || room.status === 'finished')
     ) {
       setPending(null);
-      try {
-        sessionStorage.removeItem(pendingKey);
-      } catch {
-        /* optional */
-      }
+      removeSession(pendingKey);
     }
   }, [room, pending, pendingKey]);
 
@@ -313,11 +305,7 @@ export default function LocationMulti() {
     if (!id) return;
     const submitted = { ...input, gameId: input.gameId ?? room!.gameId };
     setPending(submitted);
-    try {
-      sessionStorage.setItem(pendingKey, JSON.stringify({ roomId: id, input: submitted }));
-    } catch {
-      /* optional */
-    }
+    writeSession(pendingKey, JSON.stringify({ roomId: id, input: submitted }));
     return run(async () => {
       try {
         const result = await roomAction<unknown>('location:room:answer', { roomId: id, ...submitted });
@@ -330,11 +318,7 @@ export default function LocationMulti() {
           !['LOCATION_BUSY', 'REDIS_UNAVAILABLE', 'INTERNAL_ERROR', 'RATE_LIMITED'].includes(errorCode)
         ) {
           setPending(null);
-          try {
-            sessionStorage.removeItem(pendingKey);
-          } catch {
-            /* optional */
-          }
+          removeSession(pendingKey);
           await fetchState(id);
         }
         throw e;
@@ -347,7 +331,7 @@ export default function LocationMulti() {
   answerRef.current = (guess: Guess) => {
     const current = roomRef.current;
     if (!current) return;
-    void send({ ...guess, round: current.round, version: current.round, requestId: crypto.randomUUID() });
+    void send({ ...guess, round: current.round, version: current.round, requestId: requestId() });
   };
   const answer = useCallback((guess: Guess) => answerRef.current(guess), []);
 
@@ -389,11 +373,7 @@ export default function LocationMulti() {
     setRoom(null);
     setPending(null);
     storeRoomId(null);
-    try {
-      sessionStorage.removeItem(pendingKey);
-    } catch {
-      /* optional */
-    }
+    removeSession(pendingKey);
   };
 
   const leave = async () => {

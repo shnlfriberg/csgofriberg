@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore }
 import { useTranslation } from 'react-i18next';
 import { getMotionEnabled, setMotionEnabled, subscribeMotion } from '../store/motion';
 import ModalPortal from './ModalPortal';
+import { lockBodyScroll } from '../utils/scrollLock';
 import { api, errMsg } from '../api/client';
 import { useAuth } from '../store/auth';
 import { toast } from './Toast';
@@ -51,8 +52,7 @@ export default function PersonalSettings({ open: openProp, onOpenChange }: Perso
 
   useEffect(() => {
     if (!open) return;
-    const oldOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const unlockScroll = lockBodyScroll();
     closeRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -78,7 +78,7 @@ export default function PersonalSettings({ open: openProp, onOpenChange }: Perso
     };
     document.addEventListener('keydown', onKeyDown);
     return () => {
-      document.body.style.overflow = oldOverflow;
+      unlockScroll();
       document.removeEventListener('keydown', onKeyDown);
     };
   }, [close, open]);

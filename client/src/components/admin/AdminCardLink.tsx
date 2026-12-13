@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Check, Download, Eye, Hammer, Power, RotateCcw, Send, Upload, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { api, errMsg } from "../../api/client";
+import { requestId } from "../../utils/requestId";
 import { currentLocale } from "../../i18n";
 import "../../card-link/style.css";
 import Badge from "../Badge";
@@ -139,12 +140,12 @@ export default function AdminCardLink({ tab = "careers" }: { tab?: CardTab }) {
           event.target.value = '';
           if (file) void run(async () => {
             const rows = JSON.parse((await file.text()).replace(/^\uFEFF/, ''));
-            const { data } = await api.post<{ pending: number; conflict: number; unchanged: number; alreadyQueued: number }>("/admin/card-link/careers/import", rows);
+            const { data } = await api.post<{ pending: number; conflict: number; unchanged: number; alreadyQueued: number }>("/admin/card-link/careers/import", rows, { timeout: 120_000 });
             setNotice(t("card.careerView.importResult", data));
           });
         }} />
         <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => run(async () => {
-          const { data } = await api.get("/admin/card-link/careers/export");
+          const { data } = await api.get("/admin/card-link/careers/export", { timeout: 120_000 });
           const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
           const link = document.createElement("a");
           link.href = url;
@@ -187,7 +188,7 @@ export default function AdminCardLink({ tab = "careers" }: { tab?: CardTab }) {
                           playerId: selected.playerId,
                           expectedRevision: draftRevision,
                           career: JSON.parse(draft),
-                          requestId: crypto.randomUUID(),
+                          requestId: requestId(),
                         });
                         await loadReviews();
                         setNotice(t("adminUi.careerSubmitted"));
