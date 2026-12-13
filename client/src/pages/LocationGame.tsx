@@ -1,3 +1,4 @@
+import '../styles/entertainment.css';
 import { Link } from 'react-router-dom';
 import { MapPin, ArrowLeft, Flag, Play, Target } from 'lucide-react';
 import { useTranslation } from 'react-i18next';

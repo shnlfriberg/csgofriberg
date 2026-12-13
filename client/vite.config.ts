@@ -17,6 +17,130 @@ if (configuredVersion && !/^\d{13}$/.test(configuredVersion)) {
 const resourceVersion = configuredVersion || String(Date.now());
 process.env.VITE_RESOURCE_VERSION = resourceVersion;
 
+/**
+ * Strict, explicit allowlist of modules allowed inside the initial `/` boot shell (`app-core`).
+ * NO catch-all fallback is allowed to land in `app-core`.
+ */
+const APP_CORE_MODULES = new Set([
+  'buildInfo.ts',
+  'resourceVersion.ts',
+  'router.tsx',
+  'routePreload.ts',
+  'modes/registry.ts',
+  'pages/Home.tsx',
+  'api/authSession.ts',
+  'api/client.ts',
+  'api/pow.ts',
+  'api/powJs.ts',
+  'api/runtimeConfig.ts',
+  'api/session.ts',
+  'store/auth.ts',
+  'store/dailyDifficulty.ts',
+  'store/guest.ts',
+  'store/motion.ts',
+  'store/singleDifficulty.ts',
+  'store/theme.ts',
+  'config/difficulties.ts',
+  'card-link/errors.ts',
+  'i18n/index.ts',
+  'i18n/lazyBundles.ts',
+  'i18n/messages.ts',
+  'i18n/presence.ts',
+  'i18n/recovery.ts',
+  'i18n/resources.ts',
+  'i18n/roomKernel.ts',
+  'hooks/useCountdown.ts',
+  'hooks/useModalA11y.ts',
+  'utils/chunkRecovery.ts',
+  'utils/difficulty.ts',
+  'utils/requestId.ts',
+  'utils/scrollLock.ts',
+  'utils/sessionStorage.ts',
+  'components/AnnouncementDialog.tsx',
+  'components/CardLinkIcon.tsx',
+  'components/ConfirmDialog.tsx',
+  'components/DuckIcon.tsx',
+  'components/GameRules.tsx',
+  'components/HomeFriendLinks.tsx',
+  'components/HomeSpecialThanks.tsx',
+  'components/LanguageSelect.tsx',
+  'components/MenuCard.tsx',
+  'components/ModalPortal.tsx',
+  'components/Page.tsx',
+  'components/PersonalSettings.tsx',
+  'components/ResourceUpdateDialog.tsx',
+  'components/RootErrorBoundary.tsx',
+  'components/RouteError.tsx',
+  'components/ThemeToggle.tsx',
+  'components/Toast.tsx',
+  'components/VersionFooter.tsx',
+]);
+
+const FEATURE_HUBS_MODULES = new Set([
+  'pages/Login.tsx',
+  'pages/EmailVerify.tsx',
+  'pages/PasswordReset.tsx',
+  'pages/SingleLobby.tsx',
+  'pages/DailyLobby.tsx',
+  'pages/Announcements.tsx',
+  'pages/Entertainment.tsx',
+  'pages/NotFound.tsx',
+  'components/GameRulesDialog.tsx',
+  'components/PersonalSettingsDialog.tsx',
+  'components/HomeSpecialThanksDialog.tsx',
+  'components/HomeFriendLinksDialog.tsx',
+  'api/geetest.ts',
+  'config/friendLinks.ts',
+  'config/specialThanks.ts',
+  'utils/password.ts',
+]);
+
+const FEATURE_REALTIME_MODULES = new Set([
+  'api/socket.ts',
+  'api/roomKernel.ts',
+  'hooks/useRoomSession.ts',
+  'hooks/useMatchmakingQueue.ts',
+  'hooks/useDailyPresence.ts',
+  'hooks/useCardMotion.ts',
+  'hooks/usePointerCardDrag.ts',
+  'components/RoomCodeShare.tsx',
+  'components/OccupiedRoomDialog.tsx',
+  'components/OptionGroup.tsx',
+  'components/RematchVote.tsx',
+]);
+
+const FEATURE_STATS_MODULES = new Set([
+  'pages/Stats.tsx',
+  'pages/Leaderboard.tsx',
+  'pages/Search.tsx',
+  'components/Badge.tsx',
+  'components/DataTable.tsx',
+  'components/StatsModeTabs.tsx',
+  'components/StatsOverview.tsx',
+  'components/StatsHistory.tsx',
+  'components/ReplayDialog.tsx',
+  'components/PlayerStatsDialog.tsx',
+  'components/PlayerStatsSummary.tsx',
+  'components/useCareerStats.ts',
+  'components/GuessBoard.tsx',
+  'components/GuessInputBar.tsx',
+  'components/PlayerCombobox.tsx',
+  'components/AnswerOverlay.tsx',
+  'components/SoupLog.tsx',
+  'api/playerList.ts',
+  'api/useGamePlayerList.ts',
+  'turtleSoup.ts',
+  'utils/playerGeography.ts',
+  'utils/playerRoles.ts',
+  'utils/playerTeam.ts',
+  'timeline-sort/types.ts',
+  'timeline-sort/SummaryList.tsx',
+  'timeline-sort/PlayerEvents.tsx',
+  'cs-chain/types.ts',
+  'cs-chain/CareerSummary.tsx',
+  'grid/CareerSummary.tsx',
+]);
+
 export default defineConfig({
   define: { __BUILD_INFO__: JSON.stringify(getBuildInfo()) },
   plugins: [
@@ -39,8 +163,8 @@ export default defineConfig({
           );
           if (!moved.length) return html;
           return stripped.replace(
-            /<link rel="stylesheet"(?![^>]*crossorigin)[^>]*data-blast-theme[^>]*>/,
-            (firstBlastLink) => `${moved.join('\n    ')}\n    ${firstBlastLink}`
+            /<link rel="stylesheet"(?![^>]*crossorigin)[^>]*data-(?:light|blast)-theme[^>]*>/,
+            (firstThemeLink) => `${moved.join('\n    ')}\n    ${firstThemeLink}`
           );
         },
       },
@@ -58,15 +182,25 @@ export default defineConfig({
     chunkSizeWarningLimit: 700,
     rollupOptions: {
       output: {
-        // 重型路由按需加载；共享依赖保留稳定分组用于长缓存：
-        // 业务代码变更时 vendor chunk 的 hash 不变,老用户无需重新下载。
-        // 注意:所有依赖 React 的包必须同在 vendor 内,单独拆出的 chunk
-        // 只能是确定不依赖 React 的包,否则 chunk 间会形成循环引用,
-        // 运行时报 "Cannot read properties of undefined (reading 'createContext')"
+        // Strict, acyclic, non-fallback chunk DAG:
+        //   vendor / i18n / realtime (third-party long-term cache)
+        //     <- app-core (strict explicit `/` boot-shell allowlist ONLY)
+        //       <- feature-hubs (lazy non-game pages & Home modal bodies)
+        //       <- feature-stats (shared stats/leaderboard/search/replay/guess UI)
+        //       <- feature-realtime (shared socket & room kernel runtime -> realtime)
+        //         <- mode-* (7 cohesive, mutually-isolated game mode bundles)
+        //           <- admin (leaf admin console)
+        // 注意:所有依赖 React 的包必须同在 vendor 内,避免 chunk 间循环引用。
         manualChunks(id: string) {
           const norm = id.replace(/\\/g, '/');
-          // Let Vite handle CSS extraction per chunk naturally so CSS never forces cross-chunk JS edges.
-          if (norm.endsWith('.css')) return undefined;
+          // Shared multi-chunk CSS files are pinned to a shared layer so Rollup never
+          // hoists them into an arbitrary mode chunk and creates cross-mode edges.
+          if (norm.endsWith('.css')) {
+            if (norm.endsWith('/client/src/styles/data-admin.css')) return 'feature-stats';
+            if (norm.endsWith('/client/src/styles/daily.css')) return 'style-daily';
+            if (norm.endsWith('/client/src/styles/entertainment.css')) return 'style-entertainment';
+            return undefined;
+          }
 
           // 1. Third-party vendor & runtime chunks (immutable long-term cache)
           if (norm.includes('/node_modules/')) {
@@ -75,95 +209,96 @@ export default defineConfig({
             return 'vendor';
           }
 
-          // 2. Shared location submission helpers used by both LocationSubmission and Admin -> live in mode-location
+          // 2. Shared cross-package workspaces
+          if (/\/packages\/shared-core\//.test(norm)) return 'app-core';
+          if (/\/packages\/location-core\//.test(norm)) return 'mode-location';
+          if (/\/packages\/card-link-core\//.test(norm)) return 'mode-card-link';
+
+          const srcMarker = '/client/src/';
+          const srcIndex = norm.indexOf(srcMarker);
+          if (srcIndex === -1) return undefined;
+          const rel = norm.slice(srcIndex + srcMarker.length);
+
+          // Entry & worker files stay in their own Vite entry/worker chunks
+          if (rel === 'main.tsx' || rel.endsWith('.worker.ts')) return undefined;
+
+          // 3. Explicit shared foundation layers (strict allowlists — NO fallback!)
+          if (APP_CORE_MODULES.has(rel)) return 'app-core';
+          if (FEATURE_HUBS_MODULES.has(rel)) return 'feature-hubs';
+          if (FEATURE_REALTIME_MODULES.has(rel)) return 'feature-realtime';
+          if (FEATURE_STATS_MODULES.has(rel)) return 'feature-stats';
+
+          // 4. Shared location submission helpers used by both LocationSubmission and Admin -> live in mode-location
           // so mode-location NEVER depends on admin.
           if (
-            /\/client\/src\/components\/admin\/location\/(?:api\.ts|CaptureImagePreview\.tsx)$/.test(norm)
+            rel === 'components/admin/location/api.ts' ||
+            rel === 'components/admin/location/CaptureImagePreview.tsx'
           ) {
             return 'mode-location';
           }
 
-          // 3. Phase 3: Admin console (leaf chunk, loaded only by administrators)
+          // 5. Admin console (pure leaf chunk, loaded only by administrators)
           if (
-            /\/client\/src\/pages\/Admin\.tsx$/.test(norm) ||
-            /\/client\/src\/components\/admin\//.test(norm) ||
-            /\/client\/src\/i18n\/adminUi\.ts$/.test(norm) ||
-            /\/client\/src\/card-link\/Admin/.test(norm) ||
-            /\/client\/src\/cs-chain\/Admin/.test(norm) ||
-            /\/client\/src\/grid\/(?:Admin|Database)/.test(norm) ||
-            /\/client\/src\/timeline-sort\/(?:Admin|EventManager|FactCatalogAdmin|FactPlaytest|NewsLibraryAdmin|MediaImport)/.test(norm)
+            rel === 'pages/Admin.tsx' ||
+            rel.startsWith('components/admin/') ||
+            rel === 'i18n/adminUi.ts' ||
+            rel === 'i18n/admin.ts' ||
+            rel === 'cs-chain/Admin.tsx' ||
+            rel === 'grid/Admin.tsx' ||
+            rel === 'grid/Database.tsx' ||
+            /^timeline-sort\/(?:Admin|EventManager|FactCatalogAdmin|FactPlaytest|NewsLibraryAdmin|MediaImport)\.tsx?$/.test(rel)
           ) {
             return 'admin';
           }
 
-          // 4. Phase 2B: Per-game-mode bundles (1 cohesive JS chunk per mode: pages + board + stats + rules + i18n + core)
+          // 6. Per-game-mode cohesive bundles (1 JS chunk per mode, zero cross-mode imports)
           if (
-            /\/packages\/location-core\//.test(norm) ||
-            /\/client\/src\/location\//.test(norm) ||
-            /\/client\/src\/pages\/Location/.test(norm) ||
-            /\/client\/src\/i18n\/location\.ts$/.test(norm)
+            rel.startsWith('location/') ||
+            /^pages\/Location/.test(rel) ||
+            rel === 'i18n/location.ts'
           ) {
             return 'mode-location';
           }
           if (
-            /\/packages\/card-link-core\//.test(norm) ||
-            (/\/client\/src\/card-link\//.test(norm) && !/\/client\/src\/card-link\/errors\.ts$/.test(norm)) ||
-            /\/client\/src\/pages\/CardLink\.tsx$/.test(norm) ||
-            /\/client\/src\/components\/CardLinkRules\.tsx$/.test(norm)
+            rel.startsWith('card-link/') ||
+            rel === 'pages/CardLink.tsx' ||
+            rel === 'components/CardLinkRules.tsx'
           ) {
             return 'mode-card-link';
           }
           if (
-            (/\/client\/src\/timeline-sort\//.test(norm) &&
-              !/\/client\/src\/timeline-sort\/(?:types|SummaryList|PlayerEvents)\.tsx?$/.test(norm)) ||
-            /\/client\/src\/pages\/TimelineSort\.tsx$/.test(norm) ||
-            /\/client\/src\/components\/TimelineReplay\.tsx$/.test(norm)
+            rel.startsWith('timeline-sort/') ||
+            rel === 'pages/TimelineSort.tsx'
           ) {
             return 'mode-timeline-sort';
           }
-          if (
-            /\/client\/src\/cs-chain\//.test(norm) &&
-            !/\/client\/src\/cs-chain\/CareerSummary\.tsx$/.test(norm)
-          ) {
+          if (rel.startsWith('cs-chain/')) {
             return 'mode-cs-chain';
           }
-          if (
-            /\/client\/src\/grid\//.test(norm) &&
-            !/\/client\/src\/grid\/CareerSummary\.tsx$/.test(norm)
-          ) {
+          if (rel.startsWith('grid/')) {
             return 'mode-grid';
           }
           if (
-            /\/client\/src\/pages\/TurtleSoup(?:Lobby|Game)\.tsx$/.test(norm) ||
-            /\/client\/src\/i18n\/turtleSoup\.ts$/.test(norm)
+            rel === 'pages/TurtleSoupLobby.tsx' ||
+            rel === 'pages/TurtleSoupGame.tsx' ||
+            rel === 'hooks/useTurtleSoup.ts' ||
+            rel === 'components/SoupOptionInput.tsx' ||
+            rel === 'i18n/turtleSoup.ts'
           ) {
             return 'mode-turtle-soup';
           }
           if (
-            /\/client\/src\/pages\/(?:SingleGame|DailyChallenge|MultiRoom)\.tsx$/.test(norm)
+            rel === 'pages/SingleGame.tsx' ||
+            rel === 'pages/DailyChallenge.tsx' ||
+            rel === 'pages/MultiLobby.tsx' ||
+            rel === 'pages/MultiRoom.tsx' ||
+            rel === 'store/multiLobbyPreferences.ts' ||
+            rel.startsWith('multi/')
           ) {
             return 'mode-classic';
           }
 
-          // 5. Phase 2A: Secondary hubs & replay/stats primitives (Stats, Leaderboard, Search)
-          if (
-            /\/client\/src\/pages\/(?:Stats|Leaderboard|Search)\.tsx$/.test(norm) ||
-            /\/client\/src\/components\/(?:StatsModeTabs|StatsOverview|StatsHistory|ReplayDialog|PlayerStatsDialog|PlayerStatsSummary|GuessBoard|GuessInputBar|AnswerOverlay|SoupLog)\.tsx$/.test(norm) ||
-            /\/client\/src\/hooks\/useCareerStats\.ts$/.test(norm) ||
-            /\/client\/src\/timeline-sort\/(?:SummaryList|PlayerEvents)\.tsx$/.test(norm) ||
-            /\/client\/src\/(?:cs-chain|grid)\/CareerSummary\.tsx$/.test(norm)
-          ) {
-            return 'feature-stats';
-          }
-
-          // 6. Phase 1: Shared app foundation & boot shell (strict DAG root — never depends on modes/stats/admin)
-          if (
-            /\/packages\/shared-core\//.test(norm) ||
-            (/\/client\/src\//.test(norm) && !/\/client\/src\/main\.tsx$/.test(norm))
-          ) {
-            return 'app-core';
-          }
-
+          // Never silently fall back into app-core!
           return undefined;
         },
       },

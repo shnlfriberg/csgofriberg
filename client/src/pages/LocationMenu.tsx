@@ -1,3 +1,4 @@
+import '../styles/entertainment.css';
 import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, CalendarDays, MapPin, UploadCloud, Users } from 'lucide-react';

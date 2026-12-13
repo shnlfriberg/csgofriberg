@@ -1,3 +1,4 @@
+import '../styles/daily.css';
 import { useTranslation } from 'react-i18next';
 import type { Difficulty } from './types';
 

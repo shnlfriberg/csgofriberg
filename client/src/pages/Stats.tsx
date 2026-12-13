@@ -1,3 +1,4 @@
+import '../styles/data-admin.css';
 import { useAuth } from '../store/auth';
 import { useSearchParams } from 'react-router-dom';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ComponentType, type LazyExoticComponent } from 'react';

@@ -1,3 +1,4 @@
+import '../styles/data-admin.css';
 import { useSearchParams } from 'react-router-dom';
 import { lazy, Suspense, useEffect, useRef, useState, type ComponentType, type LazyExoticComponent } from 'react';
 import { Trophy } from 'lucide-react';

@@ -57,7 +57,7 @@ interface SingleUserGame {
   type: 'single'; id: number; mode: string; variant?: 'classic' | 'turtle-soup'; status: string; guessCount: number; questionCount?: number; answer: string; finishedAt: string;
 }
 interface MultiUserGame {
-  type: 'multi'; id: number; mode: string; boType: number; gameMode?: 'classic' | 'relay';
+  type: 'multi'; id: number; mode: string; boType: number; gameMode?: 'classic' | 'relay' | 'relay2v2';
   totalRounds?: number; relaySolvedRounds?: number; result: 'won' | 'lost' | 'draw' | 'cooperative';
   me: { score: number }; opponent: { displayId: string; score: number } | null; finishedAt: string;
 }
@@ -212,7 +212,13 @@ function GameHistory({ endpoint, replay }: {
           return (
             <article className="admin-user-game-item" key={`${game.type}:${game.id}`}>
               <div className="admin-user-game-heading">
-                <strong>{game.type === 'single' ? `${difficultyLabel(t, game.mode)}${game.variant === 'turtle-soup' ? ` · ${t('soup.shortTitle')}` : ''}` : game.gameMode === 'relay' ? `${difficultyLabel(t, game.mode)} · ${t('multi.relayMode')}` : `${difficultyLabel(t, game.mode)} · BO${game.boType}`}</strong>
+                <strong>{game.type === 'single'
+                  ? `${difficultyLabel(t, game.mode)}${game.variant === 'turtle-soup' ? ` · ${t('soup.shortTitle')}` : ''}`
+                  : game.gameMode === 'relay'
+                    ? `${difficultyLabel(t, game.mode)} · ${t('multi.relayMode')}`
+                    : game.gameMode === 'relay2v2'
+                      ? `${difficultyLabel(t, game.mode)} · ${t('multi.relay2v2Mode')} · BO${game.boType}`
+                      : `${difficultyLabel(t, game.mode)} · BO${game.boType}`}</strong>
                 <Badge text={label} color={result === 'won' || result === 'cooperative' ? 'green' : 'gray'} />
               </div>
               <div className="admin-user-game-details">

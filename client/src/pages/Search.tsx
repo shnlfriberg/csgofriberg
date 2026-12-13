@@ -1,3 +1,4 @@
+import '../styles/data-admin.css';
 import { useEffect, useRef, useState } from 'react';
 import { Search as SearchIcon, CircleDot } from 'lucide-react';
 import Page from '../components/Page';

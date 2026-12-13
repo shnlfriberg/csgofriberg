@@ -17,7 +17,7 @@ describe('HomeSpecialThanks', () => {
     renderWithProviders(<HomeSpecialThanks />);
 
     await user.click(screen.getByRole('button', { name: '特别感谢' }));
-    expect(screen.getByRole('heading', { name: '特别感谢' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '特别感谢' })).toBeInTheDocument();
     expect(screen.getByText('玩机器丶Machine')).toBeInTheDocument();
     expect(screen.getByText('对网站的冠名赞助')).toBeInTheDocument();
     expect(screen.getByRole('img', { name: '玩机器丶Machine' })).toHaveAttribute('src', SPECIAL_THANKS[0].image);

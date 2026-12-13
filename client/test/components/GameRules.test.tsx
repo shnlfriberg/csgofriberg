@@ -16,7 +16,7 @@ describe('GameRules', () => {
 
     await user.click(screen.getByRole('button', { name: '游戏规则' }));
 
-    expect(screen.getByText('命中历史队伍、赛区相同或数值接近')).toBeInTheDocument();
+    expect(await screen.findByText('命中历史队伍、赛区相同或数值接近')).toBeInTheDocument();
     expect(screen.getByText(/当前队伍相同显示绿色/)).toHaveTextContent('当前队伍判定优先');
     const soup = screen.getByRole('article', { name: '弗一把海龟汤' });
     expect(within(soup).getByText(/每局共 24 次猜测机会/)).toHaveTextContent('可以直接或连续猜选手');

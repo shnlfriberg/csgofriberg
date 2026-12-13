@@ -1,6 +1,6 @@
 import RoomCodeShare from '../components/RoomCodeShare';
 import OptionGroup from '../components/OptionGroup';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Globe,
@@ -13,26 +13,23 @@ import {
   XCircle,
   Eye,
   Settings2,
-  Save,
-  Trash2,
 } from 'lucide-react';
 import Page from '../components/Page';
 import { getSocket } from '../api/socket';
 import { translate } from '../i18n/messages';
-import { RoomState } from '../types';
+import type { RoomState } from '../types';
 import { useConfirm } from '../components/ConfirmDialog';
 import { toast } from '../components/Toast';
 import { useTranslation } from 'react-i18next';
 import { AVAILABLE_DIFFICULTIES } from '../config/difficulties';
 import { difficultyLabel } from '../utils/difficulty';
-import { useModalA11y } from '../hooks/useModalA11y';
 import { useCountdown } from '../hooks/useCountdown';
 import {
   loadMultiLobbyPreferences,
   saveMultiLobbyPreferences,
   loadMultiLobbyPresets,
   saveMultiLobbyPresets,
-  MultiLobbyPreset,
+  type MultiLobbyPreset,
   MAX_CLASSIC_MULTI_PLAYERS,
   MAX_MULTI_GUESS_INTERVAL_SECONDS,
   MAX_MULTI_MAX_GUESSES,
@@ -44,20 +41,20 @@ import {
   MIN_MULTI_ROUND_DURATION_SECONDS,
 } from '../store/multiLobbyPreferences';
 import { useAuth } from '../store/auth';
-import ModalPortal from '../components/ModalPortal';
 import { useOccupiedRoomPrompt } from '../components/OccupiedRoomDialog';
 import { occupiedOf } from '../api/roomKernel';
 import { preloadIntentProps } from '../routePreload';
+import RoomSettingsModal, { parseNumberDraft } from '../multi/RoomSettingsModal';
+import {
+  DEFAULT_ROUND_DURATION_MS,
+  type LeaveRoomAck,
+  type MatchStartAck,
+  type RoomAck,
+  type SocketErrorAck,
+} from '../multi/types';
 
 type DbType = string;
 const BO_OPTIONS = [1, 3, 5, 7];
-const DEFAULT_ROUND_DURATION_MS = 120_000;
-
-function parseNumberDraft(draft: string): number | null {
-  if (!draft.trim()) return null;
-  const value = Number(draft);
-  return Number.isFinite(value) ? value : null;
-}
 
 function MatchmakingStartButton({
   deadline,
@@ -108,10 +105,6 @@ export default function MultiLobby() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [presetName, setPresetName] = useState('');
   const [selectedPresetName, setSelectedPresetName] = useState('');
-  const settingsDialogRef = useRef<HTMLDivElement>(null);
-  const settingsCloseRef = useRef<HTMLButtonElement>(null);
-  const presetSelectId = useId();
-  const presetNameId = useId();
   const [dbType, setDbType] = useState<DbType>(initialPreferences.createDifficulty);
   const [gameMode, setGameMode] = useState<'classic' | 'relay' | 'relay2v2'>(initialPreferences.gameMode);
   const [totalRounds, setTotalRounds] = useState(initialPreferences.totalRounds);
@@ -185,8 +178,6 @@ export default function MultiLobby() {
     guessIntervalSeconds,
     roundDurationSeconds,
   };
-  const selectedPreset = presets.find((preset) => preset.name === selectedPresetName);
-  const selectedPresetValue = selectedPreset?.name ?? '';
   const maxPlayerOptions = Array.from(
     {
       length: (gameMode === 'relay' || gameMode === 'relay2v2'
@@ -241,13 +232,6 @@ export default function MultiLobby() {
     if (presetName === name) setPresetName('');
   };
 
-  useModalA11y({
-    open: settingsOpen,
-    containerRef: settingsDialogRef,
-    initialFocusRef: settingsCloseRef,
-    onClose: () => setSettingsOpen(false),
-  });
-
   useEffect(() => {
     const cooldownUntil = Number(
       (location.state as { matchmakingCooldownUntil?: unknown } | null)?.matchmakingCooldownUntil
@@ -292,7 +276,7 @@ export default function MultiLobby() {
     verifiedEmailOnly,
   ]);
 
-  const applyMatchCooldown = (res: any): boolean => {
+  const applyMatchCooldown = (res: MatchStartAck | undefined): boolean => {
     if (res?.code !== 'MATCHMAKING_COOLDOWN') return false;
     const retryAt = Number(res.retryAt);
     const serverNow = Number(res.serverNow);
@@ -313,7 +297,7 @@ export default function MultiLobby() {
     };
     const restoreSearch = () => {
       if (!searchingRef.current) return;
-      socket.emit('match:start', matchOptionsRef.current, (res: any) => {
+      socket.emit('match:start', matchOptionsRef.current, (res?: MatchStartAck) => {
         if (res?.room) {
           searchingRef.current = false;
           setSearching(false);
@@ -329,10 +313,10 @@ export default function MultiLobby() {
     socket.on('match:found', onMatchFound);
     socket.on('connect', restoreSearch);
     // 查询自己是否还挂在某个房间里(断线重进/误退出场景)
-    socket.emit('room:sync', {}, (res: any) => {
+    socket.emit('room:sync', {}, (res?: RoomAck) => {
       if (res?.room) {
         if (res.room.status === 'finished') {
-          socket.emit('room:leave', {}, (leaveRes: any) => {
+          socket.emit('room:leave', {}, (leaveRes?: LeaveRoomAck) => {
             if (leaveRes?.code) toast.error(translate(leaveRes.code));
             else setCurrentRoom(null);
           });
@@ -365,7 +349,7 @@ export default function MultiLobby() {
       confirmLabel: t('multi.endMatchConfirm'),
       tone: 'danger',
     })) return;
-    getSocket().emit('room:leave', {}, (res: any) => {
+    getSocket().emit('room:leave', {}, (res?: LeaveRoomAck) => {
       if (res?.code) {
         toast.error(translate(res.code));
         return;
@@ -397,7 +381,7 @@ export default function MultiLobby() {
       return false;
     }
     return new Promise((resolve) => {
-      getSocket().emit('room:leave', {}, (res: any) => {
+      getSocket().emit('room:leave', {}, (res?: LeaveRoomAck) => {
         replacingRoomRef.current = false;
         if (res?.code) {
           toast.error(translate(res.code));
@@ -431,7 +415,7 @@ export default function MultiLobby() {
       maxGuesses,
       guessIntervalMs: Math.round(guessIntervalSeconds * 1000),
       roundDurationMs: roundDurationSeconds * 1000,
-    }, (res: any) => {
+    }, (res?: RoomAck) => {
       const occupied = res?.code === 'ALREADY_IN_ROOM' && !res.room ? occupiedOf(res) : null;
       if (occupied) {
         setCreating(false);
@@ -454,8 +438,10 @@ export default function MultiLobby() {
         toast.error(translate(res.code));
         return;
       }
-      setCreatedRoom(res.room);
-      toast.success(t('multi.roomCreated'));
+      if (res?.room) {
+        setCreatedRoom(res.room);
+        toast.success(t('multi.roomCreated'));
+      }
     });
   };
 
@@ -468,7 +454,7 @@ export default function MultiLobby() {
       const action = spectate ? t('multi.joinSpectate') : t('multi.joinNewRoom');
       if (!await leaveCurrentFor(currentRoom, currentRole, action)) return;
     }
-    getSocket().emit('room:join', { roomId: code.trim(), spectate }, (res: any) => {
+    getSocket().emit('room:join', { roomId: code.trim(), spectate }, (res?: RoomAck) => {
       const occupied = res?.code === 'ALREADY_IN_ROOM' && !res.room ? occupiedOf(res) : null;
       if (occupied) {
         void promptOccupied(occupied).then((choice) => {
@@ -496,7 +482,7 @@ export default function MultiLobby() {
   const startMatch = () => {
     setSearching(true);
     searchingRef.current = true;
-    getSocket().emit('match:start', { dbType: mmDbType, anonymous: mmAnonymous }, (res: any) => {
+    getSocket().emit('match:start', { dbType: mmDbType, anonymous: mmAnonymous }, (res?: MatchStartAck) => {
       if (res?.room) {
         setSearching(false);
         searchingRef.current = false;
@@ -525,7 +511,7 @@ export default function MultiLobby() {
   };
 
   const cancelMatch = () => {
-    getSocket().emit('match:cancel', {}, (res: any) => {
+    getSocket().emit('match:cancel', {}, (res?: SocketErrorAck) => {
       if (res?.code) toast.error(translate(res.code));
       setSearching(false);
       searchingRef.current = false;
@@ -547,10 +533,10 @@ export default function MultiLobby() {
               bo: currentRoom.boType,
               rounds: currentRoom.totalRounds ?? 3,
               status: currentRoom.status === 'waiting'
-              ? t('multi.waiting')
-              : currentRoom.status === 'finished'
-                ? t('multi.finished')
-                : t('multi.roundPlaying', { round: currentRoom.round }),
+                ? t('multi.waiting')
+                : currentRoom.status === 'finished'
+                  ? t('multi.finished')
+                  : t('multi.roundPlaying', { round: currentRoom.round }),
             })}
             {currentRole === 'spectator' && ` · ${t('multi.spectatorRole')}`}
           </p>
@@ -640,205 +626,40 @@ export default function MultiLobby() {
               <Settings2 size={16} aria-hidden="true" />
               {t('multi.moreSettings')}
             </button>
-            {settingsOpen && (
-              <ModalPortal>
-                <div className="confirm-backdrop room-settings-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setSettingsOpen(false); }}>
-                  <div ref={settingsDialogRef} className="confirm-dialog room-settings-dialog" role="dialog" aria-modal="true" aria-labelledby="room-settings-title">
-                    <div className="confirm-content">
-                      <div className="confirm-heading">
-                        <h2 id="room-settings-title">{t('multi.roomSettings')}</h2>
-                        <button ref={settingsCloseRef} className="confirm-close" type="button" aria-label={t('common.close')} onClick={() => setSettingsOpen(false)}>
-                          <XCircle size={18} />
-                        </button>
-                      </div>
-                      <div className="room-preset-section">
-                        <div className="room-preset-field">
-                          <label htmlFor={presetSelectId}>{t('multi.presetSelect')}</label>
-                          <span className="room-preset-control">
-                            <select
-                              id={presetSelectId}
-                              className="input"
-                              value={selectedPresetValue}
-                              disabled={presets.length === 0}
-                              onChange={(event) => {
-                                const selected = presets.find(
-                                  (preset) => preset.name === event.currentTarget.value
-                                );
-                                if (selected) applyPreset(selected);
-                              }}
-                            >
-                              <option value="">{t('multi.presetChoose')}</option>
-                              {presets.map((preset) => (
-                                <option key={preset.name} value={preset.name}>{preset.name}</option>
-                              ))}
-                            </select>
-                            <button
-                              className="btn btn-ghost room-preset-icon-button"
-                              type="button"
-                              aria-label={selectedPreset
-                                ? `${t('multi.deletePreset')}: ${selectedPreset.name}`
-                                : t('multi.deletePreset')}
-                              title={t('multi.deletePreset')}
-                              disabled={!selectedPresetValue}
-                              onClick={() => {
-                                if (selectedPresetValue) deletePreset(selectedPresetValue);
-                              }}
-                            >
-                              <Trash2 size={17} aria-hidden="true" />
-                            </button>
-                          </span>
-                        </div>
-                        <div className="room-preset-field">
-                          <label htmlFor={presetNameId}>{t('multi.presetName')}</label>
-                          <span className="room-preset-control room-preset-save-control">
-                            <input
-                              id={presetNameId}
-                              className="input"
-                              placeholder={t('multi.presetName')}
-                              value={presetName}
-                              maxLength={40}
-                              onChange={(event) => setPresetName(event.currentTarget.value)}
-                              onKeyDown={(event) => {
-                                if (event.key === 'Enter') savePreset();
-                              }}
-                            />
-                            <button
-                              className="btn btn-ghost"
-                              type="button"
-                              onClick={savePreset}
-                              disabled={!presetName.trim() || !advancedSettingsValid}
-                            >
-                              <Save size={16} aria-hidden="true" />
-                              {t('multi.savePreset')}
-                            </button>
-                          </span>
-                        </div>
-                      </div>
-                      <div className="room-create-options room-settings-options">
-                        <label className="spectator-option"><input type="checkbox" checked={allowSpectators} onChange={(event) => setAllowSpectators(event.target.checked)} /><span>{t('multi.allowSpectating')}</span></label>
-                        <label className="spectator-option"><input type="checkbox" checked={verifiedEmailOnly} onChange={(event) => setVerifiedEmailOnly(event.target.checked)} /><span>{t('multi.verifiedRoomOnly')}</span></label>
-                      </div>
-                      <div className="room-more-settings-fields">
-                <label className="room-number-setting">
-                  <span>{t('multi.maxGuessesLabel')}</span>
-                  <span className="room-number-input">
-                    <input
-                      className="input"
-                      type="number"
-                      min={MIN_MULTI_MAX_GUESSES}
-                      max={MAX_MULTI_MAX_GUESSES}
-                      step={1}
-                      aria-label={t('multi.maxGuessesLabel')}
-                      aria-invalid={!maxGuessesValid}
-                      aria-describedby={!maxGuessesValid ? 'max-guesses-error' : undefined}
-                      value={maxGuessesDraft}
-                      onChange={(event) => {
-                        const draft = event.currentTarget.value;
-                        setMaxGuessesDraft(draft);
-                        const value = parseNumberDraft(draft);
-                        if (
-                          value !== null
-                          && Number.isInteger(value)
-                          && value >= MIN_MULTI_MAX_GUESSES
-                          && value <= MAX_MULTI_MAX_GUESSES
-                        ) {
-                          setMaxGuesses(value);
-                        }
-                      }}
-                    />
-                    <span>{t('multi.guessCountUnit')}</span>
-                  </span>
-                  {!maxGuessesValid && (
-                    <span id="max-guesses-error" className="room-number-error">
-                      {t('multi.integerRangeError', {
-                        min: MIN_MULTI_MAX_GUESSES,
-                        max: MAX_MULTI_MAX_GUESSES,
-                      })}
-                    </span>
-                  )}
-                </label>
-                <label className="room-number-setting">
-                  <span>{t('multi.guessIntervalLabel')}</span>
-                  <span className="room-number-input">
-                    <input
-                      className="input"
-                      type="number"
-                      min={MIN_MULTI_GUESS_INTERVAL_SECONDS}
-                      max={MAX_MULTI_GUESS_INTERVAL_SECONDS}
-                      step={0.1}
-                      aria-label={t('multi.guessIntervalLabel')}
-                      aria-invalid={!guessIntervalValid}
-                      aria-describedby={!guessIntervalValid ? 'guess-interval-error' : undefined}
-                      value={guessIntervalDraft}
-                      onChange={(event) => {
-                        const draft = event.currentTarget.value;
-                        setGuessIntervalDraft(draft);
-                        const value = parseNumberDraft(draft);
-                        if (
-                          value !== null
-                          && value >= MIN_MULTI_GUESS_INTERVAL_SECONDS
-                          && value <= MAX_MULTI_GUESS_INTERVAL_SECONDS
-                        ) {
-                          setGuessIntervalSeconds(value);
-                        }
-                      }}
-                    />
-                    <span>{t('multi.secondsUnit')}</span>
-                  </span>
-                  {!guessIntervalValid && (
-                    <span id="guess-interval-error" className="room-number-error">
-                      {t('multi.numberRangeError', {
-                        min: MIN_MULTI_GUESS_INTERVAL_SECONDS,
-                        max: MAX_MULTI_GUESS_INTERVAL_SECONDS,
-                      })}
-                    </span>
-                  )}
-                </label>
-                <label className="room-number-setting">
-                  <span>{t('multi.roundDurationLabel')}</span>
-                  <span className="room-number-input">
-                    <input
-                      className="input"
-                      type="number"
-                      min={MIN_MULTI_ROUND_DURATION_SECONDS}
-                      max={MAX_MULTI_ROUND_DURATION_SECONDS}
-                      step={1}
-                      aria-label={t('multi.roundDurationLabel')}
-                      aria-invalid={!roundDurationValid}
-                      aria-describedby={!roundDurationValid ? 'round-duration-error' : undefined}
-                      value={roundDurationDraft}
-                      onChange={(event) => {
-                        const draft = event.currentTarget.value;
-                        setRoundDurationDraft(draft);
-                        const value = parseNumberDraft(draft);
-                        if (
-                          value !== null
-                          && Number.isInteger(value)
-                          && value >= MIN_MULTI_ROUND_DURATION_SECONDS
-                          && value <= MAX_MULTI_ROUND_DURATION_SECONDS
-                        ) {
-                          setRoundDurationSeconds(value);
-                        }
-                      }}
-                    />
-                    <span>{t('multi.secondsUnit')}</span>
-                  </span>
-                  {!roundDurationValid && (
-                    <span id="round-duration-error" className="room-number-error">
-                      {t('multi.integerRangeError', {
-                        min: MIN_MULTI_ROUND_DURATION_SECONDS,
-                        max: MAX_MULTI_ROUND_DURATION_SECONDS,
-                      })}
-                    </span>
-                  )}
-                </label>
-                      </div>
-                      <div className="confirm-actions"><button className="btn btn-accent" type="button" onClick={() => setSettingsOpen(false)}>{t('common.close')}</button></div>
-                    </div>
-                  </div>
-                </div>
-              </ModalPortal>
-            )}
+            <RoomSettingsModal
+              open={settingsOpen}
+              onClose={() => setSettingsOpen(false)}
+              presets={presets}
+              selectedPresetName={selectedPresetName}
+              presetName={presetName}
+              onPresetNameChange={setPresetName}
+              onApplyPreset={applyPreset}
+              onSavePreset={savePreset}
+              onDeletePreset={deletePreset}
+              allowSpectators={allowSpectators}
+              onAllowSpectatorsChange={setAllowSpectators}
+              verifiedEmailOnly={verifiedEmailOnly}
+              onVerifiedEmailOnlyChange={setVerifiedEmailOnly}
+              maxGuessesDraft={maxGuessesDraft}
+              onMaxGuessesDraftChange={(draft, valid) => {
+                setMaxGuessesDraft(draft);
+                if (valid !== null) setMaxGuesses(valid);
+              }}
+              maxGuessesValid={maxGuessesValid}
+              guessIntervalDraft={guessIntervalDraft}
+              onGuessIntervalDraftChange={(draft, valid) => {
+                setGuessIntervalDraft(draft);
+                if (valid !== null) setGuessIntervalSeconds(valid);
+              }}
+              guessIntervalValid={guessIntervalValid}
+              roundDurationDraft={roundDurationDraft}
+              onRoundDurationDraftChange={(draft, valid) => {
+                setRoundDurationDraft(draft);
+                if (valid !== null) setRoundDurationSeconds(valid);
+              }}
+              roundDurationValid={roundDurationValid}
+              advancedSettingsValid={advancedSettingsValid}
+            />
             <div style={{ textAlign: 'center', marginTop: 14 }}>
               <button
                 className="btn btn-lg"

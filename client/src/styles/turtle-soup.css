@@ -60,32 +60,6 @@ html .soup-mode-tabs [role='tab'][aria-selected='true'] { background: var(--text
   .soup-questions .game-rules-trigger { margin-top: 0; }
   .soup-history-scroll .soup-event { padding-block: .65rem; }
 }
-/* Wide screens show five columns; narrow screens use stacked compact rows. */
-.home-page .menu-grid {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-}
-.home-page .menu-grid .menu-card {
-  min-width: 0;
-  grid-column: auto;
-  overflow-wrap: anywhere;
-}
-@media (max-width: 900px) {
-  .home-page .menu-grid { grid-template-columns: minmax(0, 1fr); }
-  html .home-page .menu-grid .menu-card {
-    flex-direction: row;
-    justify-content: flex-start;
-    align-items: center;
-    min-height: 112px;
-    padding: 16px 18px;
-    gap: 14px;
-    text-align: left;
-  }
-  .home-page .menu-grid .menu-icon { flex: 0 0 auto; }
-  .home-page .menu-grid .menu-copy { min-width: 0; padding-right: 24px; text-align: left; }
-}
-@media (max-width: 400px) {
-  html .home-page .menu-grid .menu-card { min-height: 102px; padding: 14px; }
-}
 @media (max-width: 760px) {
   .soup-page .header-bar .title { white-space: normal; overflow: visible; max-width: none; line-height: 1.3; font-size: .9rem; }
   .soup-page .header-bar .title > svg { flex-shrink: 0; }

@@ -19,7 +19,7 @@ describe('HomeFriendLinks', () => {
     }]} />);
 
     await user.click(screen.getByRole('button', { name: '友情链接' }));
-    expect(screen.getByRole('heading', { name: '友情链接' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '友情链接' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /示例网站/ })).toHaveAttribute('href', 'https://example.com/');
     expect(screen.getByText('示例描述')).toBeInTheDocument();
 

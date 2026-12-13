@@ -1,3 +1,4 @@
+import '../styles/data-admin.css';
 import { useEffect, useRef, useState } from 'react';
 import { BarChart3, ChevronDown, ChevronLeft, ChevronRight, Play, Swords, User, Users } from 'lucide-react';
 import { useTranslation } from 'react-i18next';

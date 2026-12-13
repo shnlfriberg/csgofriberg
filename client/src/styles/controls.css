@@ -168,7 +168,7 @@
 }
 .language-select-option:hover,
 .language-select-option:focus-visible {
-  outline: none;
+  outline: 2px solid transparent;
   background: var(--card-soft);
   color: var(--text);
 }

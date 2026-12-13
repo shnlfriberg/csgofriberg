@@ -102,7 +102,7 @@ export function help(t: TFunction, h: Header) {
 function TeamMark({ image }: { image?: string }) {
   const [failed, setFailed] = useState(false);
   if (!image || failed) return <span className="grid-team-flag" aria-hidden="true">🚩</span>;
-  return <img src={'/api/grid/media/' + image} alt="" onError={() => setFailed(true)} />;
+  return <img src={'/api/grid/media/' + image} alt="" width={28} height={28} loading="lazy" decoding="async" onError={() => setFailed(true)} />;
 }
 
 export function Clue({ h, onClick }: { h: Header; onClick: () => void }) {
@@ -139,9 +139,9 @@ export function Clue({ h, onClick }: { h: Header; onClick: () => void }) {
       {h.kind === 'team' ? (
         <TeamMark key={h.image} image={h.image} />
       ) : h.image && h.kind !== 'country' ? (
-        <img alt="" src={'/api/grid/media/' + h.image} />
+        <img alt="" src={'/api/grid/media/' + h.image} width={28} height={28} loading="lazy" decoding="async" />
       ) : h.kind === 'country' && flags[playerNationality(h.value)] ? (
-        <img alt="" src={'/grid-flags/' + flags[playerNationality(h.value)] + '.png'} />
+        <img alt="" src={'/grid-flags/' + flags[playerNationality(h.value)] + '.png'} width={28} height={20} loading="lazy" decoding="async" />
       ) : (
         <Icon aria-hidden="true" size={21} />
       )}

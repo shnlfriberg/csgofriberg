@@ -11,7 +11,6 @@ import AdminApiTokens from '../components/admin/AdminApiTokens';
 import AdminReports from '../components/admin/AdminReports';
 import AdminPlayerChanges from '../components/admin/AdminPlayerChanges';
 import AdminScraperRuns from '../components/admin/AdminScraperRuns';
-import AdminLocation from '../components/admin/AdminLocation';
 import AdminDashboard from '../components/admin/AdminDashboard';
 import { OnlinePill, usePresence } from '../components/admin/AdminPresence';
 import { useAdminTab } from '../components/admin/useAdminTab';
@@ -33,6 +32,7 @@ import { createModulePreloader, type ModuleLoader } from '../routePreload';
 import '../styles/admin-console.css';
 
 const adminLoaders = {
+  location: () => import('../components/admin/AdminLocation'),
   'cs-chain': () => import('../cs-chain/Admin'),
   grid: () => import('../grid/Admin'),
   'card-link': () => import('../components/admin/AdminCardLink'),
@@ -47,7 +47,7 @@ type AdminModuleKey = keyof typeof adminLoaders;
 const adminPreloader = createModulePreloader<AdminModuleKey>(adminLoaders);
 
 function adminModuleKeyFor(section: AdminSection, tab?: string): AdminModuleKey | null {
-  if (section === 'cs-chain' || section === 'grid' || section === 'card-link') return section;
+  if (section === 'location' || section === 'cs-chain' || section === 'grid' || section === 'card-link') return section;
   if (section === 'timeline-sort') {
     const key = `timeline:${tab ?? 'events'}` as AdminModuleKey;
     return key in adminLoaders ? key : 'timeline:events';
@@ -55,6 +55,7 @@ function adminModuleKeyFor(section: AdminSection, tab?: string): AdminModuleKey 
   return null;
 }
 
+const AdminLocation = lazy(() => adminPreloader.load('location'));
 const ChainAdmin = lazy(() => adminPreloader.load('cs-chain'));
 const GridAdmin = lazy(() => adminPreloader.load('grid'));
 const timelinePages = {
@@ -318,7 +319,9 @@ export default function Admin() {
           {section === 'resources' && <AdminResourceVersion />}
           {(locationVisited || section === 'location') && (
             <div className="admin-keepalive" hidden={section !== 'location'}>
-              <AdminLocation visible={section === 'location'} tab={section === 'location' && tab ? tab as LocationTab : locationTab} />
+              <Suspense fallback={<p className="admin-loading" role="status">{t('common.loading')}</p>}>
+                <AdminLocation visible={section === 'location'} tab={section === 'location' && tab ? tab as LocationTab : locationTab} />
+              </Suspense>
             </div>
           )}
           {(cardVisited || section === 'card-link') && (

@@ -14,6 +14,8 @@ describe('lazy i18n bundles', () => {
 
       // Bulky mode-only and admin keys must NOT be statically bundled in resources.ts
       expect(translation.adminUi).toBeUndefined();
+      expect(translation.admin?.title).toBeTruthy();
+      expect(translation.admin?.searchPlayers).toBeUndefined();
       expect(translation.location?.batchCapture).toBeUndefined();
       expect(translation.location?.mergeTitle).toBeUndefined();
       expect(translation.card?.homeRules).toBeUndefined();
@@ -71,6 +73,7 @@ describe('lazy i18n bundles', () => {
       expect(t('soup.rulesText')).not.toBe('soup.rulesText');
       expect(t('adminUi.navLabel')).not.toBe('adminUi.navLabel');
       expect(t('adminUi.familyClassic')).not.toBe('adminUi.familyClassic');
+      expect(t('admin.searchPlayers')).not.toBe('admin.searchPlayers');
     }
   });
 

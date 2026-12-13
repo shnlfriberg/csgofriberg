@@ -28,7 +28,7 @@ describe('PersonalSettings', () => {
     renderWithProviders(<PersonalSettings />);
 
     await user.click(screen.getByRole('button', { name: '个人设置' }));
-    const motion = screen.getByRole('switch', { name: '动画效果' });
+    const motion = await screen.findByRole('switch', { name: '动画效果' });
     expect(motion).toBeChecked();
 
     await user.click(motion);
@@ -58,7 +58,7 @@ describe('PersonalSettings', () => {
     renderWithProviders(<PersonalSettings />);
 
     fireEvent.click(screen.getByRole('button', { name: '个人设置' }));
-    fireEvent.change(screen.getByPlaceholderText('可选，输入邮箱地址'), {
+    fireEvent.change(await screen.findByPlaceholderText('可选，输入邮箱地址'), {
       target: { value: 'tester@example.com' },
     });
     fireEvent.click(screen.getByRole('button', { name: '发送验证码' }));
@@ -83,7 +83,7 @@ describe('PersonalSettings', () => {
     renderWithProviders(<PersonalSettings />);
 
     fireEvent.click(screen.getByRole('button', { name: '个人设置' }));
-    const send = screen.getByRole('button', { name: '发送验证码' });
+    const send = await screen.findByRole('button', { name: '发送验证码' });
     expect(send).toBeEnabled();
     fireEvent.click(send);
 

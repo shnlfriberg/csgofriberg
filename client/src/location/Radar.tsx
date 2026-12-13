@@ -183,6 +183,9 @@ export default function Radar({
               key={`${radar}:${retry}`}
               src={radar}
               alt={map.name}
+              width={map.width}
+              height={map.height}
+              decoding="async"
               draggable={false}
               onError={() => setFailed(true)}
               onLoad={() => setFailed(false)}

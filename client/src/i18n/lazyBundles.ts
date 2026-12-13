@@ -28,7 +28,12 @@ const BUNDLE_LOADERS: Record<I18nBundleId, () => Promise<LocalizedBundle>> = {
   chain: () => import('../cs-chain/messages').then((m) => m.chainMessages as LocalizedBundle),
   grid: () => import('../grid/messages').then((m) => m.gridMessages as LocalizedBundle),
   soup: () => import('./turtleSoup').then((m) => m.turtleSoupTranslations as LocalizedBundle),
-  adminUi: () => import('./adminUi').then((m) => m.adminUiTranslations as LocalizedBundle),
+  adminUi: () =>
+    Promise.all([import('./adminUi'), import('./admin')]).then(([ui, admin]) => ({
+      zh: { ...ui.adminUiTranslations.zh, __admin: admin.adminTranslations.zh },
+      en: { ...ui.adminUiTranslations.en, __admin: admin.adminTranslations.en },
+      ja: { ...ui.adminUiTranslations.ja, __admin: admin.adminTranslations.ja },
+    })),
 };
 
 const loaded = new Set<I18nBundleId>();
@@ -42,7 +47,13 @@ function loadSingleBundle(id: I18nBundleId): Promise<void> {
   const task = BUNDLE_LOADERS[id]()
     .then((dict) => {
       for (const lang of supportedLanguages) {
-        i18n.addResourceBundle(lang, 'translation', { [id]: dict[lang] }, true, true);
+        const entry = dict[lang];
+        if (id === 'adminUi' && entry && '__admin' in entry) {
+          const { __admin, ...adminUiDict } = entry;
+          i18n.addResourceBundle(lang, 'translation', { adminUi: adminUiDict, admin: __admin }, true, true);
+        } else {
+          i18n.addResourceBundle(lang, 'translation', { [id]: entry }, true, true);
+        }
       }
       loaded.add(id);
     })

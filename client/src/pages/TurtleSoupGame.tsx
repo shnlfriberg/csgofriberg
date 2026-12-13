@@ -1,3 +1,5 @@
+import '../styles/entertainment.css';
+import '../styles/turtle-soup.css';
 import GameRules from '../components/GameRules';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';

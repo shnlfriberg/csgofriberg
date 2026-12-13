@@ -15,6 +15,7 @@ import { requestId } from '../utils/requestId';
 import { Clue, clue, help } from './Clue';
 import PlayerPicker from './PlayerPicker';
 import type { Details, Game, Header, Summary } from './types';
+import '../styles/entertainment.css';
 import './grid.css';
 
 function Popup({ title, close, children }: { title: string; close: () => void; children: React.ReactNode }) {
@@ -386,7 +387,15 @@ export default function Board({
                         }}
                       >
                         {!hide && p?.hasPhoto && (
-                          <img className="grid-face" alt="" src={playerPhotoUrl(p.id, g.rosterVersion)} />
+                          <img
+                            className="grid-face"
+                            alt=""
+                            src={playerPhotoUrl(p.id, g.rosterVersion)}
+                            width={64}
+                            height={64}
+                            loading="lazy"
+                            decoding="async"
+                          />
                         )}
                         {m ? (
                           <span className="grid-mark">

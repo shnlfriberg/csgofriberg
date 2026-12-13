@@ -374,6 +374,7 @@
 .location-photo-dialog {
   max-width: 96vw;
   max-height: 94vh;
+  max-height: 94dvh;
   padding: 0;
   border: 0;
   background: #101417;
@@ -386,6 +387,7 @@
   display: block;
   max-width: 94vw;
   max-height: 92vh;
+  max-height: 92dvh;
 }
 .location-dialog-close {
   position: absolute;

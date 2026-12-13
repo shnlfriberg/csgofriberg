@@ -64,7 +64,7 @@ describe('community question UI', () => {
     renderAtRoute(<LocationSubmission />);
     expect(screen.getByRole('button', { name: '提交投稿' })).toBeDisabled();
     await userEvent.click(screen.getByRole('button', { name: '个人设置' }));
-    expect(screen.getByRole('dialog', { name: '个人设置' })).toBeVisible();
+    expect(await screen.findByRole('dialog', { name: '个人设置' })).toBeVisible();
     expect(post).not.toHaveBeenCalled();
   });
   it('shows persistent rules and requires a cropped image and object pin for verified accounts', async () => {

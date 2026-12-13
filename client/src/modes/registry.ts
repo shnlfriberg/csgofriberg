@@ -49,6 +49,7 @@ export type PresenceModeKey = keyof PresenceModes;
 export const MODE_ROUTE_LOADERS = {
   singleGame: () => import('../pages/SingleGame'),
   dailyChallenge: () => import('../pages/DailyChallenge'),
+  multiLobby: () => import('../pages/MultiLobby'),
   multiRoom: () => import('../pages/MultiRoom'),
   locationMenu: withI18n(['location'], () => import('../pages/LocationMenu')),
   locationGame: withI18n(['location'], () => import('../pages/LocationGame')),
@@ -64,7 +65,19 @@ export const MODE_ROUTE_LOADERS = {
 } as const satisfies Record<string, LazyComponentLoader>;
 
 export type ModeRouteKey = keyof typeof MODE_ROUTE_LOADERS;
-export type CoreRouteKey = 'search' | 'stats' | 'leaderboard' | 'entertainment' | 'admin';
+export type CoreRouteKey =
+  | 'login'
+  | 'emailVerify'
+  | 'passwordReset'
+  | 'singleLobby'
+  | 'dailyLobby'
+  | 'announcements'
+  | 'notFound'
+  | 'search'
+  | 'stats'
+  | 'leaderboard'
+  | 'entertainment'
+  | 'admin';
 export type AnyRouteKey = ModeRouteKey | CoreRouteKey;
 
 export interface ModeRouteDescriptor {
@@ -169,15 +182,15 @@ const presenceItems = (keys: readonly PresenceModeKey[]): readonly PresenceItemD
 export const GAME_MODES: readonly GameModeDescriptor[] = [
   {
     id: 'classic',
-    routeKeys: ['singleGame', 'dailyChallenge', 'multiRoom'],
+    routeKeys: ['singleGame', 'dailyChallenge', 'multiLobby', 'multiRoom'],
     routes: [
       { key: 'singleGame', match: /^\/single\/[^/]+$/ },
       { key: 'dailyChallenge', match: /^\/daily\/[^/]+$/ },
+      { key: 'multiLobby', match: '/multi', nextLevel: ['multiRoom'] },
       { key: 'multiRoom', match: '/multi/room' },
     ],
     hubPreloadHints: [
       { path: '/single', nextLevel: ['singleGame'] },
-      { path: '/multi', nextLevel: ['multiRoom'] },
     ],
     statsTab: {
       order: 1,

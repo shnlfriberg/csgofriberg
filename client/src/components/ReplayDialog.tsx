@@ -1,3 +1,4 @@
+import '../styles/data-admin.css';
 import SoupLog from './SoupLog';
 import type { SoupEvent } from '../turtleSoup';
 import { useEffect, useId, useRef, useState } from 'react';

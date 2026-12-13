@@ -37,6 +37,7 @@ import type {
   MapDefinition,
   RoomView,
 } from '../location/types';
+import '../styles/entertainment.css';
 import '../styles/location.css';
 
 const RESYNC_THROTTLE_MS = 15_000;

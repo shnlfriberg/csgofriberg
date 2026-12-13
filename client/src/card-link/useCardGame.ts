@@ -111,33 +111,26 @@ export function useCardGame(id: string | null, solo = false, daily = false) {
       clearTimeout(retryTimer);
       setRealtimeReady(false);
       void (async () => {
-        const response = await new Promise<{ ok: boolean; data?: View; code?: string }>((resolve, reject) => {
-          socket.timeout(10000).emit('card-link:watch', { id },
-            (error: unknown, result: { ok: boolean; data?: View; code?: string }) => error ? reject(error) : resolve(result));
-        });
+        const data = await roomAction<View>('card-link:watch', { id });
         if (!current() || request !== sequence) return;
-        if (response?.ok && response.data) {
-          apply(response.data);
-          if (multiplayer && !directoryLoaded) {
-            void roomAction<{ players: Directory }>('card-link:directory', { id }).then(data => {
-              if (!current()) return;
-              directoryLoaded = true;
-              setDirectory(data.players);
-            }).catch(error => { if (current()) setError(errMsg(error)); });
-          }
-          attempts = 0;
-          setConnectionError('');
-          setRealtimeReady(true);
-          return;
+        apply(data);
+        if (multiplayer && !directoryLoaded) {
+          void roomAction<{ players: Directory }>('card-link:directory', { id }).then((dir) => {
+            if (!current()) return;
+            directoryLoaded = true;
+            setDirectory(dir.players);
+          }).catch((err) => { if (current()) setError(errMsg(err)); });
         }
-        throw { isAxiosError: true, response: { data: { code: response?.code || 'NETWORK_ERROR' } } };
-      })().catch(async error => {
+        attempts = 0;
+        setConnectionError('');
+        setRealtimeReady(true);
+      })().catch(async (error: { code?: string; response?: { data?: { code?: string } } }) => {
         if (!current() || request !== sequence) return;
         setConnectionError(errMsg(error));
         attempts++;
         if (attempts > 3) return;
-        const code = error?.response?.data?.code;
-        if (['CARD_MATCH_NOT_FOUND', 'CARD_ROOM_UNAVAILABLE', 'FORBIDDEN'].includes(code)) {
+        const code = error?.code ?? error?.response?.data?.code;
+        if (code && ['CARD_MATCH_NOT_FOUND', 'CARD_ROOM_UNAVAILABLE', 'FORBIDDEN'].includes(code)) {
           setUnavailable(true);
           return;
         }

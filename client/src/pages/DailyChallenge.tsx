@@ -1,3 +1,4 @@
+import '../styles/daily.css';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDailyPresence } from '../hooks/useDailyPresence';
 import { useSecondTicker } from '../hooks/useCountdown';

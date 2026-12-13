@@ -1,3 +1,4 @@
+import '../styles/daily.css';
 import { useEffect, useId, useState } from 'react';
 import { Trophy } from 'lucide-react';
 import { useTranslation } from 'react-i18next';

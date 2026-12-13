@@ -47,6 +47,13 @@ describe('routePreload', () => {
 
   describe('matchRouteKey', () => {
     it('maps lazy routes including params, query strings, and trailing slashes', () => {
+      expect(matchRouteKey('/login')).toBe('login');
+      expect(matchRouteKey('/email-verify')).toBe('emailVerify');
+      expect(matchRouteKey('/password-reset')).toBe('passwordReset');
+      expect(matchRouteKey('/single')).toBe('singleLobby');
+      expect(matchRouteKey('/daily')).toBe('dailyLobby');
+      expect(matchRouteKey('/multi')).toBe('multiLobby');
+      expect(matchRouteKey('/announcement')).toBe('announcements');
       expect(matchRouteKey('/search')).toBe('search');
       expect(matchRouteKey('/single/normal')).toBe('singleGame');
       expect(matchRouteKey('/daily/hard/')).toBe('dailyChallenge');
@@ -72,18 +79,21 @@ describe('routePreload', () => {
 
     it('returns null for statically bundled routes and external urls', () => {
       expect(matchRouteKey('/')).toBeNull();
-      expect(matchRouteKey('/single')).toBeNull();
-      expect(matchRouteKey('/daily')).toBeNull();
-      expect(matchRouteKey('/multi')).toBeNull();
-      expect(matchRouteKey('/login')).toBeNull();
-      expect(matchRouteKey('/announcement')).toBeNull();
       expect(matchRouteKey('https://example.com/search')).toBeNull();
     });
   });
 
   describe('getNextLevelRoutes', () => {
     it('returns immediate next-level lazy routes for hub and lobby pages without admin', () => {
-      expect(getNextLevelRoutes('/')).toEqual(['entertainment', 'search', 'stats', 'leaderboard']);
+      expect(getNextLevelRoutes('/')).toEqual([
+        'dailyLobby',
+        'singleLobby',
+        'multiLobby',
+        'entertainment',
+        'search',
+        'stats',
+        'leaderboard',
+      ]);
       expect(getNextLevelRoutes('/')).not.toContain('admin');
       expect(getNextLevelRoutes('/single')).toEqual(['singleGame']);
       expect(getNextLevelRoutes('/daily')).toEqual(['dailyChallenge', 'timelineSort', 'grid']);

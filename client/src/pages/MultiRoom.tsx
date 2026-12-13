@@ -1,36 +1,23 @@
-import { Ref, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Globe,
   Crown,
-  WifiOff,
-  Check,
-  Hourglass,
   Swords,
   DoorOpen,
-  Play,
   Eye,
   EyeOff,
-  Timer,
   SkipForward,
-  X,
   CircleAlert,
-  AlertTriangle,
   Trophy,
   ChevronLeft,
   ChevronRight,
-  ArrowUp,
-  ArrowDown,
-  CheckCircle2,
 } from 'lucide-react';
 import Page from '../components/Page';
-import GuessBoard from '../components/GuessBoard';
 import GuessInputBar from '../components/GuessInputBar';
-import AnswerOverlay, { AnswerInfo } from '../components/AnswerOverlay';
 import { getSocket } from '../api/socket';
-import { useCountdown } from '../hooks/useCountdown';
 import { translate } from '../i18n/messages';
-import {
+import type {
   GuessFeedback,
   MultiplayerGuessFeedback,
   RoomPatch,
@@ -39,53 +26,40 @@ import {
 } from '../types';
 import { useConfirm } from '../components/ConfirmDialog';
 import { toast } from '../components/Toast';
-import { Trans, useTranslation } from 'react-i18next';
-import type { TFunction } from 'i18next';
+import { useTranslation } from 'react-i18next';
 import { difficultyLabel } from '../utils/difficulty';
 import PlayerStatsDialog, { type PlayerStatsView } from '../components/PlayerStatsDialog';
-import ModalPortal from '../components/ModalPortal';
-import { lockBodyScroll } from '../utils/scrollLock';
 import { requestId } from '../utils/requestId';
+import MatchReportDialog from '../multi/MatchReportDialog';
+import {
+  CompactPlayers,
+  Countdown,
+  GuessCooldownStatus,
+  PlayerBoard,
+  Relay2v2Boards,
+  RelayBoard,
+} from '../multi/RoomBoards';
+import RoomWaitingView from '../multi/RoomWaitingView';
+import RoomOverlays from '../multi/RoomOverlays';
+import {
+  DEFAULT_ROUND_DURATION_MS,
+  type AnnotatedGuess,
+  type GuessAck,
+  type LeaveRoomAck,
+  type MatchOver,
+  type PlayerStatsAck,
+  type RelayAbort,
+  type RoomAck,
+  type RoomStateProbe,
+  type RoundOver,
+  type ServerClockAnchor,
+  type SocketErrorAck,
+} from '../multi/types';
 
-interface RoundOver {
-  winnerKey: string | null;
-  winnerTeam?: 'a' | 'b' | null;
-  reason: string;
-  nextRoundAt: number | null;
-  answer: AnswerInfo | null;
-}
-
-interface MatchOver {
-  winnerKey: string | null;
-  winnerTeam?: 'a' | 'b' | null;
-  reason: string;
-  answer: AnswerInfo | null;
-}
-
-interface RelayAbort {
-  reason: 'player_left' | 'disconnect_timeout';
-  playerKey: string;
-}
-
-interface RoomStateProbe {
-  roomId: string;
-  roundId: number;
-  stateVersion: number;
-  status: RoomState['status'];
-  gameMode: 'classic' | 'relay' | 'relay2v2';
-  currentTurnKey: string | null;
-}
-
-const DEFAULT_ROUND_DURATION_MS = 120_000;
 const NEXT_ROUND_DELAY_MS = 6_000;
 const RELAY_STATE_PROBE_INTERVAL_MS = 3_000;
 const RELAY_STATE_PROBE_TIMEOUT_MS = 5_000;
 const RESYNC_THROTTLE_MS = 1_500;
-
-interface ServerClockAnchor {
-  serverNow: number;
-  clientNow: number;
-}
 
 function createClockAnchor(value: unknown): ServerClockAnchor | null {
   const serverNow = Number(value);
@@ -102,13 +76,6 @@ function localDeadline(timestamp: unknown, anchor: ServerClockAnchor | null): nu
 
 function isVisibleGuess(feedback: MultiplayerGuessFeedback): feedback is GuessFeedback {
   return !('hidden' in feedback);
-}
-
-function matchmakingAverageClass(value: number | null | undefined): string {
-  if (value == null) return '';
-  if (value < 3.5) return ' matchmaking-average-low';
-  if (value <= 4.5) return ' matchmaking-average-medium';
-  return ' matchmaking-average-high';
 }
 
 export function resolveGuessCooldownMs(serverValue: unknown, roomValue: number): number {
@@ -150,219 +117,6 @@ function applyRoomPatchState(current: RoomState, patch: RoomPatch): RoomState {
   };
 }
 
-function matchOverReason(
-  result: MatchOver,
-  viewerKey: string,
-  isSpectator: boolean,
-  t: TFunction
-): string {
-  if (result.reason === 'score') return t('multi.matchReasons.score');
-  if (result.reason === 'draw') return t('common.draw');
-  if (result.reason === 'last_player_standing') return t('multi.matchReasons.lastPlayerStanding');
-  if (result.reason === 'opponent_left') {
-    if (isSpectator) return t('multi.matchReasons.sideLeft');
-    return result.winnerKey === viewerKey ? t('multi.matchReasons.opponentLeft') : t('multi.matchReasons.selfLeft');
-  }
-  if (result.reason === 'disconnect_timeout') {
-    if (result.winnerKey == null) return t('multi.matchReasons.bothDisconnected');
-    if (isSpectator) return t('multi.matchReasons.sideTimeout');
-    return result.winnerKey === viewerKey ? t('multi.matchReasons.opponentTimeout') : t('multi.matchReasons.selfTimeout');
-  }
-  return result.reason;
-}
-
-const ROUND_OVER_REASON: Record<string, string> = {
-  guessed: 'multi.roundReasons.guessed',
-  exhausted: 'multi.roundReasons.exhausted',
-  timeout: 'multi.roundReasons.timeout',
-  skipped: 'multi.roundReasons.skipped',
-  surrender: 'multi.roundReasons.surrender',
-};
-
-/** 使用浏览器单调时钟显示服务端校准后的截止时间。 */
-function Countdown({ deadline, onExpire }: { deadline: number | null; onExpire?: () => void }) {
-  const wallDeadline = useMemo(
-    () => (deadline ? Date.now() + (deadline - performance.now()) : null),
-    [deadline],
-  );
-  const left = useCountdown(wallDeadline);
-  const onExpireRef = useRef(onExpire);
-  onExpireRef.current = onExpire;
-  const expiredRef = useRef(false);
-
-  useEffect(() => {
-    expiredRef.current = false;
-    if (!deadline) return;
-    const remaining = deadline - performance.now();
-    if (remaining <= 0) {
-      expiredRef.current = true;
-      onExpireRef.current?.();
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      if (!expiredRef.current) {
-        expiredRef.current = true;
-        onExpireRef.current?.();
-      }
-    }, remaining);
-    return () => window.clearTimeout(timer);
-  }, [deadline]);
-
-  if (!deadline) return null;
-  const m = Math.floor(left / 60);
-  const s = left % 60;
-  return (
-    <span className={`countdown ${left <= 15 ? 'urgent' : ''}`}>
-      <Timer size={15} />
-      {m}:{String(s).padStart(2, '0')}
-    </span>
-  );
-}
-
-function GuessCooldownStatus({ until }: { until: number }) {
-  const { t } = useTranslation();
-  const [remaining, setRemaining] = useState(() => Math.max(0, until - performance.now()));
-  useEffect(() => {
-    let timer: number | undefined;
-    const schedule = () => {
-      window.clearTimeout(timer);
-      const next = Math.max(0, until - performance.now());
-      setRemaining(next);
-      if (next <= 0) return;
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      timer = window.setTimeout(schedule, Math.min(100, next));
-    };
-    const onVisibility = () => schedule();
-    schedule();
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener('visibilitychange', onVisibility);
-    };
-  }, [until]);
-  if (remaining <= 0) return null;
-  return <>{t('multi.cooldown', { seconds: (remaining / 1000).toFixed(1) })}</>;
-}
-
-function PlayerBoard({
-  player,
-  room,
-  title,
-  isSelf = false,
-  endRef,
-}: {
-  player: RoomPlayer;
-  room: RoomState;
-  title: string;
-  isSelf?: boolean;
-  endRef?: Ref<HTMLDivElement>;
-}) {
-  const { t } = useTranslation();
-  return (
-    <div className={`card player-board${isSelf ? ' player-board-self' : ' player-board-opponent'}`} style={{ margin: 0 }}>
-      <h3>
-        {title}
-        <span className="muted" style={{ fontWeight: 400 }}>
-          {player.guessCount}/{room.maxGuesses}
-        </span>
-        {!player.connected && (
-          <span className="badge red">
-            <WifiOff size={12} />
-            {t('multi.offline')}
-          </span>
-        )}
-        {player.skipped && <span className="badge"><SkipForward size={12} />{t('multi.roundSkipped')}</span>}
-      </h3>
-      {player.guesses.length ? (
-        <GuessBoard guesses={player.guesses} />
-      ) : (
-        <p className="muted">{t('multi.noGuesses')}</p>
-      )}
-      {endRef && <div className="guess-list-end" ref={endRef} aria-hidden="true" />}
-    </div>
-  );
-}
-
-function CompactFeedback({ feedback }: { feedback: MultiplayerGuessFeedback | undefined }) {
-  const attributes = feedback ? [
-    { level: feedback.correct ? 'correct' : 'wrong' },
-    feedback.attributes.team,
-    feedback.attributes.nationality,
-    feedback.attributes.age,
-    feedback.attributes.role,
-    feedback.attributes.majorChampionships,
-    feedback.attributes.majorAppearances,
-    feedback.attributes.isActive,
-  ] : [];
-  return (
-    <span className="compact-feedback" aria-hidden="true">
-      {attributes.length
-        ? attributes.map((attribute, index) => (
-            <i key={index} className={attribute.level}>
-              {'hint' in attribute && attribute.hint === 'higher' && <ArrowUp />}
-              {'hint' in attribute && attribute.hint === 'lower' && <ArrowDown />}
-            </i>
-          ))
-        : Array.from({ length: 8 }, (_, index) => <i key={index} className="empty" />)}
-    </span>
-  );
-}
-
-function CompactPlayers({
-  players,
-  room,
-  expandedKeys,
-  onToggle,
-}: {
-  players: RoomPlayer[];
-  room: RoomState;
-  expandedKeys: ReadonlySet<string>;
-  onToggle: (key: string) => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <section className="compact-players" aria-label={t('multi.otherPlayers')}>
-      {players.map((player, index) => {
-        const expanded = expandedKeys.has(player.key);
-        const latest = player.guesses.at(-1);
-        return (
-          <div className={`compact-player${player.eliminated ? ' compact-player-eliminated' : ''}`} key={player.key}>
-            <button
-              type="button"
-              className="compact-player-row"
-              aria-expanded={expanded}
-              onClick={() => onToggle(player.key)}
-            >
-              <span className="compact-player-rank">{index + 1}</span>
-              <span className="compact-player-name" title={player.name}>{player.name}</span>
-              <strong className="compact-player-score">{player.score}</strong>
-              <span className="compact-player-count">{player.guessCount}/{room.maxGuesses}</span>
-              <CompactFeedback feedback={latest} />
-              <span className="compact-player-state">
-                {player.eliminated
-                  ? t('multi.eliminated')
-                  : !player.connected
-                    ? t('multi.offline')
-                    : player.skipped
-                      ? t('multi.roundSkipped')
-                      : ''}
-              </span>
-              <ChevronRight className={expanded ? 'expanded' : ''} size={16} />
-            </button>
-            {expanded && (
-              <div className="compact-player-detail">
-                {player.guesses.length
-                  ? <GuessBoard guesses={player.guesses} />
-                  : <p className="muted">{t('multi.noGuesses')}</p>}
-              </div>
-            )}
-          </div>
-        );
-      })}
-    </section>
-  );
-}
-
 export default function MultiRoom() {
   const { t } = useTranslation();
   const [room, setRoom] = useState<RoomState | null>(null);
@@ -382,7 +136,6 @@ export default function MultiRoom() {
   const [reportOpen, setReportOpen] = useState(false);
   const [reportDescription, setReportDescription] = useState('');
   const [reportBusy, setReportBusy] = useState(false);
-  const reportDialogRef = useRef<HTMLDivElement>(null);
   const [inputFocused, setInputFocused] = useState(false);
   const [guessCooldownUntil, setGuessCooldownUntil] = useState(0);
   const [roundDeadline, setRoundDeadline] = useState<number | null>(null);
@@ -446,8 +199,9 @@ export default function MultiRoom() {
     if (!state.matchResult) {
       setMatchOverVisible(false);
       setReplayRoundIndex(null);
+    } else if (!hadMatchResult) {
+      setMatchOverVisible(true);
     }
-    else if (!hadMatchResult) setMatchOverVisible(true);
     if (state.players.every((player) => player.connected)) setOfflineNote('');
   }, []);
 
@@ -456,7 +210,7 @@ export default function MultiRoom() {
     if (!force && now - lastSyncAtRef.current < RESYNC_THROTTLE_MS) return;
     lastSyncAtRef.current = now;
     const sequence = ++syncSequenceRef.current;
-    socket.emit('room:sync', {}, (res: any) => {
+    socket.emit('room:sync', {}, (res?: RoomAck) => {
       if (sequence !== syncSequenceRef.current) return;
       if (res?.selfKey) setMyKey(res.selfKey);
       if (res?.room) applyRoomSnapshot(res.room, true, res.serverNow);
@@ -712,7 +466,7 @@ export default function MultiRoom() {
     // 主动向服务端同步一次房间状态;确认不在任何房间才回大厅
     lastSyncAtRef.current = Date.now();
     const initialSequence = ++syncSequenceRef.current;
-    socket.emit('room:sync', {}, (res: any) => {
+    socket.emit('room:sync', {}, (res?: RoomAck) => {
       if (initialSequence !== syncSequenceRef.current) return;
       if (res?.selfKey) setMyKey(res.selfKey);
       if (res?.room) applyRoomSnapshot(res.room, true, res.serverNow);
@@ -727,7 +481,7 @@ export default function MultiRoom() {
       socket.off('round:start', onRoundStart);
       socket.off('round:over', onRoundOver);
       socket.off('match:over', onMatchOver);
-    socket.off('relay:aborted', onRelayAborted);
+      socket.off('relay:aborted', onRelayAborted);
       socket.off('match:ready-ended', onReadyEnded);
       socket.off('match:rematch:update', onRematchUpdate);
       socket.off('player:offline', onOffline);
@@ -772,7 +526,7 @@ export default function MultiRoom() {
         ackTimer = undefined;
         scheduleProbe();
       }, RELAY_STATE_PROBE_TIMEOUT_MS);
-      socket.emit('room:state-probe', {}, (res?: RoomStateProbe & { code?: string }) => {
+      socket.emit('room:state-probe', {}, (res?: RoomStateProbe & SocketErrorAck) => {
         if (stopped || settled) return;
         settled = true;
         if (ackTimer !== undefined) window.clearTimeout(ackTimer);
@@ -805,7 +559,7 @@ export default function MultiRoom() {
   }, [room?.gameMode, room?.id, room?.status, syncRoom]);
 
   const emit = (event: string, payload: unknown = {}) => {
-    getSocket().emit(event, payload, (res: any) => {
+    getSocket().emit(event, payload, (res?: RoomAck) => {
       if (res?.code) toast.error(translate(res.code));
       if (res?.room) applyRoomSnapshot(res.room);
     });
@@ -835,7 +589,7 @@ export default function MultiRoom() {
       playerId,
       roundId: current.roundId,
       eventId: requestId(),
-    }, (res: any) => {
+    }, (res?: GuessAck) => {
       if (settled) return;
       window.clearTimeout(timer);
       if (res?.room) applyRoomSnapshot(res.room);
@@ -899,15 +653,15 @@ export default function MultiRoom() {
     })) return;
     setLeaving(true);
     const socket = getSocket();
-    const result = await new Promise<any>((resolve) => {
+    const result = await new Promise<LeaveRoomAck>((resolve) => {
       let settled = false;
-      const finish = (value: any) => {
+      const finish = (value: LeaveRoomAck) => {
         if (settled) return;
         settled = true;
         resolve(value);
       };
       const timer = window.setTimeout(() => finish({ code: 'NETWORK_ERROR' }), 5_000);
-      socket.emit('room:leave', {}, (res: any) => {
+      socket.emit('room:leave', {}, (res?: LeaveRoomAck) => {
         window.clearTimeout(timer);
         finish(res ?? { ok: true });
       });
@@ -952,7 +706,7 @@ export default function MultiRoom() {
       tone: 'warning',
     })) return;
     setSkipBusy(true);
-    getSocket().emit('game:skip-round', { roundId: current.roundId }, (res: any) => {
+    getSocket().emit('game:skip-round', { roundId: current.roundId }, (res?: RoomAck) => {
       setSkipBusy(false);
       if (res?.room) applyRoomSnapshot(res.room);
       if (res?.code === 'NO_ACTIVE_ROUND' || res?.code === 'STALE_ROUND') {
@@ -975,7 +729,7 @@ export default function MultiRoom() {
       toast.error(translate('NETWORK_ERROR'));
       syncRoom(socket);
     }, 5_000);
-    socket.emit(event, payload, (res: any) => {
+    socket.emit(event, payload, (res?: SocketErrorAck) => {
       if (settled) return;
       settled = true;
       window.clearTimeout(timer);
@@ -1010,6 +764,7 @@ export default function MultiRoom() {
   useEffect(() => {
     if (guessInputDisabled) setInputFocused(false);
   }, [guessInputDisabled]);
+
   const viewFinishedMatch = () => {
     if (!room?.matchReplay) {
       setMatchOverVisible(false);
@@ -1018,6 +773,7 @@ export default function MultiRoom() {
     setMatchOverVisible(false);
     setReplayRoundIndex(0);
   };
+
   const viewPlayerStats = (player: RoomPlayer) => {
     if (statsLoadingKey) return;
     if (opponentPreview?.displayId === player.name) {
@@ -1033,7 +789,7 @@ export default function MultiRoom() {
       setStatsLoadingKey('');
       toast.error(translate('NETWORK_ERROR'));
     }, 5_000);
-    socket.emit('room:player-stats', { playerKey: player.key }, (res: any) => {
+    socket.emit('room:player-stats', { playerKey: player.key }, (res?: PlayerStatsAck) => {
       if (settled) return;
       settled = true;
       window.clearTimeout(timer);
@@ -1042,7 +798,7 @@ export default function MultiRoom() {
         toast.error(translate(res.code));
         return;
       }
-      if (!res?.stats || res.playerKey !== player.key) {
+      if (!res?.stats || !res.displayId || res.playerKey !== player.key) {
         toast.error(translate('INTERNAL_ERROR'));
         return;
       }
@@ -1071,7 +827,7 @@ export default function MultiRoom() {
   const submitReport = () => {
     if (reportBusy || !room?.matchmaking || !opponent) return;
     setReportBusy(true);
-    getSocket().emit('match:report', { description: reportDescription.trim() }, (res: any) => {
+    getSocket().emit('match:report', { description: reportDescription.trim() }, (res?: SocketErrorAck) => {
       setReportBusy(false);
       if (res?.code) {
         toast.error(translate(res.code));
@@ -1084,34 +840,7 @@ export default function MultiRoom() {
     });
   };
 
-  useEffect(() => {
-    if (!reportOpen) return;
-    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const unlockScroll = lockBodyScroll();
-    const focusDialog = () => reportDialogRef.current?.querySelector<HTMLElement>('textarea, button, [href], input, select, [tabindex]:not([tabindex="-1"])')?.focus();
-    const frame = window.requestAnimationFrame(focusDialog);
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        setReportOpen(false);
-        return;
-      }
-      if (event.key !== 'Tab') return;
-      const focusable = reportDialogRef.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [href], [tabindex]:not([tabindex="-1"])');
-      if (!focusable?.length) return;
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.cancelAnimationFrame(frame);
-      unlockScroll();
-      document.removeEventListener('keydown', onKeyDown);
-      if (previousFocus?.isConnected) previousFocus.focus();
-    };
-  }, [reportOpen]);
+  const closeReport = useCallback(() => setReportOpen(false), []);
 
   useEffect(() => {
     if (!room?.matchmaking || room.status !== 'waiting' || !opponent) {
@@ -1119,8 +848,8 @@ export default function MultiRoom() {
       return;
     }
     let cancelled = false;
-    getSocket().emit('room:player-stats', { playerKey: opponent.key }, (res: any) => {
-      if (cancelled || res?.code || !res?.stats || res.playerKey !== opponent.key) return;
+    getSocket().emit('room:player-stats', { playerKey: opponent.key }, (res?: PlayerStatsAck) => {
+      if (cancelled || res?.code || !res?.stats || !res.displayId || res.playerKey !== opponent.key) return;
       setOpponentPreview({ displayId: res.displayId, stats: res.stats });
     });
     return () => {
@@ -1209,7 +938,7 @@ export default function MultiRoom() {
   const displayedRightPlayer = rightPlayer && replayRound
     ? { ...rightPlayer, guessCount: replayRound.opponent.guesses.length, guesses: replayRound.opponent.guesses }
     : rightPlayer;
-  const displayedRelayGuesses = room.gameMode === 'relay'
+  const displayedRelayGuesses: AnnotatedGuess[] = room.gameMode === 'relay'
     ? replayRound
       ? (replayRound.sharedGuesses ?? []).map((guess) => ({
           feedback: guess.feedback,
@@ -1240,11 +969,7 @@ export default function MultiRoom() {
         feedback: guess.feedback,
         label: room.players.find((player) => player.key === guess.actorKey)?.name ?? '-',
         tone: guess.actorKey === myKey ? 'self' as const : 'other' as const,
-      }))])) as Record<'a' | 'b', Array<{
-        feedback: MultiplayerGuessFeedback;
-        label: string;
-        tone: 'self' | 'other';
-      }>>;
+      }))])) as Record<'a' | 'b', AnnotatedGuess[]>;
 
   return (
     <Page
@@ -1253,7 +978,7 @@ export default function MultiRoom() {
         ? t('multi.relayRoomTitle', { rounds: room.totalRounds ?? 3 })
         : room.gameMode === 'relay2v2'
           ? t('multi.relay2v2Mode')
-        : t('multi.roomTitle', { bo: room.boType })}
+          : t('multi.roomTitle', { bo: room.boType })}
       icon={<Globe size={17} />}
       actions={
         <div className="room-actions">
@@ -1313,9 +1038,9 @@ export default function MultiRoom() {
               : t('multi.relayStatus', { solved: room.relaySolvedRounds, total: room.totalRounds, round: room.round })
             : room.gameMode === 'relay2v2'
               ? t('multi.teamScore', { a: displayedTeamScores?.a ?? 0, b: displayedTeamScores?.b ?? 0 })
-            : room.status === 'waiting'
-              ? t('multi.waitingStatus', { database: difficultyLabel(t, room.dbType), wins: room.winsNeeded })
-              : t('multi.playingStatus', { round: room.round, wins: room.winsNeeded })}
+              : room.status === 'waiting'
+                ? t('multi.waitingStatus', { database: difficultyLabel(t, room.dbType), wins: room.winsNeeded })
+                : t('multi.playingStatus', { round: room.round, wins: room.winsNeeded })}
           {room.status === 'waiting' && room.verifiedOnly && (
             <span className="badge amber">{t('multi.verifiedRoomOnly')}</span>
           )}
@@ -1365,33 +1090,39 @@ export default function MultiRoom() {
             </span>
           ))}
         </div>
-      ) : <div className="card score-bar">
-        <span className="player-name score-bar-player-left">
-          {room.gameMode === 'relay2v2' ? (
-            <span className="player-id-text">{t('multi.blueTeam')}</span>
-          ) : <>
-            {leftPlayer?.key === room.hostKey && <Crown size={16} color="var(--warning)" />}
-            <span className="player-id-text">{leftPlayer?.name ?? '-'}</span>
-            {statsButton(leftPlayer)}
-          </>}
-        </span>
-        <span className="score">
-          {room.gameMode === 'relay'
-            ? t('multi.relayProgress', { solved: room.relaySolvedRounds, total: room.totalRounds })
-            : room.gameMode === 'relay2v2'
-              ? `${displayedTeamScores?.a ?? 0} : ${displayedTeamScores?.b ?? 0}`
-            : `${leftPlayer?.score ?? 0} : ${rightPlayer?.score ?? 0}`}
-        </span>
-        <span className="player-name score-bar-player-right">
-          {room.gameMode === 'relay2v2' ? (
-            <span className="player-id-text">{t('multi.redTeam')}</span>
-          ) : <>
-            {rightPlayer?.key === room.hostKey && <Crown size={16} color="var(--warning)" />}
-            <span className="player-id-text">{rightPlayer?.name ?? t('multi.waitingForJoin')}</span>
-            {statsButton(rightPlayer)}
-          </>}
-        </span>
-      </div>}
+      ) : (
+        <div className="card score-bar">
+          <span className="player-name score-bar-player-left">
+            {room.gameMode === 'relay2v2' ? (
+              <span className="player-id-text">{t('multi.blueTeam')}</span>
+            ) : (
+              <>
+                {leftPlayer?.key === room.hostKey && <Crown size={16} color="var(--warning)" />}
+                <span className="player-id-text">{leftPlayer?.name ?? '-'}</span>
+                {statsButton(leftPlayer)}
+              </>
+            )}
+          </span>
+          <span className="score">
+            {room.gameMode === 'relay'
+              ? t('multi.relayProgress', { solved: room.relaySolvedRounds, total: room.totalRounds })
+              : room.gameMode === 'relay2v2'
+                ? `${displayedTeamScores?.a ?? 0} : ${displayedTeamScores?.b ?? 0}`
+                : `${leftPlayer?.score ?? 0} : ${rightPlayer?.score ?? 0}`}
+          </span>
+          <span className="player-name score-bar-player-right">
+            {room.gameMode === 'relay2v2' ? (
+              <span className="player-id-text">{t('multi.redTeam')}</span>
+            ) : (
+              <>
+                {rightPlayer?.key === room.hostKey && <Crown size={16} color="var(--warning)" />}
+                <span className="player-id-text">{rightPlayer?.name ?? t('multi.waitingForJoin')}</span>
+                {statsButton(rightPlayer)}
+              </>
+            )}
+          </span>
+        </div>
+      )}
 
       {replay && replayRound && replayRoundIndex != null && (
         <div className="multi-inline-replay" aria-label={t('replay.pagination')}>
@@ -1415,11 +1146,11 @@ export default function MultiRoom() {
                   ? replayRound.winnerTeam
                     ? t('multi.teamWonRound', { team: replayRound.winnerTeam === 'a' ? t('multi.blueTeam') : t('multi.redTeam') })
                     : t('multi.relay2v2RoundComplete')
-                : replayRound.winner === 'me'
-                  ? t('replay.meWon')
-                  : replayRound.winner === 'opponent'
-                    ? t('replay.opponentWon')
-                    : t('common.draw')}
+                  : replayRound.winner === 'me'
+                    ? t('replay.meWon')
+                    : replayRound.winner === 'opponent'
+                      ? t('replay.opponentWon')
+                      : t('common.draw')}
             </span>
           </div>
           <button
@@ -1439,220 +1170,39 @@ export default function MultiRoom() {
 
       {/* 等待区 */}
       {room.status === 'waiting' && (
-        <div className="card room-waiting-card">
-          {!room.matchmaking && (
-            <section className="room-attributes" aria-labelledby="room-attributes-title">
-              <h3 id="room-attributes-title">{t('multi.roomAttributes')}</h3>
-              <ul>
-                <li>{t('multi.database', { type: difficultyLabel(t, room.dbType) })}</li>
-                <li>{room.gameMode === 'relay'
-                  ? t('multi.relayRounds', { rounds: room.totalRounds })
-                  : t('multi.format', { bo: room.boType })}</li>
-                <li>{t('multi.roomCapacity', {
-                  current: room.players.length,
-                  max: room.maxPlayers ?? 2,
-                })}</li>
-                <li>{t('multi.customRulesSummary', {
-                  guesses: room.maxGuesses,
-                  interval: room.guessIntervalMs / 1000,
-                  duration: (room.roundDurationMs ?? DEFAULT_ROUND_DURATION_MS) / 1000,
-                })}</li>
-                <li>{room.allowSpectators
-                  ? t('multi.allowSpectating')
-                  : t('multi.denySpectating')}</li>
-                <li>{room.verifiedOnly
-                  ? t('multi.verifiedRoomOnly')
-                  : t('multi.anyoneCanJoin')}</li>
-                <li>{room.anonymous ? t('multi.anonymousRoom') : t('multi.showNames')}</li>
-              </ul>
-            </section>
-          )}
-          {room.players.map((p) => (
-            <div
-              key={p.key}
-              className="room-player-row"
-            >
-              <b>{p.name}</b>
-              {p.key === room.hostKey && <Crown size={15} color="var(--warning)" />}
-              {statsButton(p)}
-              {!p.connected && (
-                <span className="badge red">
-                  <WifiOff size={12} />
-                  {t('multi.disconnected')}
-                </span>
-              )}
-              {p.ready ? (
-                <span className="badge green">
-                  <Check size={12} />
-                  {t('multi.ready')}
-                </span>
-              ) : (
-                <span className="badge amber">
-                  <Hourglass size={12} />
-                  {t('multi.notReady')}
-                </span>
-              )}
-              {isRelay2v2 && p.team && <span className="badge">{p.team === 'a' ? t('multi.blueTeam') : t('multi.redTeam')}</span>}
-            </div>
-          ))}
-          {isRelay2v2 && me && (
-            <div className="room-ready-actions">
-              <span className="muted">{t('multi.chooseTeam')}</span>
-              {(['a', 'b'] as const).map((team) => (
-                <button
-                  key={team}
-                  className={`btn btn-sm ${me.team === team ? 'btn-accent' : 'btn-ghost'}`}
-                  disabled={room.players.filter((player) => player.team === team).length >= 2 && me.team !== team}
-                  onClick={() => emit('room:team-select', { team })}
-                >
-                  {team === 'a' ? t('multi.blueTeam') : t('multi.redTeam')}
-                </button>
-              ))}
-            </div>
-          )}
-          {room.players.length < 2 && (
-            <p className="muted">{t('multi.waitingOpponent')}</p>
-          )}
-          {room.matchmaking && opponent && (
-            <div className="matchmaking-opponent-preview">
-              <span>{t('multi.opponentRecentWinningGuessAverage')}</span>
-              <strong className={matchmakingAverageClass(
-                opponentPreview?.stats.multi.recentAverageWinningGuesses
-              )}>
-                {opponentPreview?.stats.multi.recentAverageWinningGuesses?.toFixed(1) ?? '-'}
-              </strong>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                disabled={!opponentPreview}
-                onClick={() => opponentPreview && setPlayerStats(opponentPreview)}
-              >
-                <CircleAlert size={15} />
-                {t('multi.viewRecentMatches')}
-              </button>
-            </div>
-          )}
-          {!isSpectator && (
-            <div className="room-ready-actions">
-              {room.matchmaking ? (
-                <button
-                  className="btn btn-success"
-                  onClick={() => emit('room:ready', { ready: !me?.ready })}
-                >
-                  <Check size={16} />
-                  {me?.ready ? t('multi.cancelReady') : t('multi.readyAction')}
-                </button>
-              ) : isHost ? (
-                <button
-                  className="btn btn-success"
-                  onClick={() => emit('game:start')}
-                  disabled={isRelay2v2
-                    ? room.players.length !== 4 || room.players.filter((p) => p.team === 'a').length !== 2 || room.players.filter((p) => p.team === 'b').length !== 2 || !room.players.every((p) => p.connected) || !room.players.filter((p) => p.key !== room.hostKey).every((p) => p.ready)
-                    : room.players.length < 2 || !room.players.every((p) => p.connected) || !room.players.filter((p) => p.key !== room.hostKey).every((p) => p.ready)}
-                >
-                  <Play size={16} />
-                  {t('multi.startGame')}
-                </button>
-              ) : (
-                <button
-                  className="btn btn-success"
-                  onClick={() => emit('room:ready', { ready: !me?.ready })}
-                >
-                  <Check size={16} />
-                  {me?.ready ? t('multi.cancelReady') : t('multi.readyAction')}
-                </button>
-              )}
-            </div>
-          )}
-        </div>
+        <RoomWaitingView
+          room={room}
+          me={me}
+          opponent={opponent}
+          isSpectator={isSpectator}
+          isHost={isHost}
+          isRelay2v2={isRelay2v2}
+          opponentPreview={opponentPreview}
+          renderStatsButton={statsButton}
+          onOpenOpponentStats={setPlayerStats}
+          onEmit={emit}
+        />
       )}
 
       {/* 对局区:左右分栏(移动端上下堆叠) */}
       {room.status !== 'waiting' && (
         room.gameMode === 'relay2v2' ? (
-          <div className="boards relay2v2-boards">
-            {(['a', 'b'] as const).map((team) => {
-              const members = room.players.filter((player) => player.team === team);
-              const activeKey = room.teamTurnKeys?.[team] ?? null;
-              const activeIndex = activeKey ? members.findIndex((player) => player.key === activeKey) : -1;
-              const nextPlayer = activeIndex >= 0 && members.length > 1
-                ? members[(activeIndex + 1) % members.length]
-                : null;
-              const guesses = displayedTeamGuesses[team];
-              return (
-                <div className="card player-board" key={team} style={{ margin: 0 }}>
-                  <h3>{team === 'a' ? t('multi.blueTeam') : t('multi.redTeam')}
-                    <span className="muted">{displayedTeamScores?.[team] ?? 0} · {guesses.length}/{room.maxGuesses}</span>
-                    {!replayRound && activeKey ? (
-                      <>
-                        <span className="badge amber">
-                          {activeKey === myKey
-                            ? t('multi.yourTurn')
-                            : t('multi.currentTurn', { player: room.players.find((player) => player.key === activeKey)?.name ?? '-' })}
-                        </span>
-                        {nextPlayer && (
-                          <span className="muted">
-                            {nextPlayer.key === myKey
-                              ? t('multi.nextTurnSelf')
-                              : t('multi.nextTurn', { player: nextPlayer.name })}
-                          </span>
-                        )}
-                      </>
-                    ) : !replayRound ? <span className="badge amber">
-                      {room.teamExhausted?.[team]
-                        ? t('multi.relay2v2TeamExhausted')
-                        : t('multi.relay2v2RoundComplete')}
-                    </span> : null}
-                  </h3>
-                  <p className="muted">{members.map((player) => player.name).join(' / ')}</p>
-                  {guesses.length ? <GuessBoard
-                    guesses={guesses.map((guess) => guess.feedback)}
-                    rowAnnotations={guesses.map((guess) => ({
-                      content: guess.label,
-                      title: guess.label,
-                      tone: guess.tone,
-                    }))}
-                  /> : <p className="muted">{t('multi.noGuesses')}</p>}
-                </div>
-              );
-            })}
-          </div>
+          <Relay2v2Boards
+            room={room}
+            myKey={myKey}
+            isReplay={Boolean(replayRound)}
+            displayedTeamScores={displayedTeamScores}
+            displayedTeamGuesses={displayedTeamGuesses}
+          />
         ) : room.gameMode === 'relay' ? (
-          <div className="card player-board relay-board" style={{ margin: 0 }}>
-            <h3>
-              {t('multi.sharedGuesses')}
-              <span className="muted">{displayedRelayGuesses.length}/{room.maxGuesses}</span>
-              {room.currentTurnKey && (
-                <>
-                  <span className="badge amber">
-                    {room.currentTurnKey === myKey
-                      ? t('multi.yourTurn')
-                      : t('multi.currentTurn', {
-                        player: room.players.find((player) => player.key === room.currentTurnKey)?.name ?? '-',
-                      })}
-                  </span>
-                  {nextRelayTurnPlayer && (
-                    <span className="muted">
-                      {nextRelayTurnKey === myKey
-                        ? t('multi.nextTurnSelf')
-                        : t('multi.nextTurn', { player: nextRelayTurnPlayer.name })}
-                    </span>
-                  )}
-                </>
-              )}
-            </h3>
-            {displayedRelayGuesses.length ? (
-              <GuessBoard
-                guesses={displayedRelayGuesses.map((guess) => guess.feedback)}
-                rowAnnotations={displayedRelayGuesses.map((guess) => ({
-                  content: guess.label,
-                  title: guess.label,
-                  tone: guess.tone,
-                }))}
-              />
-            ) : <p className="muted">{t('multi.noGuesses')}</p>}
-            <div className="guess-list-end" ref={activeGuessListEndRef} aria-hidden="true" />
-          </div>
+          <RelayBoard
+            room={room}
+            myKey={myKey}
+            displayedRelayGuesses={displayedRelayGuesses}
+            nextRelayTurnKey={nextRelayTurnKey}
+            nextRelayTurnPlayer={nextRelayTurnPlayer}
+            endRef={activeGuessListEndRef}
+          />
         ) : isLargeClassicRoom ? (
           <div className={`multi-classic-layout${isCrowdedClassicRoom ? ' multi-classic-layout-crowded' : ''}${me ? '' : ' multi-classic-layout-spectator'}`}>
             {me && (
@@ -1676,203 +1226,75 @@ export default function MultiRoom() {
               })}
             />
           </div>
-        ) : <div className="boards">
-          {displayedLeftPlayer && (
-            <PlayerBoard
-              key={`${displayedLeftPlayer.key}:${replayRound?.round ?? room.roundId}`}
-              player={displayedLeftPlayer}
-              room={room}
-              title={me ? t('multi.myGuesses') : displayedLeftPlayer.name}
-              isSelf={displayedLeftPlayer.key === myKey}
-              endRef={displayedLeftPlayer.key === myKey ? activeGuessListEndRef : undefined}
-            />
-          )}
-          {displayedRightPlayer && (
-            <PlayerBoard
-              key={`${displayedRightPlayer.key}:${replayRound?.round ?? room.roundId}`}
-              player={displayedRightPlayer}
-              room={room}
-              title={displayedRightPlayer.name}
-              isSelf={displayedRightPlayer.key === myKey}
-              endRef={displayedRightPlayer.key === myKey ? activeGuessListEndRef : undefined}
-            />
-          )}
-        </div>
-      )}
-
-      {/* 小局结算 */}
-      {roundOver && !matchOver && (
-        <AnswerOverlay
-          title={
-            room.gameMode === 'relay'
-              ? t(roundOver.reason === 'guessed' ? 'multi.relayRoundSolved' : 'multi.relayRoundMissed')
-              : room.gameMode === 'relay2v2'
-                ? roundOver.winnerTeam
-                  ? t('multi.teamWonRound', {
-                    team: roundOver.winnerTeam === 'a' ? t('multi.blueTeam') : t('multi.redTeam'),
-                  })
-                  : t('multi.relay2v2Overtime')
-                : roundOver.winnerKey == null
-                  ? t('multi.roundDraw')
-                  : roundOver.winnerKey === myKey
-                    ? t('multi.roundWon')
-                    : isSpectator
-                      ? t('multi.playerWonRound', { player: room.players.find((p) => p.key === roundOver.winnerKey)?.name ?? '' })
-                      : t('multi.roundLost')
-          }
-          answer={roundOver.answer}
-          onClose={() => setRoundOver(null)}
-          extra={
-            <p className="muted">
-              <Trans
-                i18nKey={nextRoundDeadline ? 'multi.nextRoundCountdown' : 'multi.nextRoundSoon'}
-                values={{ reason: ROUND_OVER_REASON[roundOver.reason] ? t(ROUND_OVER_REASON[roundOver.reason]) : '' }}
-                components={{ countdown: <Countdown deadline={nextRoundDeadline} /> }}
+        ) : (
+          <div className="boards">
+            {displayedLeftPlayer && (
+              <PlayerBoard
+                key={`${displayedLeftPlayer.key}:${replayRound?.round ?? room.roundId}`}
+                player={displayedLeftPlayer}
+                room={room}
+                title={me ? t('multi.myGuesses') : displayedLeftPlayer.name}
+                isSelf={displayedLeftPlayer.key === myKey}
+                endRef={displayedLeftPlayer.key === myKey ? activeGuessListEndRef : undefined}
               />
-            </p>
-          }
-          actions={
-            <button className="btn btn-ghost" onClick={() => setRoundOver(null)}>
-              {t('multi.viewGame')}
-            </button>
-          }
-        />
+            )}
+            {displayedRightPlayer && (
+              <PlayerBoard
+                key={`${displayedRightPlayer.key}:${replayRound?.round ?? room.roundId}`}
+                player={displayedRightPlayer}
+                room={room}
+                title={displayedRightPlayer.name}
+                isSelf={displayedRightPlayer.key === myKey}
+                endRef={displayedRightPlayer.key === myKey ? activeGuessListEndRef : undefined}
+              />
+            )}
+          </div>
+        )
       )}
 
-      {/* 整场结算 */}
-      {matchOver && matchOverVisible && (
-        <AnswerOverlay
-          title={
-            room.gameMode === 'relay'
-              ? t('multi.relayMatchComplete')
-              : room.gameMode === 'relay2v2'
-                ? matchOver.winnerTeam
-                  ? t('multi.teamWonMatch', {
-                    team: matchOver.winnerTeam === 'a' ? t('multi.blueTeam') : t('multi.redTeam'),
-                  })
-                  : t('multi.matchEnded')
-                : matchOver.winnerKey == null
-                  ? t('multi.matchEnded')
-                  : isLargeClassicRoom || isSpectator
-                    ? t('multi.playerWonMatch', { player: room.players.find((p) => p.key === matchOver.winnerKey)?.name ?? '' })
-                    : matchOver.winnerKey === myKey
-                      ? t('multi.matchWon')
-                      : t('multi.matchLost')
-          }
-          answer={matchOver.answer}
-          onClose={() => setMatchOverVisible(false)}
-          extra={
-            <div className="match-over-extra">
-              <p className="muted">
-                {room.gameMode === 'relay' ? t('multi.relayFinalScore', {
-                  solved: room.relaySolvedRounds ?? 0,
-                  total: room.totalRounds ?? room.boType,
-                }) : room.gameMode === 'relay2v2'
-                  ? t('multi.finalScore', {
-                    reason: matchOverReason(matchOver, myKey, isSpectator, t),
-                    score: `${room.teamScores?.a ?? 0} : ${room.teamScores?.b ?? 0}`,
-                  })
-                  : isLargeClassicRoom
-                  ? matchOverReason(matchOver, myKey, isSpectator, t)
-                  : t('multi.finalScore', {
-                      reason: matchOverReason(matchOver, myKey, isSpectator, t),
-                      score: `${leftPlayer?.score ?? 0} : ${rightPlayer?.score ?? 0}`,
-                    })}
-              </p>
-              {canRematch && (
-                <p className="rematch-want-progress">
-                  <CheckCircle2 size={17} aria-hidden="true" />
-                  <span>{t('multi.rematchWantedProgress', {
-                    accepted: rematchAcceptedKeys.length,
-                    required: rematchRequiredKeys.length,
-                  })}</span>
-                </p>
-              )}
-            </div>
-          }
-          actions={
-            <>
-              <button className="btn btn-ghost" onClick={viewFinishedMatch}>
-                <Eye size={16} />
-                {t('multi.viewGame')}
-              </button>
-              {canRematch && (
-                <button
-                  className={rematchWantedByMe ? 'btn btn-ghost' : 'btn btn-success'}
-                  disabled={rematchBusy}
-                  onClick={() => updateRematch('match:rematch-want', { wanted: !rematchWantedByMe })}
-                >
-                  {rematchWantedByMe ? <X size={16} /> : <Check size={16} />}
-                  {t(rematchWantedByMe ? 'multi.cancelRematchWant' : 'multi.wantRematch')}
-                </button>
-              )}
-              <button className="btn btn-ghost" disabled={leaving} onClick={() => void leaveRoom()}>
-                <DoorOpen size={16} />
-                {leaving ? t('multi.leaving') : t('multi.returnLobby')}
-              </button>
-              {room.matchmaking && !isSpectator && opponent && !room.reportSubmitted && (
-                <button className="match-report-link" type="button" disabled={reportBusy} onClick={() => setReportOpen(true)}>
-                  <AlertTriangle size={13} aria-hidden="true" />
-                  {t('multi.reportOpponent')}
-                </button>
-              )}
-              {room.matchmaking && room.reportSubmitted && <span className="badge amber">{t('multi.reportSubmitted')}</span>}
-            </>
-          }
-        />
-      )}
+      <RoomOverlays
+        room={room}
+        myKey={myKey}
+        leftPlayer={leftPlayer}
+        rightPlayer={rightPlayer}
+        opponent={opponent}
+        isSpectator={isSpectator}
+        isLargeClassicRoom={isLargeClassicRoom}
+        roundOver={roundOver}
+        nextRoundDeadline={nextRoundDeadline}
+        matchOver={matchOver}
+        matchOverVisible={matchOverVisible}
+        canRematch={canRematch}
+        rematchWantedByMe={rematchWantedByMe}
+        rematchAcceptedCount={rematchAcceptedKeys.length}
+        rematchRequiredCount={rematchRequiredKeys.length}
+        rematchBusy={rematchBusy}
+        leaving={leaving}
+        reportBusy={reportBusy}
+        relayAbort={relayAbort}
+        onCloseRoundOver={() => setRoundOver(null)}
+        onCloseMatchOver={() => setMatchOverVisible(false)}
+        onViewFinishedMatch={viewFinishedMatch}
+        onToggleRematch={() => updateRematch('match:rematch-want', { wanted: !rematchWantedByMe })}
+        onLeaveRoom={() => void leaveRoom()}
+        onOpenReport={() => setReportOpen(true)}
+        onReturnFromRelayAbort={returnFromRelayAbort}
+      />
 
       {playerStats && (
         <PlayerStatsDialog view={playerStats} onClose={() => setPlayerStats(null)} />
       )}
 
-      {relayAbort && (
-        <AnswerOverlay
-          title={t('multi.relayAbortedTitle')}
-          answer={null}
-          extra={
-            <p className="muted">
-              {t(relayAbort.reason === 'player_left'
-                ? 'multi.relayAbortedPlayerLeft'
-                : 'multi.relayAbortedDisconnect')}
-            </p>
-          }
-          actions={
-            <button className="btn btn-ghost" onClick={returnFromRelayAbort}>
-              <DoorOpen size={16} />
-              {t('multi.returnLobby')}
-            </button>
-          }
+      {opponent && (
+        <MatchReportDialog
+          open={reportOpen && Boolean(room.matchmaking)}
+          opponentName={opponent.name}
+          description={reportDescription}
+          busy={reportBusy}
+          onDescriptionChange={setReportDescription}
+          onClose={closeReport}
+          onSubmit={submitReport}
         />
-      )}
-      {reportOpen && room?.matchmaking && opponent && (
-        <ModalPortal>
-          <div className="confirm-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setReportOpen(false); }}>
-            <div ref={reportDialogRef} className="confirm-dialog match-report-dialog" role="dialog" aria-modal="true" aria-labelledby="match-report-title" tabIndex={-1}>
-              <div className="confirm-icon" aria-hidden="true"><AlertTriangle size={22} /></div>
-              <div className="confirm-content">
-                <div className="confirm-heading">
-                  <h2 id="match-report-title">{t('multi.reportTitle')}</h2>
-                  <button className="confirm-close" type="button" aria-label={t('common.close')} onClick={() => setReportOpen(false)}><X size={18} /></button>
-                </div>
-                <p>{t('multi.reportMessage', { player: opponent.name })}</p>
-                <textarea
-                  className="input match-report-input"
-                  value={reportDescription}
-                  maxLength={50}
-                  rows={3}
-                  placeholder={t('multi.reportPlaceholder')}
-                  onChange={(event) => setReportDescription(event.target.value.slice(0, 50))}
-                />
-                <div className="match-report-counter">{reportDescription.length}/50</div>
-                <div className="confirm-actions">
-                  <button className="btn btn-ghost" type="button" onClick={() => setReportOpen(false)}>{t('common.cancel')}</button>
-                  <button className="btn btn-warning" type="button" disabled={reportBusy} onClick={submitReport}><AlertTriangle size={15} />{t('multi.submitReport')}</button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </ModalPortal>
       )}
     </Page>
   );

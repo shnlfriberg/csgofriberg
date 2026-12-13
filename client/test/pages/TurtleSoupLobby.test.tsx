@@ -30,6 +30,6 @@ describe('Turtle Soup lobby', () => {
     renderLobby();
     expect(screen.getByRole('button', { name: /完整版/ })).toHaveClass('active');
     await userEvent.click(screen.getByText('玩法规则'));
-    expect(screen.getByText(/30 分钟无有效操作后过期/)).toBeVisible();
+    expect(await screen.findByText(/30 分钟无有效操作后过期/)).toBeVisible();
   });
 });

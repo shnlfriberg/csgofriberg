@@ -6,7 +6,6 @@ import Page from '../components/Page';
 import { api, errMsg } from '../api/client';
 import { requestGeeTest } from '../api/geetest';
 import { clearAuthenticated } from '../api/authSession';
-import { closeSocket } from '../api/socket';
 import { useAuth } from '../store/auth';
 import { validNewPassword } from '../utils/password';
 import { useCountdown } from '../hooks/useCountdown';
@@ -77,7 +76,9 @@ export default function PasswordReset() {
     if (password !== confirmation) { setError(t('auth.mismatch')); return; }
     void run(async () => {
       const response = await api.post('/auth/password/reset', { email: email.trim(), code, password });
-      clearAuthenticated(); useAuth.getState().setUser(null); closeSocket();
+      clearAuthenticated(); useAuth.getState().setUser(null);
+      const { closeSocket } = await import('../api/socket');
+      closeSocket();
       setPassword(''); setConfirmation(''); setCode('');
       setRecovered(typeof response.data?.username === 'string' ? response.data.username : '');
     });

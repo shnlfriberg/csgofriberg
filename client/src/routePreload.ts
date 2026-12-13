@@ -188,6 +188,13 @@ function withRouteI18n<T extends ComponentType<any>>(
 }
 
 export const routeLoaders = {
+  login: () => import('./pages/Login'),
+  emailVerify: () => import('./pages/EmailVerify'),
+  passwordReset: () => import('./pages/PasswordReset'),
+  singleLobby: () => import('./pages/SingleLobby'),
+  dailyLobby: () => import('./pages/DailyLobby'),
+  announcements: () => import('./pages/Announcements'),
+  notFound: () => import('./pages/NotFound'),
   search: withRouteI18n(['timeline'], () => import('./pages/Search')),
   stats: withRouteI18n(['soup'], () => import('./pages/Stats')),
   leaderboard: withRouteI18n(['soup'], () => import('./pages/Leaderboard')),
@@ -215,6 +222,18 @@ export function matchRouteKey(to: string): RouteKey | null {
   if (!to.startsWith('/')) return null;
   const pathname = normalizePathname(to);
   switch (pathname) {
+    case '/login':
+      return 'login';
+    case '/email-verify':
+      return 'emailVerify';
+    case '/password-reset':
+      return 'passwordReset';
+    case '/single':
+      return 'singleLobby';
+    case '/daily':
+      return 'dailyLobby';
+    case '/announcement':
+      return 'announcements';
     case '/search':
       return 'search';
     case '/stats':
@@ -238,7 +257,7 @@ export function getNextLevelRoutes(pathname: string): RouteKey[] {
   const normalized = normalizePathname(pathname);
   switch (normalized) {
     case '/':
-      return ['entertainment', 'search', 'stats', 'leaderboard'];
+      return ['dailyLobby', 'singleLobby', 'multiLobby', 'entertainment', 'search', 'stats', 'leaderboard'];
     case '/daily':
       return ['dailyChallenge', ...getDailyEntries().map((entry) => entry.routeKey)];
     case '/entertainment':

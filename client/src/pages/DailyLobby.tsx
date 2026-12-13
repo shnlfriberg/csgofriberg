@@ -1,3 +1,4 @@
+import '../styles/daily.css';
 import { useCallback, useEffect, useState } from 'react';
 import { CalendarDays, Check, Play } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';

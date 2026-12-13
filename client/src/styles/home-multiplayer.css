@@ -258,7 +258,7 @@
 }
 .thanks-dialog-list li > a:hover,
 .thanks-dialog-list li > a:focus-visible {
-  outline: none;
+  outline: 2px solid transparent;
   border-color: var(--primary);
   background: var(--primary-soft);
   box-shadow: 0 8px 20px rgba(32, 17, 24, 0.12);
@@ -304,7 +304,7 @@
 }
 .friend-links-dialog-list a:hover,
 .friend-links-dialog-list a:focus-visible {
-  outline: none;
+  outline: 2px solid transparent;
   border-color: var(--primary);
   background: var(--primary-soft);
   box-shadow: 0 8px 20px rgba(32, 17, 24, 0.12);
@@ -1321,6 +1321,32 @@
 .player-board .game-table td.masked-cell:empty::after {
   width: 0.42em;
   height: 0.42em;
+}
+/* Wide screens show five columns; narrow screens use stacked compact rows. */
+.home-page .menu-grid {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.home-page .menu-grid .menu-card {
+  min-width: 0;
+  grid-column: auto;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 900px) {
+  .home-page .menu-grid { grid-template-columns: minmax(0, 1fr); }
+  html .home-page .menu-grid .menu-card {
+    flex-direction: row;
+    justify-content: flex-start;
+    align-items: center;
+    min-height: 112px;
+    padding: 16px 18px;
+    gap: 14px;
+    text-align: left;
+  }
+  .home-page .menu-grid .menu-icon { flex: 0 0 auto; }
+  .home-page .menu-grid .menu-copy { min-width: 0; padding-right: 24px; text-align: left; }
+}
+@media (max-width: 400px) {
+  html .home-page .menu-grid .menu-card { min-height: 102px; padding: 14px; }
 }
 @media (max-width: 760px) {
   .ent-menu-grid > .menu-card {

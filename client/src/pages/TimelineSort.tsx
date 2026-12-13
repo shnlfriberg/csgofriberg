@@ -1,3 +1,4 @@
+import '../styles/entertainment.css';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, CalendarDays, Database, Gamepad2, History, ListOrdered, LogOut, Play as PlayIcon, RotateCcw, Users } from 'lucide-react';

@@ -8,6 +8,10 @@
     />
     <meta name="theme-color" content="#160a13" />
     <meta name="description" content="弗一把 - CS:GO / CS2 Major 选手猜测游戏，支持单人多难度与多人实时对战。" />
+    <meta property="og:title" content="弗一把 - CS Major 选手猜测游戏" />
+    <meta property="og:description" content="弗一把 - CS:GO / CS2 Major 选手猜测游戏，支持单人多难度与多人实时对战。" />
+    <meta property="og:type" content="website" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <script>
       try {
         var storedUiTheme = localStorage.getItem('ui-theme');
@@ -40,23 +44,17 @@
     <noscript>需要启用 JavaScript 才能运行本应用。/ JavaScript is required to run this app.</noscript>
     <div id="root"></div>
     <link rel="stylesheet" href="/src/styles/index.css" />
+    <link rel="stylesheet" href="/src/styles/themes/light.css" media="not all" data-light-theme />
     <link rel="stylesheet" href="/src/styles/themes/blast-foundation.css" media="not all" data-blast-theme />
     <link rel="stylesheet" href="/src/styles/themes/blast-pages.css" media="not all" data-blast-theme />
     <link rel="stylesheet" href="/src/styles/themes/blast-responsive.css" media="not all" data-blast-theme />
     <script>
       try {
         var isLightTheme = document.documentElement.dataset.theme === 'light';
-        var blastSheets = document.querySelectorAll('link[data-blast-theme]');
-        for (var i = 0; i < blastSheets.length; i += 1) {
-          if (isLightTheme) {
-            var preload = document.createElement('link');
-            preload.rel = 'preload';
-            preload.as = 'style';
-            preload.href = blastSheets[i].href;
-            document.head.appendChild(preload);
-          } else {
-            blastSheets[i].media = 'all';
-          }
+        var activeSelector = isLightTheme ? 'link[data-light-theme]' : 'link[data-blast-theme]';
+        var activeSheets = document.querySelectorAll(activeSelector);
+        for (var i = 0; i < activeSheets.length; i += 1) {
+          activeSheets[i].media = 'all';
         }
       } catch (_) {}
     </script>

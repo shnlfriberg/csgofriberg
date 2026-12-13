@@ -7,14 +7,14 @@ const readCss = (relativePath: string) =>
 
 describe('desktop/mobile layout contracts', () => {
   it('keeps every admin tab content at the player change review width', () => {
-    const admin = readCss('../../src/styles/data-admin.css');
+    const admin = readCss('../../src/styles/admin-console.css');
     expect(admin).toMatch(
       /\.admin-players-card,\s*\.admin-users-card,\s*\.admin-api-tokens-card,\s*\.admin-reports-card,\s*\.admin-player-changes-card,\s*\.admin-import-card,\s*\.admin-centered-card,\s*\.admin-announcements-card\s*\{[^}]*width:\s*min\(1440px,\s*100%\)/s
     );
   });
 
   it('keeps the admin user detail content vertically scrollable', () => {
-    const admin = readCss('../../src/styles/data-admin.css');
+    const admin = readCss('../../src/styles/admin-console.css');
     expect(admin).toMatch(
       /\.admin-user-detail-dialog\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;[^}]*overflow:\s*hidden;/s
     );
@@ -28,7 +28,7 @@ describe('desktop/mobile layout contracts', () => {
     expect(responsive).toMatch(/html\[data-motion='reduced'\][\s\S]*transition:\s*none\s*!important/s);
     expect(responsive).toMatch(/html\[data-motion='reduced'\][\s\S]*animation:\s*none\s*!important/s);
     expect(responsive).toMatch(
-      /html\[data-motion='reduced'\]\s+\.matchmaking-spinner\s*\{[^}]*animation:\s*spin\s+0\.8s\s+linear\s+infinite\s*!important/s
+      /html\[data-motion='reduced'\]\s+\.matchmaking-spinner\s*\{[^}]*animation:\s*none\s*!important/s
     );
   });
 

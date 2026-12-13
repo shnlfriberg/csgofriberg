@@ -1,3 +1,4 @@
+import '../styles/entertainment.css';
 import CardLinkIcon from '../components/CardLinkIcon';
 import { Link2, Grid3X3, MapPin, Soup, ListOrdered, type LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';

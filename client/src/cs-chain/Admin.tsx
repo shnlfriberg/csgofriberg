@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, errMsg } from '../api/client';
+import { Panel } from '../components/admin/ui';
 import { topicLabel } from './types';
 import './style.css';
 interface Reason {
@@ -80,7 +81,7 @@ export default function Admin() {
       if (!document.hidden) poll();
     };
     poll();
-    const timer = window.setInterval(poll, 5000);
+    const timer = window.setInterval(poll, 30_000);
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       active = false;
@@ -112,8 +113,7 @@ export default function Admin() {
   return (
     <div className="chain-admin">
       {err && <p role="alert">{err}</p>}
-      <section className="card">
-        <h3>{t('chain.ops')}</h3>
+      <Panel title={t('chain.ops')}>
         <dl>
           {Object.entries(ops).map(([k, v]) => (
             <div key={k}>
@@ -122,11 +122,10 @@ export default function Admin() {
             </div>
           ))}
         </dl>
-      </section>
+      </Panel>
       {catalog && (
         <>
-          <section className="card">
-            <h3>{t('chain.audit')}</h3>
+          <Panel title={t('chain.audit')}>
             <label>
               <input type="checkbox" checked={under} onChange={(e) => setUnder(e.target.checked)} />{' '}
               {t('chain.under')}
@@ -208,9 +207,8 @@ export default function Admin() {
                 ))}
               </>
             )}
-          </section>
-          <section className="card">
-            <h3>{t('chain.conflicts')}</h3>
+          </Panel>
+          <Panel title={t('chain.conflicts')}>
             {catalog.conflicts.map((c) => {
               const p = people.get(c.person),
                 d = opts.decisions.find((d) => d.person === c.person && d.field === c.field);
@@ -262,7 +260,7 @@ export default function Admin() {
                 </div>
               );
             })}
-          </section>
+          </Panel>
           <div className="chain-actions">
             {(['preview', 'publish'] as const).map((k) => (
               <button
@@ -275,10 +273,7 @@ export default function Admin() {
               </button>
             ))}
           </div>
-          <section className="card">
-            <h3>
-              {t('chain.version')} · {catalog.revision}
-            </h3>
+          <Panel title={`${t('chain.version')} · ${catalog.revision}`}>
             <select value={version} onChange={(e) => setVersion(e.target.value)}>
               <option value="">—</option>
               {catalog.versions.map((v) => (
@@ -290,7 +285,7 @@ export default function Admin() {
             <button className="btn" disabled={busy || !version} onClick={() => void action('rollback')}>
               {t('chain.rollback')}
             </button>
-          </section>
+          </Panel>
         </>
       )}
     </div>

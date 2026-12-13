@@ -147,7 +147,7 @@ describe('frontend mode registry', () => {
     renderWithProviders(createElement(GameRules, { variant: 'cs-chain' }));
 
     await user.click(screen.getByRole('button', { name: '游戏规则' }));
-    const dialog = screen.getByRole('dialog', { name: 'CS 接龙 · 游戏规则' });
+    const dialog = await screen.findByRole('dialog', { name: 'CS 接龙 · 游戏规则' });
     expect(within(dialog).getByRole('article', { name: 'CS 接龙' })).toBeInTheDocument();
     expect(within(dialog).getByText(/120 秒，5 颗心/)).toBeInTheDocument();
   });

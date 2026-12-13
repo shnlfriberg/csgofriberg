@@ -1,3 +1,4 @@
+import '../styles/entertainment.css';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { MapPin, UploadCloud } from 'lucide-react';

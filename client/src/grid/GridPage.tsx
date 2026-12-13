@@ -1,3 +1,4 @@
+import '../styles/entertainment.css';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, CalendarDays, Gamepad2, Grid3X3, History, Play } from 'lucide-react';
 import { useTranslation } from 'react-i18next';

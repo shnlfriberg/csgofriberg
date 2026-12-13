@@ -29,6 +29,7 @@ import { useOccupiedRoomPrompt } from "../components/OccupiedRoomDialog";
 import { useConfirm } from "../components/ConfirmDialog";
 
 import { useDailyPresence } from '../hooks/useDailyPresence';
+import { useMatchmakingQueue } from '../hooks/useMatchmakingQueue';
 
 const QUEUE_HEARTBEAT_MS = 5_000;
 
@@ -37,6 +38,7 @@ const SCENE_TITLES: Record<string, string> = { practice: 'practice', daily: 'dai
 /** Stable empty prop: a fresh [] would re-run the connection tooltip's effects on every render. */
 const NO_EVIDENCE: never[] = [];
 import { useCardGame } from "../card-link/useCardGame";
+import '../styles/entertainment.css';
 import "../card-link/style.css";
 import "../card-link/cards.css";
 export default function CardLink() {
@@ -200,38 +202,31 @@ export default function CardLink() {
   useEffect(() => {
     setPosition(view?.current?.board.length ?? 0);
   }, [view?.round, view?.current?.board.length]);
-  useEffect(() => {
-    if (!queued || id) return;
-    let alive = true;
-    const ticket = queueTicket.current;
-    let timer: ReturnType<typeof setTimeout>;
-    // The pairing is pushed to this identity; the heartbeat only keeps the lease.
-    const socket = getSocket();
-    const found = (event: { game?: string; roomId?: string }) => {
-      if (alive && event?.game === 'card-link' && event.roomId) enter(event.roomId);
-    };
-    socket.on('room-kernel:found', found);
-    const poll = async () => {
-      try {
-        const data = ticket
-          ? await roomAction<{ id?: string; queued?: boolean }>('card-link:queue:heartbeat', { ticket })
-          : await roomAction<{ id?: string; queued?: boolean }>('card-link:active', {});
-        if (!alive) return;
-        if (data.id) { enter(data.id); return; }
-        if (!data.queued) { setQueued(false); return; }
-      } catch (e) {
-        if (alive) setError(errMsg(e));
+  useMatchmakingQueue({
+    gameId: 'card-link',
+    queued: queued && !id,
+    enabled: queued && !id,
+    heartbeatIntervalMs: QUEUE_HEARTBEAT_MS,
+    onFound: (roomId) => enter(roomId),
+    onHeartbeat: async () => {
+      const ticket = queueTicket.current;
+      const data = ticket
+        ? await roomAction<{ id?: string; queued?: boolean }>('card-link:queue:heartbeat', { ticket })
+        : await roomAction<{ id?: string; queued?: boolean }>('card-link:active', {});
+      if (data.id) {
+        enter(data.id);
+        return;
       }
-      if (alive) timer = setTimeout(poll, QUEUE_HEARTBEAT_MS);
-    };
-    timer = setTimeout(poll, QUEUE_HEARTBEAT_MS);
-    return () => {
-      alive = false;
-      socket.off('room-kernel:found', found);
-      clearTimeout(timer);
-      if (ticket) void roomAction('card-link:queue:cancel', { ticket }).catch(() => undefined);
-    };
-  }, [queued, id]);
+      if (!data.queued) {
+        setQueued(false);
+      }
+    },
+    onHeartbeatError: (e) => setError(errMsg(e)),
+    onUnmountCancel: () => {
+      const ticket = queueTicket.current;
+      if (ticket) return roomAction('card-link:queue:cancel', { ticket }).catch(() => undefined);
+    },
+  });
   // Deadline recovery covers a missed Socket notification; never submits an action.
   // With a live subscription the server pushes the transition, so only one late
   // fallback read is made; polling continues only while realtime is down.

@@ -109,7 +109,7 @@ export default function Home() {
       <header className="header-bar">
         <div className="home-brand">
           <span className="home-brand-slashes" aria-hidden="true">//</span>
-          <img className="home-brand-logo" src={wanjiqiImage} alt="" />
+          <img className="home-brand-logo" src={wanjiqiImage} alt="" width={38} height={38} decoding="async" />
           <span className="title">{t('common.brand')}</span>
         </div>
         <span className="btns">
@@ -157,7 +157,7 @@ export default function Home() {
           ) : (
             <>
               <span className="muted">{guestName === '访客' ? t('common.guest') : guestName}</span>
-              <Link className="btn btn-sm" to="/login" aria-label={t('home.loginRegister')}>
+              <Link className="btn btn-sm" to="/login" aria-label={t('home.loginRegister')} {...preloadIntentProps('/login')}>
                 <LogIn size={15} />
                 <span className="btn-text">{t('home.loginRegister')}</span>
               </Link>
@@ -229,7 +229,7 @@ export default function Home() {
               {t('home.leaderboard')}
             </Link>
           )}
-          <Link to="/announcement" className="btn btn-success">
+          <Link to="/announcement" className="btn btn-success" {...preloadIntentProps('/announcement')}>
             <Megaphone size={15} />
             {t('home.announcements')}
           </Link>
