@@ -2,7 +2,7 @@ import { isIP } from 'net';
 import { Socket } from 'socket.io';
 import { consumeRateLimit } from '../middleware/rateLimit';
 import { evalCommandScript, redis, redisKey } from '../redis';
-import { ONLINE_STALE_MS } from '../services/presence';
+import { ONLINE_STALE_MS } from '../services/presenceConstants';
 
 const MAX_CONNECTIONS_PER_IDENTITY = 3;
 const MAX_CONNECTIONS_PER_IP = 20;

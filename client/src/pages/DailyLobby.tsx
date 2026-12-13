@@ -13,6 +13,7 @@ import {
 } from '../utils/difficulty';
 import { getStoredDailyDifficulty, setStoredDailyDifficulty } from '../store/dailyDifficulty';
 import { preloadIntentProps } from '../routePreload';
+import { getDailyEntries } from '../modes/registry';
 
 type DailyStatus = 'not_started' | 'playing' | 'won' | 'lost';
 
@@ -129,8 +130,17 @@ export default function DailyLobby() {
       ) : (
         <div className="card"><p className="muted">{t('errors.DIFFICULTY_UNAVAILABLE')}</p></div>
       )}
-      <button type="button" className="btn" onClick={()=>navigate('/entertainment/timeline-sort?scene=daily')} {...preloadIntentProps('timelineSort')}>{t('timeline.title')} · {t('timeline.daily')}</button>
-      <button type="button" className="btn" onClick={()=>navigate('/entertainment/grid/daily')} {...preloadIntentProps('grid')}>{t('grid.title')} · {t('grid.daily')}</button>
+      {getDailyEntries().map((entry) => (
+        <button
+          key={entry.path}
+          type="button"
+          className="btn"
+          onClick={() => navigate(entry.path)}
+          {...preloadIntentProps(entry.routeKey)}
+        >
+          {t(entry.titleKey)} · {t(entry.badgeKey)}
+        </button>
+      ))}
     </Page>
   );
 }

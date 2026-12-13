@@ -689,6 +689,7 @@ export async function finishedReplay(id: string, owner: string) {
 }
 
 export const chainSolo: SoloVariantAdapter = {
+  guessRateLimit: { name: 'chain-guess', limit: 240, windowSeconds: 60 },
   async owns(id, o) {
     const active = await readActiveChainGame(id);
     if (active) {

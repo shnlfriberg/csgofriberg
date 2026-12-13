@@ -1,6 +1,6 @@
 import { useAuth } from '../store/auth';
 import { useSearchParams } from 'react-router-dom';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ComponentType, type LazyExoticComponent } from 'react';
 import { BarChart3, Check, ChevronDown, ChevronLeft, ChevronRight, Play, Swords, User, Users } from 'lucide-react';
 import Page from '../components/Page';
 import DataTable, { Column } from '../components/DataTable';
@@ -14,11 +14,28 @@ import { currentLocale } from '../i18n';
 import type { PlayerPerformanceStats } from '../types';
 import { AVAILABLE_DIFFICULTIES } from '../config/difficulties';
 import StatsModeTabs from '../components/StatsModeTabs';
-import LocationStats from '../location/LocationStats';
-import TimelineStats from '../timeline-sort/Stats';
-import ChainStats from '../cs-chain/Stats';
-import GridStats from '../grid/Stats';
-import CardStats from '../card-link/Stats';
+import { getStatsTabModes } from '../modes/registry';
+
+const lazyStatsViews = new Map<string, LazyExoticComponent<ComponentType>>();
+for (const { statsTab } of getStatsTabModes()) {
+  if (statsTab.loadComponent) {
+    lazyStatsViews.set(statsTab.variant, lazy(statsTab.loadComponent));
+  }
+}
+
+function StatsLoadingFallback() {
+  const { t } = useTranslation();
+  return (
+    <Page title={t('stats.title')} icon={<BarChart3 size={17} />}>
+      <div className="stats-content">
+        <StatsModeTabs />
+        <div className="page-loading" role="status" aria-label={t('common.loading')}>
+          <div className="spinner" />
+        </div>
+      </div>
+    </Page>
+  );
+}
 
 interface SingleStats {
   totalGames: number;
@@ -160,14 +177,16 @@ function StatsDifficultyMultiSelect({
 export default function Stats() {
   const [params] = useSearchParams();
   const identity = useAuth((state) => state.user?.id ?? 'guest');
-  if (params.get('variant') === 'cs-chain') return <ChainStats key={identity}/>;
-  if (params.get('variant') === 'grid') return <GridStats key={identity}/>;
-  if (params.get('variant') === 'timeline-sort') return <TimelineStats key={identity}/>;
-  return params.get('variant') === 'location'
-    ? <LocationStats key={`${identity}:location`} />
-    : params.get('variant') === 'card-link'
-    ? <CardStats key={`${identity}:card-link`} />
-    : <StatsContent key={`${identity}:${params.get('variant') ?? 'classic'}`} />;
+  const variant = params.get('variant') ?? 'classic';
+  const LazyStatsView = lazyStatsViews.get(variant);
+  if (LazyStatsView) {
+    return (
+      <Suspense fallback={<StatsLoadingFallback />}>
+        <LazyStatsView key={`${identity}:${variant}`} />
+      </Suspense>
+    );
+  }
+  return <StatsContent key={`${identity}:${variant}`} />;
 }
 
 function StatsContent() {

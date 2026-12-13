@@ -1,28 +1,52 @@
-import {useEffect,useState} from 'react';
-import {api} from '../api/client';
+import { useEffect, useState } from 'react';
+import { api } from '../api/client';
 import CardLinkIcon from '../components/CardLinkIcon';
-import { Link2, Grid3X3, MapPin, Soup, ListOrdered } from 'lucide-react';
+import { Link2, Grid3X3, MapPin, Soup, ListOrdered, type LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import Page from '../components/Page';
 import MenuCard from '../components/MenuCard';
+import { getEntertainmentModes, type EntertainmentIconKey } from '../modes/registry';
 import '../styles/location.css';
+
+const ENTERTAINMENT_ICONS: Record<EntertainmentIconKey, LucideIcon> = {
+  'list-ordered': ListOrdered,
+  'map-pin': MapPin,
+  soup: Soup,
+  'card-link': CardLinkIcon,
+  'link-2': Link2,
+  'grid-3x3': Grid3X3,
+};
+
 export default function Entertainment() {
   const { t } = useTranslation();
-  const [showTimeline,setShowTimeline]=useState(true);
-  useEffect(()=>{let active=true;api.get('/timeline-sort/info').then(r=>{if(active)setShowTimeline(r.data?.entry!==false);}).catch(()=>{});return()=>{active=false;};},[]);
-  const items = [
-    { path: '/entertainment/timeline-sort', icon: ListOrdered, title: 'timeline.title', description: 'timeline.intro', accent: '#94ad53' },
-    { path: '/entertainment/location', icon: MapPin, title: 'location.title', description: 'location.subtitle', accent: '#ffb64e' },
-    { path: '/turtle-soup', icon: Soup, title: 'soup.title', description: 'soup.description', accent: '#ba95ed' },
-    { path: '/entertainment/card-link', icon: CardLinkIcon, title: 'card.title', description: 'card.description', accent: '#74e38f' },
-    { path: '/entertainment/cs-chain', icon: Link2, title: 'chain.title', description: 'chain.intro', accent: '#85a454' },
-    { path: '/entertainment/grid', icon: Grid3X3, title: 'grid.title', description: 'grid.intro', accent: '#72bed4' },
-  ];
+  const [showTimeline, setShowTimeline] = useState(true);
+  useEffect(() => {
+    let active = true;
+    api.get('/timeline-sort/info').then((r) => {
+      if (active) setShowTimeline(r.data?.entry !== false);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+  const modes = getEntertainmentModes().filter(
+    ({ entertainmentCard }) => entertainmentCard.availabilityKey !== 'timeline' || showTimeline
+  );
   return <Page title={t('location.entertainment')} className="ent-page entertainment-page">
     <p className="muted single-lobby-subtitle">{t('location.entertainmentHeroSubtitle')}</p>
     <div className="menu-grid ent-menu-grid">
-      {items.filter(item=>showTimeline||item.title!=='timeline.title').map((item) => <MenuCard key={item.path} to={item.path} className="location-mode-card" icon={<item.icon size={22} />}
-        label={t(item.title)} description={t(item.description)} color={item.accent} />)}
+      {modes.map(({ entertainmentCard }) => {
+        const Icon = ENTERTAINMENT_ICONS[entertainmentCard.icon];
+        return (
+          <MenuCard
+            key={entertainmentCard.path}
+            to={entertainmentCard.path}
+            className="location-mode-card"
+            icon={<Icon size={22} />}
+            label={t(entertainmentCard.titleKey)}
+            description={t(entertainmentCard.descKey)}
+            color={entertainmentCard.accent ?? '#ba95ed'}
+          />
+        );
+      })}
     </div>
   </Page>;
 }

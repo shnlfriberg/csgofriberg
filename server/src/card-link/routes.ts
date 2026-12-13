@@ -40,6 +40,8 @@ import {
 import { loadGraph, publishGraph, rollbackGraph } from "./graphs";
 import { cachedCardConfig, configureScenes } from './operations';
 import { metricsSnapshot } from './metrics';
+import { requestOwner } from "../middleware/identity";
+import { cardReplayDetail, cardReplays, cardStats } from "./stats";
 import type { Owner } from "./types";
 import { notifyMatch } from "./socket";
 export function ownerOf(req: Request): Owner {
@@ -348,5 +350,45 @@ adminCardRoutes.post(
       .where({ match_id: req.params.id })
       .update({ attempts: 0, due_at: Date.now(), error: null });
     res.json({ ok: true });
+  }),
+);
+
+const cardSummaryQuery = z.object({ variant: z.literal('card-link'), hand: variantSchema.default('unlimited') }).strict();
+const cardReplayListQuery = cardSummaryQuery.extend({
+  scene: z.enum(['all', 'practice', 'daily', 'friend', 'ranked']).default('all'),
+  page: z.coerce.number().int().min(1).max(500).default(1),
+}).strict();
+const cardReplayParams = z.object({ id: z.string().regex(/^[\w-]{1,128}$/) });
+
+export const cardStatsRouter = Router();
+cardStatsRouter.use((req, _res, next) => (req.query.variant === 'card-link' ? next() : next('router')));
+cardStatsRouter.get(
+  '/me',
+  rateLimit({ name: 'stats-entertainment', limit: 30, windowSeconds: 60, key: requestIdentity, failClosed: true }),
+  asyncHandler(async (req, res) => {
+    const owner = requestOwner(req);
+    const parsed = cardSummaryQuery.safeParse(req.query);
+    if (!parsed.success) throw new HttpError(400, 'VALIDATION_FAILED');
+    res.json(await cardStats(owner, parsed.data.hand));
+  }),
+);
+cardStatsRouter.get(
+  '/replays',
+  rateLimit({ name: 'stats-entertainment-replays', limit: 60, windowSeconds: 60, key: requestIdentity, failClosed: true }),
+  asyncHandler(async (req, res) => {
+    const owner = requestOwner(req);
+    const parsed = cardReplayListQuery.safeParse(req.query);
+    if (!parsed.success) throw new HttpError(400, 'VALIDATION_FAILED');
+    const { hand, scene, page } = parsed.data;
+    res.json(await cardReplays(owner, { variant: hand, scene, page }));
+  }),
+);
+cardStatsRouter.get(
+  '/games/:id/replay',
+  rateLimit({ name: 'stats-entertainment-replay', limit: 60, windowSeconds: 60, key: requestIdentity, failClosed: true }),
+  validateParams(cardReplayParams),
+  asyncHandler(async (req, res) => {
+    const owner = requestOwner(req);
+    res.json(await cardReplayDetail(req.params.id, owner));
   }),
 );

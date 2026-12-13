@@ -1,4 +1,4 @@
-import type { GameId, OccupancyRef } from './protocol';
+import { isGameId, type GameId, type OccupancyRef } from './protocol';
 import { countKernel } from './metrics';
 import { getRoomAdapter } from './registry';
 import { kernelKey, kernelRedis, kernelScript } from './state';
@@ -30,9 +30,9 @@ export function decodeOccupancy(value: string | null | undefined): OccupancyRef 
   if (!value) return null;
   const separator = value.indexOf('|');
   if (separator < 0) return { game: 'classic', roomId: value };
-  const game = value.slice(0, separator) as GameId;
+  const game = value.slice(0, separator);
   const roomId = value.slice(separator + 1);
-  if (!roomId || (game !== 'location' && game !== 'card-link' && game !== 'timeline-sort' && game !== 'cs-chain')) return null;
+  if (!roomId || !isGameId(game)) return null;
   return { game, roomId };
 }
 

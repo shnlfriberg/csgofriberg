@@ -22,6 +22,8 @@ export interface SoloContext {
 }
 
 export interface SoloVariantAdapter {
+  /** Optional custom rate limit for `POST /api/game/:id/guess` (defaults to classic 30/60s). */
+  guessRateLimit?: { name: string; limit: number; windowSeconds: number };
   /** Create or resume this identity's game for `mode` (the difficulty). */
   start(ctx: SoloContext, mode: string, options: Record<string, unknown>): Promise<object>;
   /** Whether `id` is a game of this variant owned by `owner`. */

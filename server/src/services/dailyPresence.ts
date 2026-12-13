@@ -5,7 +5,7 @@ import { activeGameKey } from '../location/store';
 import { DIFFICULTIES } from '../location/rules';
 import { DAILY_CHALLENGE_DIFFICULTIES, dailyChallengeMode } from './dailyChallenge';
 import { singleActiveKey } from './singleGameStore';
-import { locationPresenceKey } from './locationPresence';
+import { ensureLocationPresenceIndex, locationPresenceKey } from './locationPresence';
 import { shanghaiDay } from './shanghaiDay';
 
 const board = z.object({
@@ -40,6 +40,7 @@ export async function setDailyPresence(socketId: string, owner: string, signal: 
 // index. Never transfer location snapshots or answers to count viewers.
 async function redisAttempts(rows: Attempt[], location: boolean, now: number, day: string) {
   if (!rows.length) return 0;
+  if (location) await ensureLocationPresenceIndex();
   const client = redis()!;
   const keys = rows.flatMap(({ owner }) => location
     ? DIFFICULTIES.map(difficulty => redisKey('location:' + activeGameKey({

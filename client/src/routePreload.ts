@@ -1,4 +1,11 @@
 import type { ComponentType } from 'react';
+import {
+  MODE_ROUTE_LOADERS,
+  getDailyEntries,
+  getEntertainmentModes,
+  getModeNextLevelRoutes,
+  matchModeRouteKey,
+} from './modes/registry';
 
 export type LazyModule<T extends ComponentType<any> = ComponentType<any>> = {
   default: T;
@@ -174,24 +181,11 @@ export function createModulePreloader<K extends string>(
 
 export const routeLoaders = {
   search: () => import('./pages/Search'),
-  singleGame: () => import('./pages/SingleGame'),
-  dailyChallenge: () => import('./pages/DailyChallenge'),
-  multiRoom: () => import('./pages/MultiRoom'),
   stats: () => import('./pages/Stats'),
   leaderboard: () => import('./pages/Leaderboard'),
   entertainment: () => import('./pages/Entertainment'),
-  locationMenu: () => import('./pages/LocationMenu'),
-  locationGame: () => import('./pages/LocationGame'),
-  locationMulti: () => import('./pages/LocationMulti'),
-  locationHistory: () => import('./pages/LocationHistory'),
-  locationSubmission: () => import('./pages/LocationSubmission'),
-  timelineSort: () => import('./pages/TimelineSort'),
-  csChain: () => import('./cs-chain/Page'),
-  grid: () => import('./grid/GridPage'),
-  cardLink: () => import('./pages/CardLink'),
-  turtleSoupLobby: () => import('./pages/TurtleSoupLobby'),
-  turtleSoupGame: () => import('./pages/TurtleSoupGame'),
   admin: () => import('./pages/Admin'),
+  ...MODE_ROUTE_LOADERS,
 } satisfies Record<string, ModuleLoader>;
 
 export type RouteKey = keyof typeof routeLoaders;
@@ -212,41 +206,17 @@ export function matchRouteKey(to: string): RouteKey | null {
   switch (pathname) {
     case '/search':
       return 'search';
-    case '/multi/room':
-      return 'multiRoom';
     case '/stats':
       return 'stats';
     case '/leaderboard':
       return 'leaderboard';
     case '/entertainment':
       return 'entertainment';
-    case '/entertainment/location':
-      return 'locationMenu';
-    case '/entertainment/location/random':
-    case '/entertainment/location/daily':
-      return 'locationGame';
-    case '/entertainment/location/multi':
-      return 'locationMulti';
-    case '/entertainment/location/history':
-      return 'locationHistory';
-    case '/entertainment/location/submit':
-      return 'locationSubmission';
-    case '/entertainment/timeline-sort':
-      return 'timelineSort';
-    case '/entertainment/card-link':
-      return 'cardLink';
-    case '/turtle-soup':
-      return 'turtleSoupLobby';
     default:
       break;
   }
-  if (/^\/single\/[^/]+$/.test(pathname)) return 'singleGame';
-  if (/^\/daily\/[^/]+$/.test(pathname)) return 'dailyChallenge';
-  if (/^\/turtle-soup\/[^/]+$/.test(pathname)) return 'turtleSoupGame';
-  if (/^\/entertainment\/cs-chain(?:\/[^/]+)?$/.test(pathname)) return 'csChain';
-  if (/^\/entertainment\/grid(?:\/[^/]+)?$/.test(pathname)) return 'grid';
   if (pathname === '/admin' || pathname.startsWith('/admin/')) return 'admin';
-  return null;
+  return matchModeRouteKey(pathname);
 }
 
 /**
@@ -258,34 +228,14 @@ export function getNextLevelRoutes(pathname: string): RouteKey[] {
   switch (normalized) {
     case '/':
       return ['entertainment', 'search', 'stats', 'leaderboard'];
-    case '/single':
-      return ['singleGame'];
     case '/daily':
-      return ['dailyChallenge', 'timelineSort', 'grid'];
-    case '/multi':
-      return ['multiRoom'];
+      return ['dailyChallenge', ...getDailyEntries().map((entry) => entry.routeKey)];
     case '/entertainment':
-      return ['timelineSort', 'locationMenu', 'turtleSoupLobby', 'cardLink', 'csChain', 'grid'];
-    case '/entertainment/location':
-      return ['locationGame', 'locationMulti'];
-    case '/turtle-soup':
-      return ['turtleSoupGame'];
-    case '/entertainment/location/random':
-    case '/entertainment/location/daily':
-    case '/entertainment/location/multi':
-      return ['locationMenu', 'stats'];
-    case '/entertainment/location/submit':
-      return ['locationMenu', 'stats', 'leaderboard'];
-    case '/entertainment/timeline-sort':
-    case '/entertainment/card-link':
-      return ['stats', 'entertainment'];
+      return getEntertainmentModes().map(({ entertainmentCard }) => entertainmentCard.routeKey);
     default:
       break;
   }
-  if (/^\/turtle-soup\/[^/]+$/.test(normalized)) return ['turtleSoupLobby', 'stats', 'leaderboard'];
-  if (/^\/entertainment\/cs-chain(?:\/[^/]+)?$/.test(normalized)) return ['stats', 'entertainment'];
-  if (/^\/entertainment\/grid(?:\/[^/]+)?$/.test(normalized)) return ['stats', 'entertainment'];
-  return [];
+  return getModeNextLevelRoutes(normalized) ?? [];
 }
 
 export function loadRouteModule<K extends RouteKey>(key: K) {

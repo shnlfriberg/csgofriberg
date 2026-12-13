@@ -22,11 +22,7 @@ import {
 import type { SingleGameOwner } from '../services/singleGame';
 import type { SoloContext, SoloVariantAdapter } from '../services/soloGames';
 import { soupMutationSchema, soupQuestionSchema } from '../services/turtleSoup';
-import { locationSoloAdapter } from '../location/soloGame';
-import { timelineSolo } from '../timeline-sort/games';
-import { chainSolo } from '../cs-chain/games';
-import { gridSolo } from '../grid/games';
-import { cardSoloAdapter } from '../card-link/soloGame';
+import { GAME_MODULES } from '../games/registry';
 
 /**
  * Single-player games: classic, 海龟汤, 图寻 单人 and 卡牌连接 单人.
@@ -47,24 +43,17 @@ router.use((req, res, next) => {
   next();
 });
 
-const soloAdapters: Partial<Record<string, SoloVariantAdapter>> = {
-  'timeline-sort': timelineSolo,
-  'cs-chain': chainSolo,
-  grid: gridSolo,
-  location: locationSoloAdapter,
-  'card-link': cardSoloAdapter,
-};
+const soloAdapters: Partial<Record<string, SoloVariantAdapter>> = Object.fromEntries(
+  GAME_MODULES.flatMap((mod) => (mod.solo ? [[mod.solo.variant, mod.solo.adapter] as const] : [])),
+);
 
 const gameIdParams = z.object({ id: z.string().uuid() });
+// Variant-specific options (e.g. bannedMapIds, hand, duration, difficulty) are
+// passed through and validated strictly by the owning solo adapter.
 const startBody = z.object({
   mode: z.string().trim().regex(/^[a-z0-9][a-z0-9_-]{0,31}$/).default('beginner'),
   variant: soloGameVariantSchema.default('classic'),
-  // Variant options, validated by the variant (图寻 bans, 卡牌 hand and time).
-  bannedMapIds: z.unknown().optional(),
-  difficulty: z.unknown().optional(),
-  hand: z.unknown().optional(),
-  duration: z.unknown().optional(),
-});
+}).passthrough();
 const guessBody = z.object({
   playerId: z.number().int().positive(),
   requestId: z.string().uuid().optional(),
@@ -232,14 +221,29 @@ router.post('/start',
 );
 
 const classicGuessLimit = rateLimit({ name: 'game-guess', limit: 30, windowSeconds: 60, key: requestIdentity, failClosed: true });
-const chainGuessLimit = rateLimit({ name: 'chain-guess', limit: 240, windowSeconds: 60, key: requestIdentity, failClosed: true });
+const variantGuessLimits = new Map<string, ReturnType<typeof rateLimit>>(
+  Object.entries(soloAdapters).flatMap(([variant, adapter]) =>
+    adapter?.guessRateLimit
+      ? [[
+          variant,
+          rateLimit({
+            name: adapter.guessRateLimit.name,
+            limit: adapter.guessRateLimit.limit,
+            windowSeconds: adapter.guessRateLimit.windowSeconds,
+            key: requestIdentity,
+            failClosed: true,
+          }),
+        ] as const]
+      : [],
+  ),
+);
 router.post('/:id/guess',
   validateParams(gameIdParams),
   asyncHandler(async (req, res, next) => {
     const ctx = soloContext(req);
     const knownVariant = await resolveVariantHint(ctx.owner.key, req.params.id);
-    const chain = knownVariant === 'cs-chain';
-    await (chain ? chainGuessLimit : classicGuessLimit)(req, res, next);
+    const limiter = (knownVariant && variantGuessLimits.get(knownVariant)) || classicGuessLimit;
+    await limiter(req, res, next);
   }),
   validateBody(anyBody),
   asyncHandler(async (req, res) => {

@@ -22,7 +22,7 @@ describe('GameRules', () => {
     expect(within(soup).getByText(/每局共 24 次猜测机会/)).toHaveTextContent('可以直接或连续猜选手');
     expect(soup).toHaveTextContent('↑ 表示目标数值更大，↓ 表示目标数值更小');
     expect(screen.getByRole('article', { name: '图寻游戏规则' })).toHaveTextContent('地图错误得 0 分');
-    const cards = screen.getByRole('article', { name: '卡牌连接' });
+    const cards = await screen.findByRole('article', { name: '卡牌连接' }, { timeout: 5000 });
     expect(within(cards).getByText('无限手牌模式')).toBeInTheDocument();
     expect(within(cards).getByText('限定手牌模式')).toBeInTheDocument();
     expect(cards).toHaveTextContent('起手 7 张');

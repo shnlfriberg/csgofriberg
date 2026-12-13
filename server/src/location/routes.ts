@@ -13,9 +13,11 @@ import {
   answerGame,
   ensureDaily,
   readGame,
+  replay as locationReplay,
   startGame,
   submitDaily,
 } from './games';
+import { locationReplays, locationReplaysQuery, locationStatistics, locationStatsQuery } from './statistics';
 import { dayWindow, DIFFICULTIES } from './rules';
 import { catalogSnapshot } from './store';
 import { answerSchema, difficultySchema } from './validation';
@@ -209,5 +211,41 @@ router.get(
     });
   })
 );
+const locationSummaryQuery = locationStatsQuery.extend({ variant: z.literal('location') }).strict();
+const locationReplayListQuery = locationReplaysQuery.extend({ variant: z.literal('location') }).strict();
+const locationReplayParams = z.object({ id: z.string().regex(/^[\w-]{1,128}$/) });
+
+export const locationStats = Router();
+locationStats.use((req, _res, next) => (req.query.variant === 'location' ? next() : next('router')));
+locationStats.get(
+  '/me',
+  rateLimit({ name: 'stats-entertainment', limit: 30, windowSeconds: 60, key: requestIdentity, failClosed: true }),
+  asyncHandler(async (req, res) => {
+    const owner = requestOwner(req);
+    const parsed = locationSummaryQuery.safeParse(req.query);
+    if (!parsed.success) throw new HttpError(400, 'VALIDATION_FAILED');
+    res.json(await locationStatistics(owner.key, parsed.data.difficulties));
+  }),
+);
+locationStats.get(
+  '/replays',
+  rateLimit({ name: 'stats-entertainment-replays', limit: 60, windowSeconds: 60, key: requestIdentity, failClosed: true }),
+  asyncHandler(async (req, res) => {
+    const owner = requestOwner(req);
+    const parsed = locationReplayListQuery.safeParse(req.query);
+    if (!parsed.success) throw new HttpError(400, 'VALIDATION_FAILED');
+    res.json(await locationReplays(owner.key, parsed.data));
+  }),
+);
+locationStats.get(
+  '/games/:id/replay',
+  rateLimit({ name: 'stats-entertainment-replay', limit: 60, windowSeconds: 60, key: requestIdentity, failClosed: true }),
+  validateParams(locationReplayParams),
+  asyncHandler(async (req, res) => {
+    const owner = requestOwner(req);
+    res.json(await locationReplay(req.params.id, owner));
+  }),
+);
+
 export default router;
 export { adminLocationRoutes } from './admin/routes';

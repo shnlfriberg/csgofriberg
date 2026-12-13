@@ -10,6 +10,7 @@ import {
 } from '@friberg/shared-core';
 import { getSocket } from './socket';
 import { requestId } from '../utils/requestId';
+import { getRoomKernelMode } from '../modes/registry';
 
 /**
  * Client side of the server room kernel shared by classic rooms, 图寻 rooms,
@@ -64,52 +65,38 @@ export function occupiedOf(value: unknown): OccupancyRef | null {
   return occupied as OccupancyRef;
 }
 
-const locationRoomKey = (userId: number | null | undefined) => `location:room:${userId || 'guest'}`;
-
 /** Where the player continues an occupied room. */
 export function occupiedPath(ref: OccupancyRef, userId?: number | null): string {
-  if (ref.game === 'timeline-sort') {
-    try { sessionStorage.setItem('timeline:room:'+(userId??'guest'),ref.roomId); } catch { /* optional */ }
-    return '/entertainment/timeline-sort?scene=friend';
-  }
-  if (ref.game === 'cs-chain') {
-    sessionStorage.setItem('chain:room:'+(userId??'guest'),ref.roomId);
-    return '/entertainment/cs-chain/multi';
-  }
-  if (ref.game === 'classic') return '/multi/room';
-  if (ref.game === 'location') {
+  const mode = getRoomKernelMode(ref.game);
+  if (!mode) return '/entertainment/card-link';
+  if (mode.sessionRoomKey) {
     try {
-      sessionStorage.setItem(locationRoomKey(userId), ref.roomId);
+      sessionStorage.setItem(mode.sessionRoomKey(userId), ref.roomId);
     } catch {
-      /* the page also restores from its own storage */
+      /* optional; the page also restores from its own storage */
     }
-    return '/entertainment/location/multi';
   }
-  return '/entertainment/card-link';
+  return mode.path;
 }
 
 /** Leave the occupied room through that game's own leave action. */
 export async function leaveOccupied(ref: OccupancyRef): Promise<void> {
-  if (ref.game === 'timeline-sort') {
-    const state=await roomAction<{round:string}>('timeline:state',{id:ref.roomId});
-    await roomAction('timeline:action',{id:ref.roomId,round:state.round,action:'leave'});
+  const mode = getRoomKernelMode(ref.game);
+  if (!mode) throw new Error(`Unsupported room kernel game: ${ref.game}`);
+  const { leaveStrategy } = mode;
+  if (leaveStrategy.kind === 'round-action') {
+    const state = await roomAction<{ round: string }>(leaveStrategy.stateEvent, { id: ref.roomId });
+    await roomAction(leaveStrategy.actionEvent, { id: ref.roomId, round: state.round, action: 'leave' });
     return;
   }
-  if (ref.game === 'cs-chain') {
-    const state=await roomAction<{round:string}>('chain:state',{id:ref.roomId});
-    await roomAction('chain:action',{id:ref.roomId,round:state.round,action:'leave'});
-    return;
-  }
-  if (ref.game === 'card-link') {
-    await roomAction('card-link:control', { id: ref.roomId, action: 'leave', requestId: requestId() });
+  if (leaveStrategy.kind === 'control-action') {
+    await roomAction(leaveStrategy.event, { id: ref.roomId, action: 'leave', requestId: requestId() });
     return;
   }
   const socket = getSocket();
-  const [event, payload] = ref.game === 'classic'
-    ? ['room:leave', {}]
-    : ['location:room:leave', { roomId: ref.roomId }];
+  const payload = leaveStrategy.includeRoomId ? { roomId: ref.roomId } : {};
   await new Promise<void>((resolve, reject) => {
-    socket.timeout(10000).emit(event, payload, (error: unknown, result: { ok?: boolean; code?: string } | undefined) => {
+    socket.timeout(10000).emit(leaveStrategy.event, payload, (error: unknown, result: { ok?: boolean; code?: string } | undefined) => {
       if (error) reject(error);
       else if (result && (result.ok === false || (result.code && result.code !== 'NOT_IN_ROOM'))) reject(result);
       else resolve();

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import ModalPortal from './ModalPortal';
 import { leaveOccupied, occupiedPath, type OccupancyRef } from '../api/roomKernel';
+import { getRoomKernelMode } from '../modes/registry';
 import { useAuth } from '../store/auth';
 
 type Choice = 'left' | 'returned' | 'dismissed';
@@ -55,6 +56,11 @@ export function useOccupiedRoomPrompt(): [ReactNode, (ref: OccupancyRef) => Prom
     return null;
   }), []);
 
+  const kernelMode = pending ? getRoomKernelMode(pending.ref.game) : undefined;
+  const leaveBlocked = Boolean(
+    pending && kernelMode && !kernelMode.canLeaveWhenPlaying && pending.ref.summary?.status === 'playing'
+  );
+
   const element = pending ? (
     <ModalPortal>
       <div className="confirm-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !leaving) settle('dismissed'); }}>
@@ -93,8 +99,8 @@ export function useOccupiedRoomPrompt(): [ReactNode, (ref: OccupancyRef) => Prom
               <button
                 className="btn btn-warning"
                 type="button"
-                disabled={leaving || (pending.ref.game==='cs-chain' && pending.ref.summary?.status==='playing')}
-                title={pending.ref.game==='cs-chain' && pending.ref.summary?.status==='playing'?t('chain.running'):undefined}
+                disabled={leaving || leaveBlocked}
+                title={leaveBlocked && kernelMode?.cannotLeavePlayingTitleKey ? t(kernelMode.cannotLeavePlayingTitleKey) : undefined}
                 onClick={() => {
                   setLeaving(true);
                   setError('');

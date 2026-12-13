@@ -1,13 +1,8 @@
-import { ensureChainSchema } from '../cs-chain/schema';
-import { ensureGridSchema } from '../grid/schema';
-import { ensureTimelineSchema } from '../timeline-sort/schema';
-import { ensureNewsSchema } from '../timeline-news/schema';
-import { ensureCardSchema } from '../card-link/schema';
 import { Knex } from 'knex';
 import { ensureExternalSubmissionSchema } from './externalSubmissionSchema';
-import { ensureLocationSchema } from '../location/schema';
 import { db } from './knex';
 import { DIFFICULTY_LEVELS } from '../difficulties';
+import { GAME_SCHEMA_LIST } from '../games/schemas';
 
 export async function ensureSchema(instance: Knex = db): Promise<void> {
   if (!(await instance.schema.hasTable('users'))) {
@@ -653,10 +648,7 @@ export async function ensureSchema(instance: Knex = db): Promise<void> {
   await ensureExternalSubmissionSchema(instance);
   if (!(await instance.schema.hasColumn('match_records', 'team_scores')))
     await instance.schema.alterTable('match_records', t => t.text('team_scores').nullable());
-  await ensureLocationSchema(instance);
-  await ensureCardSchema(instance);
-  await ensureTimelineSchema(instance);
-  await ensureGridSchema(instance);
-  await ensureChainSchema(instance);
-  await ensureNewsSchema(instance);
+  for (const schema of GAME_SCHEMA_LIST) {
+    await schema.ensure(instance);
+  }
 }

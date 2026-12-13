@@ -1,5 +1,5 @@
 import { useSearchParams } from 'react-router-dom';
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type ComponentType, type LazyExoticComponent } from 'react';
 import { Trophy } from 'lucide-react';
 import Page from '../components/Page';
 import DataTable, { Column } from '../components/DataTable';
@@ -8,8 +8,14 @@ import { useAuth } from '../store/auth';
 import { useTranslation } from 'react-i18next';
 import { AVAILABLE_DIFFICULTIES } from '../config/difficulties';
 import { difficultyLabel } from '../utils/difficulty';
-import TimelineLeaderboard from '../timeline-sort/Leaderboard';
-import ContributorLeaderboard from '../location/ContributorLeaderboard';
+import { getLeaderboardTabs, type LeaderboardMode } from '../modes/registry';
+
+const lazyLeaderboardViews = new Map<LeaderboardMode, LazyExoticComponent<ComponentType>>();
+for (const tab of getLeaderboardTabs()) {
+  if (tab.loadComponent) {
+    lazyLeaderboardViews.set(tab.mode, lazy(tab.loadComponent));
+  }
+}
 
 interface BoardRow {
   id: number;
@@ -19,8 +25,6 @@ interface BoardRow {
   winRate: number;
   avgGuesses: number | null;
 }
-
-type LeaderboardMode = 'timeline-sort' | 'single' | 'multi' | 'turtle-soup' | 'location-contributions';
 
 interface LeaderboardResponse {
   mode: LeaderboardMode;
@@ -32,8 +36,12 @@ interface LeaderboardResponse {
 export default function Leaderboard() {
   const { t } = useTranslation();
   const difficulties = AVAILABLE_DIFFICULTIES;
+  const tabs = getLeaderboardTabs();
   const [searchParams, setSearchParams] = useSearchParams();
-  const mode: LeaderboardMode = searchParams.get('mode') === 'timeline-sort' ? 'timeline-sort' : searchParams.get('mode') === 'location-contributions' ? 'location-contributions' : searchParams.get('mode') === 'turtle-soup' ? 'turtle-soup' : searchParams.get('mode') === 'multi' ? 'multi' : 'single';
+  const activeTab = tabs.find((tab) => tab.mode === searchParams.get('mode')) ?? tabs[0];
+  const mode: LeaderboardMode = activeTab.mode;
+  const CustomBoard = lazyLeaderboardViews.get(mode);
+  const hasCustomBoard = Boolean(CustomBoard);
   const [difficulty, setDifficulty] = useState(AVAILABLE_DIFFICULTIES[0]?.key ?? 'beginner');
   const [rows, setRows] = useState<BoardRow[]>([]);
   const [currentUser, setCurrentUser] = useState<LeaderboardResponse['currentUser']>(null);
@@ -55,7 +63,7 @@ export default function Leaderboard() {
     setError(null);
     setRows([]);
     setCurrentUser(null);
-    if (mode === 'timeline-sort' || mode === 'location-contributions') { setLoading(false); return; }
+    if (hasCustomBoard) { setLoading(false); return; }
     api
       .get<LeaderboardResponse>('/leaderboard', { params: { mode, difficulty } })
       .then((res) => {
@@ -69,7 +77,7 @@ export default function Leaderboard() {
       .finally(() => {
         if (currentRequest === requestId.current) setLoading(false);
       });
-  }, [mode, difficulty, currentUserId, retry]);
+  }, [mode, hasCustomBoard, difficulty, currentUserId, retry]);
 
   const resetBoard = () => {
     setLoading(true);
@@ -113,13 +121,13 @@ export default function Leaderboard() {
   ];
 
   const selectionLabel = t('leaderboard.selection', {
-    mode: t(mode === 'turtle-soup' ? 'soup.shortTitle' : `leaderboard.${mode}`),
+    mode: t(activeTab.labelKey),
     difficulty: difficultyLabel(t, difficulty),
   });
 
   return (
     <Page title={t('leaderboard.title')} icon={<Trophy size={17} />}>
-      {mode !== 'timeline-sort' && mode !== 'location-contributions' && currentUserId != null && (
+      {!hasCustomBoard && currentUserId != null && (
         <div
           className="leaderboard-self-summary"
           aria-label={t('leaderboard.myRank')}
@@ -141,20 +149,20 @@ export default function Leaderboard() {
       <div className="leaderboard-controls">
         {error && <div role="alert"><p>{error}</p><button className="btn" disabled={loading} onClick={() => setRetry((value) => value + 1)}>{t('common.retry')}</button></div>}
         <div className="leaderboard-mode-tabs" role="tablist" aria-label={t('leaderboard.modeLabel')}>
-          {(['single', 'multi', 'turtle-soup', 'location-contributions', 'timeline-sort'] as const).map((option) => (
+          {tabs.map((option) => (
             <button
               type="button"
               role="tab"
-              aria-selected={mode === option}
-              className={mode === option ? 'active' : ''}
-              key={option}
-              onClick={() => chooseMode(option)}
+              aria-selected={mode === option.mode}
+              className={mode === option.mode ? 'active' : ''}
+              key={option.mode}
+              onClick={() => chooseMode(option.mode)}
             >
-              {t(option === 'timeline-sort' ? 'timeline.title' : option === 'location-contributions' ? 'location.contributorBoard' : option === 'turtle-soup' ? 'soup.shortTitle' : `leaderboard.${option}`)}
+              {t(option.labelKey)}
             </button>
           ))}
         </div>
-        {mode !== 'timeline-sort' && mode !== 'location-contributions' && <label className="leaderboard-difficulty-select">
+        {!hasCustomBoard && <label className="leaderboard-difficulty-select">
           <span>{t('leaderboard.difficultyLabel')}</span>
           <select
             className="input"
@@ -169,15 +177,21 @@ export default function Leaderboard() {
           </select>
         </label>}
       </div>
-      {mode === 'timeline-sort' ? <TimelineLeaderboard/> : mode === 'location-contributions' ? <ContributorLeaderboard /> : <div className={`card leaderboard-card leaderboard-card-${mode}`}>
-        <DataTable
-          columns={columns}
-          rows={rows}
-          rowKey={(r) => r.id}
-          loading={loading}
-          empty={t('leaderboard.empty', { type: selectionLabel })}
-        />
-      </div>}
+      {CustomBoard ? (
+        <Suspense fallback={<div className="page-loading" role="status"><div className="spinner" /></div>}>
+          <CustomBoard />
+        </Suspense>
+      ) : (
+        <div className={`card leaderboard-card leaderboard-card-${mode}`}>
+          <DataTable
+            columns={columns}
+            rows={rows}
+            rowKey={(r) => r.id}
+            loading={loading}
+            empty={t('leaderboard.empty', { type: selectionLabel })}
+          />
+        </div>
+      )}
     </Page>
   );
 }

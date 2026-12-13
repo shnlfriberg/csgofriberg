@@ -3,20 +3,23 @@ import { z } from 'zod';
 import { asyncHandler, HttpError, validateParams, validateQuery } from '../middleware/common';
 import { optionalAuth } from '../middleware/auth';
 import { requestOwner } from '../middleware/identity';
-import { chainPlayerList } from '../cs-chain/games';
-import { gridPlayerList, playerPhoto } from '../grid/playerList';
+import { playerPhoto } from '../grid/playerList';
 import { db } from '../db/knex';
 import { getPublicPlayerList, searchCachedPlayers } from '../services/playerCache';
 import { getGridMedia, setGridMedia } from '../services/gridMediaCache';
 import { rateLimit, requestIdentity } from '../middleware/rateLimit';
+import { GAME_MODULES } from '../games/registry';
 
 const router = Router();
 const rosterHash = z.string().regex(/^[a-f0-9]{64}$/);
-const listQuery = z.union([
-  z.object({ gridRoster: rosterHash }).strict(),
-  z.object({ chainGame: z.uuid() }).strict(),
-  z.object({}).strict(),
-]);
+const playerListScopes = GAME_MODULES.flatMap((mod) =>
+  mod.playerListScope ? [mod.playerListScope] : [],
+);
+const emptyListQuery = z.object({}).strict();
+const scopedListQueries = playerListScopes.map((scope) => z.object({ [scope.param]: scope.schema }).strict());
+const listQuery: z.ZodTypeAny = scopedListQueries.length > 0
+  ? z.union([emptyListQuery, scopedListQueries[0], ...scopedListQueries.slice(1)])
+  : emptyListQuery;
 let cachedPublicList: { version: string; body: Buffer } | null = null;
 
 export const playerPhotos = Router();
@@ -46,19 +49,24 @@ const playerSearchQuery = z.object({
 
 router.get(
   '/list',
-  (req, res, next) => req.query.chainGame ? optionalAuth(req, res, next) : next(),
+  (req, res, next) =>
+    playerListScopes.some((scope) => scope.private && req.query[scope.param])
+      ? optionalAuth(req, res, next)
+      : next(),
   rateLimit({ name: 'player-list', limit: 60, windowSeconds: 60, key: requestIdentity, failClosed: true }),
   validateQuery(listQuery),
   asyncHandler(async (req, res) => {
-    const scoped = req.query as z.infer<typeof listQuery>;
-    const isPublic = !('gridRoster' in scoped) && !('chainGame' in scoped);
-    const list = 'gridRoster' in scoped ? await gridPlayerList(scoped.gridRoster)
-      : 'chainGame' in scoped ? await chainPlayerList(db, scoped.chainGame, requestOwner(req).key)
+    const query = req.query as Record<string, unknown>;
+    const matchedScope = playerListScopes.find((scope) => Object.prototype.hasOwnProperty.call(query, scope.param));
+    const isPublic = !matchedScope;
+    const isPrivate = Boolean(matchedScope?.private);
+    const list = matchedScope
+      ? await matchedScope.resolve(db, String(query[matchedScope.param]), isPrivate ? requestOwner(req).key : '')
       : await getPublicPlayerList();
     const etag = `\"players-${list.version}\"`;
     res.setHeader('ETag', etag);
-    if ('chainGame' in scoped) res.vary('Cookie');
-    res.setHeader('Cache-Control', ('chainGame' in scoped ? 'private' : 'public') + ', max-age=0, must-revalidate');
+    if (isPrivate) res.vary('Cookie');
+    res.setHeader('Cache-Control', (isPrivate ? 'private' : 'public') + ', max-age=0, must-revalidate');
     res.setHeader('X-Player-List-Version', list.version);
     if (req.fresh) return res.status(304).end();
     if (isPublic) {

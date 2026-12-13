@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import type { PresenceStats } from '../../types';
 import { currentLocale } from '../../i18n';
+import { computePresenceTotals } from '../../modes/registry';
 import AdminPresence from './AdminPresence';
 import type { AdminCounts } from './useAdminCounts';
 import { Panel, StatCard } from './ui';
@@ -33,12 +34,9 @@ export default function AdminDashboard({
 }) {
   const { t } = useTranslation();
   const locale = currentLocale();
-  const modes = presence?.modes;
-  const rooms = modes ? modes.classicRooms + modes.relayRooms + modes.relay2v2Rooms + modes.locationRooms
-    + modes.cardFriend + modes.cardRanked + (modes.timelineFriend ?? 0) + (modes.chainRooms ?? 0) : presence?.multiplayerRooms;
-  const singles = modes ? modes.classicSingle + modes.classicDaily + modes.turtleSoup + modes.locationDaily + modes.locationRandom
-    + modes.cardSingle + modes.cardDaily + (modes.timelinePractice ?? 0) + (modes.timelineDaily ?? 0)
-    + (modes.gridPractice ?? 0) + (modes.gridDaily ?? 0) + (modes.chainSolo ?? 0) : presence?.singleGames;
+  const totals = presence?.modes ? computePresenceTotals(presence.modes) : null;
+  const rooms = totals ? totals.rooms : presence?.multiplayerRooms;
+  const singles = totals ? totals.singles : presence?.singleGames;
   const active = singles !== undefined && rooms !== undefined ? singles + rooms : null;
   const updated = presence?.updatedAt ? new Date(presence.updatedAt).toLocaleTimeString(locale) : '';
   return (

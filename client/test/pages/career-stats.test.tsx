@@ -39,7 +39,7 @@ beforeEach(() => {
 describe('career comparisons', () => {
   it('keeps grid streaks personal, applies both filters and pages only the replay list', async () => {
     renderStats('grid&difficulty=beginner');
-    const site = within(await screen.findByRole('table', { name: '全站统计' }));
+    const site = within(await screen.findByRole('table', { name: '全站统计' }, { timeout: 5000 }));
     expect(site.getByText('53')).toBeInTheDocument();
     expect(site.getByText('20.8%')).toBeInTheDocument();
     expect(site.queryByText('连续满分')).toBeNull();
@@ -60,9 +60,9 @@ describe('career comparisons', () => {
 
   it('uses distinct duel counts, keeps private replay IDs out of URLs and returns to the filter', async () => {
     renderStats('cs-chain&scene=bad&page=-1');
-    await screen.findByRole('table', { name: '全站统计' });
+    await screen.findByRole('table', { name: '全站统计' }, { timeout: 5000 });
     select('模式', 'friend');
-    const site = within(await screen.findByRole('table', { name: '全站统计' }));
+    const site = within(await screen.findByRole('table', { name: '全站统计' }, { timeout: 5000 }));
     expect(site.getByText('8')).toBeInTheDocument();
     expect(site.getByText('6/6/4')).toBeInTheDocument();
     expect(site.getByText('37.5%')).toBeInTheDocument();

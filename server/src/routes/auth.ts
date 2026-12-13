@@ -1,7 +1,3 @@
-import { claimTimeline } from '../timeline-sort/claims';
-import { claimChain } from '../cs-chain/games';
-import { claimGrid } from '../grid/claim';
-import { claimCardResults } from '../card-link/claims';
 import type { Server } from 'socket.io';
 import { NextFunction, Request, Response, Router } from 'express';
 import { z } from 'zod';
@@ -41,8 +37,7 @@ import {
 } from '../services/emailVerification';
 import { GeeTestVerificationError, verifyGeeTest } from '../services/geetest';
 import { claimDailyChallengeAttempts } from '../services/dailyChallenge';
-import { claimLocation } from '../location/games';
-import { claimSubmissions } from '../location/submissions';
+import { GAME_MODULES } from '../games/registry';
 import { issuePasswordReset, reservePasswordReset, resetPassword, recoveryEmailKey } from '../services/passwordReset';
 
 const router = Router();
@@ -406,17 +401,16 @@ router.post(
   asyncHandler(async (req, res) => {
     if (!req.guestKey) throw new HttpError(400, 'GUEST_KEY_REQUIRED');
     const guestKey = req.guestKey;
-    const cardClaimed = await claimCardResults(guestKey, req.user!.id);
-    const locationClaimed = await claimLocation(guestKey, req.user!.id, userNameFromUsername(req.user!.username));
-    await claimSubmissions(guestKey, req.user!.id, userNameFromUsername(req.user!.username));
-    const timelineClaimed = await claimTimeline(guestKey,req.user!.id,userNameFromUsername(req.user!.username));
-    const chainClaimed = await claimChain(guestKey, req.user!.id);
-    const gridClaimed = await claimGrid(guestKey, req.user!.id);
-    const dailyClaimed = await claimDailyChallengeAttempts({
+    const claimCtx = {
       guestKey,
       userId: req.user!.id,
       username: req.user!.username,
-    });
+    };
+    let moduleClaimed = 0;
+    for (const mod of GAME_MODULES) {
+      if (mod.claim) moduleClaimed += await mod.claim(claimCtx);
+    }
+    const dailyClaimed = await claimDailyChallengeAttempts(claimCtx);
     const gameClaimed = await db('games')
       .where({ guest_key: guestKey })
       .whereNull('user_id')
@@ -430,7 +424,7 @@ router.post(
       `room-player-performance:g:${guestKey}`,
       `room-player-performance:u:${req.user!.id}`
     );
-    res.json({ claimed: Number(gameClaimed) + dailyClaimed + locationClaimed + cardClaimed + timelineClaimed + gridClaimed + chainClaimed });
+    res.json({ claimed: Number(gameClaimed) + dailyClaimed + moduleClaimed });
   })
 );
 
