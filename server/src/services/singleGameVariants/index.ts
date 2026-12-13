@@ -1,7 +1,7 @@
 import { HttpError } from '../../middleware/common';
 import { isSingleGameVariant, type SingleGameVariant } from '../gameModes';
 import { classicSingleGameHandler } from './classic';
-import { turtleSoupSingleGameHandler } from './turtleSoup';
+import { turtleSoupSingleGameHandler } from '../../../../games/turtle-soup/server/manifest';
 import type { SingleGameVariantHandler } from './types';
 
 export type { SingleGameGuessInput, SingleGameVariantHandler } from './types';

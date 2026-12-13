@@ -1,10 +1,10 @@
 // Audit current approved data and generated questions. Publish only explicitly,
 // after every validation; old graph payloads and existing matches are immutable.
 const fs=require('node:fs'),assert=require('node:assert/strict');
-const {db}=require('../dist/db/knex');
-const {careerSchema}=require('../dist/card-link/careers');
-const {effectiveTenures}=require('../dist/card-link/tenures');
-const {buildGraph,buildCandidate,publishGraph,selectQuestions}=require('../dist/card-link/graphs');
+const {db}=require('../dist/server/src/db/knex');
+const {careerSchema}=require('../dist/games/card-link/server/careers');
+const {effectiveTenures}=require('../dist/games/card-link/server/tenures');
+const {buildGraph,buildCandidate,publishGraph,selectQuestions}=require('../dist/games/card-link/server/graphs');
 const {graphIndex,shortestPath,createRound}=require('@friberg/card-link-core');
 if(!process.env.DB_URL||!process.argv[2])throw Error('Explicit DB_URL and report path required');
 async function main(){

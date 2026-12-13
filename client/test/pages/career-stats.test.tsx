@@ -6,7 +6,7 @@ import Stats from '../../src/pages/Stats';
 const { get } = vi.hoisted(() => ({ get: vi.fn() }));
 vi.mock('../../src/api/client', () => ({ api: { get }, errMsg: String }));
 vi.mock('../../src/api/session', () => ({ hasAuthHint: () => false, ensureGuestSession: async () => undefined }));
-vi.mock('../../src/cs-chain/Board', () => ({ default: ({ game }: { game: { gameId: string } }) => <p>{game.gameId}</p> }));
+vi.mock('../../../games/cs-chain/client/Board', () => ({ default: ({ game }: { game: { gameId: string } }) => <p>{game.gameId}</p> }));
 
 const grid = {
   personal: { played: 4, average: 5.5, best: 9, perfect: 1 },

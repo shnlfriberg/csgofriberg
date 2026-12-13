@@ -12,5 +12,5 @@
     "resolveJsonModule": true,
     "isolatedModules": true
   },
-  "include": ["src", "test"]
+  "include": ["src", "test", "../games/*/client/**/*", "../games/*/tests/client/**/*"]
 }

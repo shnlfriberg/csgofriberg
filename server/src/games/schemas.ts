@@ -1,10 +1,10 @@
 import type { Knex } from 'knex';
-import { ensureLocationSchema, LOCATION_REQUIRED_COLUMNS } from '../location/schema';
-import { ensureCardSchema, CARD_REQUIRED_COLUMNS } from '../card-link/schema';
-import { ensureTimelineSchema, TIMELINE_COLUMNS } from '../timeline-sort/schema';
-import { ensureGridSchema, GRID_COLUMNS } from '../grid/schema';
-import { ensureChainSchema, CHAIN_COLUMNS } from '../cs-chain/schema';
-import { ensureNewsSchema, NEWS_REQUIRED_COLUMNS } from '../timeline-news/schema';
+import { ensureLocationSchema, LOCATION_REQUIRED_COLUMNS } from '../../../games/location/server/schema';
+import { ensureCardSchema, CARD_REQUIRED_COLUMNS } from '../../../games/card-link/server/schema';
+import { ensureTimelineSchema, TIMELINE_COLUMNS } from '../../../games/timeline-sort/server/schema';
+import { ensureGridSchema, GRID_COLUMNS } from '../../../games/grid/server/schema';
+import { ensureChainSchema, CHAIN_COLUMNS } from '../../../games/cs-chain/server/schema';
+import { ensureNewsSchema, NEWS_REQUIRED_COLUMNS } from '../../../games/timeline-sort/server/news/schema';
 
 export interface GameModuleSchema {
   ensure: (k: Knex) => Promise<void>;

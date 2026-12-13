@@ -2,10 +2,10 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
-const { db } = require('../dist/db/knex');
-const { careerSubmissionSchema, submitCareer, reviewCareer } = require('../dist/card-link/careers');
-const { mergeCareer, sameCareerData } = require('../dist/card-link/careerSync');
-const { buildCandidate, publishGraph } = require('../dist/card-link/graphs');
+const { db } = require('../dist/server/src/db/knex');
+const { careerSubmissionSchema, submitCareer, reviewCareer } = require('../dist/games/card-link/server/careers');
+const { mergeCareer, sameCareerData } = require('../dist/games/card-link/server/careerSync');
+const { buildCandidate, publishGraph } = require('../dist/games/card-link/server/graphs');
 const { createRound, graphIndex, shortestPath } = require('@friberg/card-link-core');
 const args = process.argv.slice(2);
 const input = args[0];

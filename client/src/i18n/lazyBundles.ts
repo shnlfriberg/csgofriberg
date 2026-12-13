@@ -22,12 +22,12 @@ export const ALL_I18N_BUNDLES: readonly I18nBundleId[] = [
 type LocalizedBundle = Record<AppLanguage, Record<string, unknown>>;
 
 const BUNDLE_LOADERS: Record<I18nBundleId, () => Promise<LocalizedBundle>> = {
-  location: () => import('./location').then((m) => m.locationTranslations as LocalizedBundle),
-  card: () => import('../card-link/messages').then((m) => m.cardTranslations as LocalizedBundle),
-  timeline: () => import('../timeline-sort/messages').then((m) => m.timelineMessages as LocalizedBundle),
-  chain: () => import('../cs-chain/messages').then((m) => m.chainMessages as LocalizedBundle),
-  grid: () => import('../grid/messages').then((m) => m.gridMessages as LocalizedBundle),
-  soup: () => import('./turtleSoup').then((m) => m.turtleSoupTranslations as LocalizedBundle),
+  location: () => import('../../../games/location/client/i18n/location').then((m) => m.locationTranslations as LocalizedBundle),
+  card: () => import('../../../games/card-link/client/messages').then((m) => m.cardTranslations as LocalizedBundle),
+  timeline: () => import('../../../games/timeline-sort/client/messages').then((m) => m.timelineMessages as LocalizedBundle),
+  chain: () => import('../../../games/cs-chain/client/messages').then((m) => m.chainMessages as LocalizedBundle),
+  grid: () => import('../../../games/grid/client/messages').then((m) => m.gridMessages as LocalizedBundle),
+  soup: () => import('../../../games/turtle-soup/client/i18n/turtleSoup').then((m) => m.turtleSoupTranslations as LocalizedBundle),
   adminUi: () =>
     Promise.all([import('./adminUi'), import('./admin')]).then(([ui, admin]) => ({
       zh: { ...ui.adminUiTranslations.zh, __admin: admin.adminTranslations.zh },

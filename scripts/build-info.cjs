@@ -28,7 +28,7 @@ function getBuildInfo({ cwd = root, env = process.env, now = new Date() } = {}) 
   const hasGit = Boolean(git(cwd, ['rev-parse', '--show-toplevel']));
   const dirty = hasGit && Boolean(
     git(cwd, ['status', '--porcelain', '--untracked-files=no']) ||
-    git(cwd, ['ls-files', '--others', '--exclude-standard', '--', 'client', 'server', 'packages', 'scripts', 'pow-wasm'])
+    git(cwd, ['ls-files', '--others', '--exclude-standard', '--', 'client', 'server', 'games', 'packages', 'scripts', 'pow-wasm'])
   );
   if (releaseTag && dirty) throw new Error('A release build requires a clean working tree');
   const version = releaseTag ? baseVersion : `${baseVersion}-dev${gitCommit ? `+g${gitCommit.slice(0, 7)}${dirty ? '.dirty' : ''}` : ''}`;

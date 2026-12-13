@@ -21,6 +21,7 @@
 ## 模块架构与玩法扩展规范
 
 以下约束适用于新增玩法、扩展模式或重构共享能力，后续开发必须遵循：
+- **按玩法组织源码**：扩展玩法专属页面、后台、样式、翻译、服务端实现和测试归入 `games/<id>/{client,server,tests}`。前后端 `manifest.ts` 声明本玩法能力，由两端注册表组合；共享底座与经典玩法保留在 `client/src`、`server/src`。玩法专属跨端规则放在该玩法的 `core` 工作区。
 - **单一玩法注册入口**：新增或下线玩法时，服务端统一在 `server/src/games/registry.ts`（持久表结构在 `server/src/games/schemas.ts`）声明路由、媒体/大包门禁、单人适配器、选手列表范围、访客认领、在线统计、Socket 与后台任务；前端统一在 `client/src/modes/registry.ts` 声明路由预加载、大厅入口、每日入口、统计/排行榜懒加载标签、占座策略与在线统计分组，并同步补齐 `client/src/i18n/roomKernel.ts` 各语言名称。禁止继续在 `index.ts`、`routes/{auth,game,stats,players}.ts`、`services/presence.ts`、`Stats.tsx`、`AdminPresence.tsx`、`AdminDashboard.tsx` 等中心文件堆叠按玩法分叉的硬编码逻辑或手工加总。
 - **严禁跨玩法反向依赖**：各具体玩法目录之间禁止互相导入内部模块、样式或私有工具。跨端共享契约（房间内核协议、在线统计类型、选手角色/国籍分类等）统一放入 `packages/shared-core`（`@friberg/shared-core`），勿放入某单一玩法核心包；后端通用能力统一依赖 `server/src/db/transaction.ts`、`server/src/middleware/identity.ts`、`server/src/services/{matchmakingRestriction,dailyScheduler,byteLruCache,activeStore}.ts` 与 `server/src/rooms/kernel/*`；前端通用工具与动效统一依赖 `client/src/utils/{requestId,sessionStorage}.ts`、`client/src/hooks/*` 与 `client/src/styles/*`。
 - **复用对局暂存、房间内核与前端底座**：
@@ -74,7 +75,7 @@
 
 ## 修改与验证
 
-- 新增图寻纯计算或跨端类型优先放在 `packages/location-core`。前端不要重新依赖 `server/src` 运行时代码。
+- 新增图寻纯计算或跨端类型优先放在 `games/location/core`。前端不要依赖公共或玩法服务端的运行时代码。
 - 保持现有 Cookie、PoW、错误码、权限和 Socket 身份链；不要为新页面另建认证或连接。
 - 服务端新增持久表时同步 schema、readiness、维护清单及迁移测试；不要在两个生产应用实例启动时并发执行 DDL。
 - 使用 `scripts/test-integrated.ps1 -Suite server|client|scraper|all` 隔离数据库、图片与 Redis 前缀；不要直接继承实际 `.env` 运行集成测试。

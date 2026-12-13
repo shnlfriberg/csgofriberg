@@ -32,15 +32,15 @@ import { createModulePreloader, type ModuleLoader } from '../routePreload';
 import '../styles/admin-console.css';
 
 const adminLoaders = {
-  location: () => import('../components/admin/AdminLocation'),
-  'cs-chain': () => import('../cs-chain/Admin'),
-  grid: () => import('../grid/Admin'),
-  'card-link': () => import('../components/admin/AdminCardLink'),
-  'timeline:catalog': () => import('../timeline-sort/Admin'),
-  'timeline:events': () => import('../timeline-sort/EventManager'),
-  'timeline:news': () => import('../timeline-sort/NewsLibraryAdmin').then((module) => ({ default: module.NewsLibraryAdmin })),
-  'timeline:facts': () => import('../timeline-sort/FactCatalogAdmin').then((module) => ({ default: module.FactCatalogAdmin })),
-  'timeline:test': () => import('../timeline-sort/FactPlaytest'),
+  location: () => import('../../../games/location/client/admin/AdminLocation'),
+  'cs-chain': () => import('../../../games/cs-chain/client/admin/Admin'),
+  grid: () => import('../../../games/grid/client/admin/Admin'),
+  'card-link': () => import('../../../games/card-link/client/admin/AdminCardLink'),
+  'timeline:catalog': () => import('../../../games/timeline-sort/client/admin/Admin'),
+  'timeline:events': () => import('../../../games/timeline-sort/client/admin/EventManager'),
+  'timeline:news': () => import('../../../games/timeline-sort/client/admin/NewsLibraryAdmin').then((module) => ({ default: module.NewsLibraryAdmin })),
+  'timeline:facts': () => import('../../../games/timeline-sort/client/admin/FactCatalogAdmin').then((module) => ({ default: module.FactCatalogAdmin })),
+  'timeline:test': () => import('../../../games/timeline-sort/client/admin/FactPlaytest'),
 } satisfies Record<string, ModuleLoader>;
 
 type AdminModuleKey = keyof typeof adminLoaders;

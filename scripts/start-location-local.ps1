@@ -56,9 +56,9 @@ try {
         Write-Host ('Edge：' + $edgeExe)
         exit 0
     }
-    Push-Location (Join-Path $workspaceRoot 'packages/location-core')
+    Push-Location (Join-Path $workspaceRoot 'games/location/core')
     try { & $nodeCommand.Source build.cjs; if ($LASTEXITCODE -ne 0) { throw '共享图寻模块构建失败。' } } finally { Pop-Location }
-    Push-Location (Join-Path $workspaceRoot 'packages/card-link-core')
+    Push-Location (Join-Path $workspaceRoot 'games/card-link/core')
     try { & $nodeCommand.Source build.cjs; if ($LASTEXITCODE -ne 0) { throw '共享卡牌模块构建失败。' } } finally { Pop-Location }
     $mutex = Enter-LocalServiceLock
     # Freeze one build identity for both the source server and Vite build/HMR.

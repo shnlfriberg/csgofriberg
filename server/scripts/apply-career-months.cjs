@@ -2,8 +2,8 @@
 // No graph publication, legacy-player writes or schema changes. Dry-run by default.
 const fs = require('node:fs');
 const { createHash } = require('node:crypto');
-const { db } = require('../dist/db/knex');
-const { careerSchema, submitCareer, reviewCareer } = require('../dist/card-link/careers');
+const { db } = require('../dist/server/src/db/knex');
+const { careerSchema, submitCareer, reviewCareer } = require('../dist/games/card-link/server/careers');
 const args = process.argv.slice(2), input = args[0];
 if (!input || !process.env.DB_URL) throw Error('Explicit DB_URL and correction report are required');
 const apply = args.includes('--apply');

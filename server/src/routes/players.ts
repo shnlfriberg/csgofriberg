@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { asyncHandler, HttpError, validateParams, validateQuery } from '../middleware/common';
 import { optionalAuth } from '../middleware/auth';
 import { requestOwner } from '../middleware/identity';
-import { playerPhoto } from '../grid/playerList';
+import { playerPhoto } from '../../../games/grid/server/playerList';
 import { db } from '../db/knex';
 import { getPublicPlayerList, searchCachedPlayers } from '../services/playerCache';
 import { getGridMedia, setGridMedia } from '../services/gridMediaCache';

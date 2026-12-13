@@ -35,5 +35,5 @@ for (const [order, name] of names.entries()) {
   catalog.push({ id, name, enabled: order < 7, order, version: 1, width: metadata.width, height: metadata.height, bounds: { u: left, v: top, width: 1 - left - right, height: 1 - top - bottom }, floors,
     calibration: { posX: field('pos_x'), posY: field('pos_y'), scale: field('scale'), points: [] } });
 }
-await fs.writeFile(path.resolve('server/src/location/catalog.json'), JSON.stringify(catalog, null, 2) + '\n');
+await fs.writeFile(path.resolve('games/location/server/catalog.json'), JSON.stringify(catalog, null, 2) + '\n');
 console.log(`Extracted ${catalog.length} maps, ${catalog.reduce((sum, map) => sum + map.floors.length, 0)} radars. Real-world calibration is still required.`);

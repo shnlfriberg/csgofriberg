@@ -1,6 +1,8 @@
 packages:
   - server
   - client
+  - games
+  - games/*/core
   - packages/*
 allowBuilds:
   better-sqlite3: true

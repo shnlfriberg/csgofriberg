@@ -27,6 +27,7 @@ const APP_CORE_MODULES = new Set([
   'router.tsx',
   'routePreload.ts',
   'modes/registry.ts',
+  'modes/manifest.ts',
   'pages/Home.tsx',
   'api/authSession.ts',
   'api/client.ts',
@@ -57,7 +58,7 @@ const APP_CORE_MODULES = new Set([
   'utils/scrollLock.ts',
   'utils/sessionStorage.ts',
   'components/AnnouncementDialog.tsx',
-  'components/CardLinkIcon.tsx',
+  'card-link/components/CardLinkIcon.tsx',
   'components/ConfirmDialog.tsx',
   'components/DuckIcon.tsx',
   'components/GameRules.tsx',
@@ -126,10 +127,10 @@ const FEATURE_STATS_MODULES = new Set([
   'components/GuessInputBar.tsx',
   'components/PlayerCombobox.tsx',
   'components/AnswerOverlay.tsx',
-  'components/SoupLog.tsx',
+  'turtle-soup/components/SoupLog.tsx',
   'api/playerList.ts',
   'api/useGamePlayerList.ts',
-  'turtleSoup.ts',
+  'turtle-soup/turtleSoup.ts',
   'utils/playerGeography.ts',
   'utils/playerRoles.ts',
   'utils/playerTeam.ts',
@@ -223,8 +224,16 @@ export default defineConfig({
 
           // 2. Shared cross-package workspaces
           if (/\/packages\/shared-core\//.test(norm)) return 'app-core';
-          if (/\/packages\/location-core\//.test(norm)) return 'mode-location';
-          if (/\/packages\/card-link-core\//.test(norm)) return 'mode-card-link';
+          const game = norm.match(/\/games\/([\w-]+)\/(client|core)\/(.+)$/);
+          if (game) {
+            const [, mode, side, file] = game;
+            const key = `${mode}/${file}`;
+            if (side === 'core') return `mode-${mode}`;
+            if (file === 'manifest.ts' || APP_CORE_MODULES.has(key)) return 'app-core';
+            if (FEATURE_STATS_MODULES.has(key)) return 'feature-stats';
+            if (file.startsWith('admin/')) return 'admin';
+            return `mode-${mode}`;
+          }
 
           const srcMarker = '/client/src/';
           const srcIndex = norm.indexOf(srcMarker);
@@ -240,64 +249,13 @@ export default defineConfig({
           if (FEATURE_REALTIME_MODULES.has(rel)) return 'feature-realtime';
           if (FEATURE_STATS_MODULES.has(rel)) return 'feature-stats';
 
-          // 4. Shared location submission helpers used by both LocationSubmission and Admin -> live in mode-location
-          // so mode-location NEVER depends on admin.
-          if (
-            rel === 'components/admin/location/api.ts' ||
-            rel === 'components/admin/location/CaptureImagePreview.tsx'
-          ) {
-            return 'mode-location';
-          }
-
-          // 5. Admin console (pure leaf chunk, loaded only by administrators)
           if (
             rel === 'pages/Admin.tsx' ||
             rel.startsWith('components/admin/') ||
             rel === 'i18n/adminUi.ts' ||
-            rel === 'i18n/admin.ts' ||
-            rel === 'cs-chain/Admin.tsx' ||
-            rel === 'grid/Admin.tsx' ||
-            rel === 'grid/Database.tsx' ||
-            /^timeline-sort\/(?:Admin|EventManager|FactCatalogAdmin|FactPlaytest|NewsLibraryAdmin|MediaImport)\.tsx?$/.test(rel)
+            rel === 'i18n/admin.ts'
           ) {
             return 'admin';
-          }
-
-          // 6. Per-game-mode cohesive bundles (1 JS chunk per mode, zero cross-mode imports)
-          if (
-            rel.startsWith('location/') ||
-            /^pages\/Location/.test(rel) ||
-            rel === 'i18n/location.ts'
-          ) {
-            return 'mode-location';
-          }
-          if (
-            rel.startsWith('card-link/') ||
-            rel === 'pages/CardLink.tsx' ||
-            rel === 'components/CardLinkRules.tsx'
-          ) {
-            return 'mode-card-link';
-          }
-          if (
-            rel.startsWith('timeline-sort/') ||
-            rel === 'pages/TimelineSort.tsx'
-          ) {
-            return 'mode-timeline-sort';
-          }
-          if (rel.startsWith('cs-chain/')) {
-            return 'mode-cs-chain';
-          }
-          if (rel.startsWith('grid/')) {
-            return 'mode-grid';
-          }
-          if (
-            rel === 'pages/TurtleSoupLobby.tsx' ||
-            rel === 'pages/TurtleSoupGame.tsx' ||
-            rel === 'hooks/useTurtleSoup.ts' ||
-            rel === 'components/SoupOptionInput.tsx' ||
-            rel === 'i18n/turtleSoup.ts'
-          ) {
-            return 'mode-turtle-soup';
           }
           if (
             rel === 'pages/SingleGame.tsx' ||
@@ -324,6 +282,8 @@ export default defineConfig({
     },
   },
   test: {
+    dir: '..',
+    include: ['client/{src,test}/**/*.{test,spec}.{ts,tsx}', 'games/*/tests/client/**/*.{test,spec}.{ts,tsx}'],
     environment: 'jsdom',
     setupFiles: ['./test/setup.ts'],
     css: false,

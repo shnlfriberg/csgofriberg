@@ -15,6 +15,7 @@ _archive
 scripts/grid-role-history
 **/__pycache__
 server/test
+games/*/tests
 **/node_modules
 dist
 **/dist

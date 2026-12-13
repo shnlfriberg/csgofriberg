@@ -35,7 +35,7 @@ if (url.protocol !== 'redis:' || !['127.0.0.1', 'localhost', '[::1]'].includes(u
   };
   const files = ['test/routes/security.integration.test.ts', 'test/services/securityCache.test.ts',
     'test/services/queryCache.test.ts', 'test/services/auditPerformance.test.ts', 'test/services/trafficMetrics.test.ts',
-    'test/socket/options.test.ts', 'test/card-link/watch.test.ts', 'test/location/storageQuota.test.ts', 'test/db/schema.test.ts'];
+    'test/socket/options.test.ts', 'games/card-link/tests/server/watch.test.ts', 'games/location/tests/server/storageQuota.test.ts', 'test/db/schema.test.ts'];
   const result = spawnSync(process.execPath, ['node_modules/vitest/vitest.mjs', 'run', '--no-file-parallelism', ...files], {
     cwd: path.join(root, 'server'), env, encoding: 'utf8', timeout: 120000, maxBuffer: 8 * 1024 * 1024,
   });

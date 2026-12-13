@@ -4,10 +4,10 @@ const {createRequire}=require('node:module');
 const {randomUUID}=require('node:crypto');
 const {performance}=require('node:perf_hooks');
 const {pollState}=require('./production-poll.cjs');
-const req=createRequire('/app/server/dist/index.js');
+const req=createRequire('/app/server/dist/server/src/index.js');
 const {db}=req('./db/knex.js'),{config}=req('./config.js');
 const {browserFingerprint}=req('./services/pow.js');
-const {buildGraph}=req('./card-link/graphs.js');
+const {buildGraph}=req('../../games/card-link/server/graphs.js');
 const {graphIndex,shortestPath}=req('@friberg/card-link-core');
 const jwt=req('jsonwebtoken');
 const WebSocket=createRequire(createRequire(req.resolve('socket.io')).resolve('engine.io'))('ws');
@@ -76,7 +76,7 @@ async function main(){
  }
  // Keep the real 3-second preparation and online presence workers active.
  for(const w of workers){w.view=await pollState(()=>call(w.i,`/matches/${w.id}`),v=>v.status==='playing');assert.equal(w.view.status,'playing',JSON.stringify({status:w.view.status,dueAt:w.view.dueAt,now:Date.now()}));}
- const buildJob=await req('./card-link/buildJobs.js').queueBuild();
+ const buildJob=await req('../../games/card-link/server/buildJobs.js').queueBuild();
  const latency=[],receiptBytes=[],types={},started=performance.now();
  await Promise.all(workers.map(async(w,offset)=>{
   for(let step=0;step<10;step++){

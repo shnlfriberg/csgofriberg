@@ -8,12 +8,12 @@ import {
   invalidateLocationPersonalStats,
   LOCATION_GLOBAL_STATS_CACHE_KEY,
   locationStatistics,
-} from '../../src/location/statistics';
-import { CARD_GLOBAL_STATS_CACHE_KEY, cardReplays, cardStats, invalidateCardPersonalStats } from '../../src/card-link/stats';
-import { CHAIN_GLOBAL_STATS_CACHE_KEY, invalidateChainPersonalStats, statistics as chainStatistics } from '../../src/cs-chain/stats';
-import { gridGlobalStatsCacheKey, invalidateGridPersonalStats, statistics as gridStatistics } from '../../src/grid/stats';
-import { invalidateTimelineSummary, statistics as timelineStatistics, TIMELINE_GLOBAL_STATS_CACHE_KEY } from '../../src/timeline-sort/stats';
-import { seatId } from '../../src/card-link/views';
+} from '../../../games/location/server/statistics';
+import { CARD_GLOBAL_STATS_CACHE_KEY, cardReplays, cardStats, invalidateCardPersonalStats } from '../../../games/card-link/server/stats';
+import { CHAIN_GLOBAL_STATS_CACHE_KEY, invalidateChainPersonalStats, statistics as chainStatistics } from '../../../games/cs-chain/server/stats';
+import { gridGlobalStatsCacheKey, invalidateGridPersonalStats, statistics as gridStatistics } from '../../../games/grid/server/stats';
+import { invalidateTimelineSummary, statistics as timelineStatistics, TIMELINE_GLOBAL_STATS_CACHE_KEY } from '../../../games/timeline-sort/server/stats';
+import { seatId } from '../../../games/card-link/server/views';
 
 beforeAll(async () => { await ensureSchema(); await initRedis(); });
 

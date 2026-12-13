@@ -3,6 +3,7 @@ import http from 'http';
 import cors from 'cors';
 import helmet from 'helmet';
 import path from 'path';
+import { projectRoot } from './paths';
 import fs from 'fs';
 import crypto from 'crypto';
 import { Server } from 'socket.io';
@@ -123,7 +124,7 @@ async function main() {
 
   // index.html 含内联脚本(主题开关、启动屏进度),CSP 不放开 unsafe-inline,
   // 而是从实际服务的 HTML 计算各内联脚本的 sha256 哈希加入 script-src
-  const clientDist = path.resolve(__dirname, '../../client/dist');
+  const clientDist = path.join(projectRoot, 'client/dist');
   const clientIndexPath = path.join(clientDist, 'index.html');
   const rawIndexHtml = fs.existsSync(clientIndexPath)
     ? fs.readFileSync(clientIndexPath, 'utf8')

@@ -32,7 +32,7 @@ const timelineModeRuleLabel = (mode: TimelineMode, hand: TimelineHand) =>
   hand === 7 ? (`timeline.rule_7_${mode}` as const) : (`timeline.rule_${mode}` as const);
 
 export const loadCardLinkRules = () =>
-  Promise.all([import('./CardLinkRules'), ensureI18nBundles('card')]).then(([mod]) => mod);
+  Promise.all([import('../../../games/card-link/client/components/CardLinkRules'), ensureI18nBundles('card')]).then(([mod]) => mod);
 
 const LazyCardLinkRulesContent = lazy(loadCardLinkRules);
 

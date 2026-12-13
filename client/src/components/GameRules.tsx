@@ -40,7 +40,7 @@ export default function GameRules({ variant = 'all' }: GameRulesProps) {
     const bundles = rulesBundlesFor(variant);
     if (bundles.length) void ensureI18nBundles(...bundles);
     if (variant === 'all' || variant === 'card-link') {
-      void import('./CardLinkRules');
+      void import('../../../games/card-link/client/components/CardLinkRules');
     }
   }, [variant]);
 

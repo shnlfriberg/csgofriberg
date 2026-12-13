@@ -11,7 +11,7 @@ import { signToken } from '../../src/middleware/auth';
 import { errorHandler } from '../../src/middleware/common';
 import adminRoutes from '../../src/routes/admin';
 import playerRoutes from '../../src/routes/players';
-import { gridPlayerList, invalidateCatalogVersion } from '../../src/grid/playerList';
+import { gridPlayerList, invalidateCatalogVersion } from '../../../games/grid/server/playerList';
 import { normalizeAccountGameMode } from '../../src/controllers/admin/accounts';
 
 describe('T03 reliability, log hygiene, gridRoster cache & relay2v2', () => {

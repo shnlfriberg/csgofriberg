@@ -4,7 +4,7 @@ const { createRequire } = require('node:module');
 const { randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 const { pollState } = require('./production-poll.cjs');
-const requireServer = createRequire('/app/server/dist/index.js');
+const requireServer = createRequire('/app/server/dist/server/src/index.js');
 const { db } = requireServer('./db/knex.js');
 const { config } = requireServer('./config.js');
 const { initRedis, closeRedis } = requireServer('./redis.js');
@@ -12,8 +12,8 @@ const { browserFingerprint } = requireServer('./services/pow.js');
 const jwt = requireServer('jsonwebtoken');
 const WebSocket = createRequire(createRequire(requireServer.resolve('socket.io')).resolve('engine.io'))('ws');
 const sockets = [];
-const { loadGraph, buildCandidate, publishGraph } = requireServer('./card-link/graphs.js');
-const { submitCareer, reviewCareer } = requireServer('./card-link/careers.js');
+const { loadGraph, buildCandidate, publishGraph } = requireServer('../../games/card-link/server/graphs.js');
+const { submitCareer, reviewCareer } = requireServer('../../games/card-link/server/careers.js');
 const { shortestPath } = requireServer('@friberg/card-link-core');
 assert.equal(new URL(process.env.DB_URL).pathname, '/soup_release_qa');
 const agent = 'card-link-container-qa', ip = '192.0.2.199';
@@ -56,7 +56,7 @@ async function main() {
     assert.deepEqual(await request('app2',0,`/matches/${saved.id}/commands`,saved.input),saved.receipt);
     assert.equal(Number((await db('card_requests').where({scope:`command:${saved.id}:g:card-container-0`,request_id:saved.input.requestId}).count('* as n').first()).n),1);
     for(const i of [0,1])await request('app2',i,`/matches/${saved.id}/control`,{action:'leave',requestId:randomUUID()});
-    const {settle}=requireServer('./card-link/settlement.js');await Promise.all([settle(saved.id),settle(saved.id)]);
+    const {settle}=requireServer('../../games/card-link/server/settlement.js');await Promise.all([settle(saved.id),settle(saved.id)]);
     assert.equal(Number((await db('card_participants').where({match_id:saved.id}).count('* as n').first()).n),2);
     console.log('PASS card cross-instance recovery after app loss; immutable receipt; exactly-once PostgreSQL settlement');return;
   }
@@ -91,7 +91,7 @@ async function main() {
   }
   const built=await buildCandidate();await publishGraph(built.version);
   await verifyLaunchFixes(built.version);
-  const {settle: settleSolo}=requireServer('./card-link/settlement.js');
+  const {settle: settleSolo}=requireServer('../../games/card-link/server/settlement.js');
   for (const variant of ['limited','unlimited']) for (const duration of [0,120]) {
     // 单人 starts like classic games on /api/game; the previous one was exited, so this creates a new match.
     const solo=await api('app',2,'/game/start',{variant:'card-link',mode:'easy',hand:variant,duration});
@@ -178,8 +178,8 @@ async function main() {
   await settleSolo(replayId);
   assert.equal((await db('card_results').where({match_id:formal.id}).first()).payload,formalResult);
   assert.equal(Number((await db('card_daily_attempts').where({match_id:replayId}).count('* as n').first()).n),0);
-  const {claimCardResults}=requireServer('./card-link/claims.js');
-  const {dailyLeaderboard}=requireServer('./card-link/leaderboard.js');
+  const {claimCardResults}=requireServer('../../games/card-link/server/claims.js');
+  const {dailyLeaderboard}=requireServer('../../games/card-link/server/leaderboard.js');
   const [bestUser]=await db('users').insert({username:'card-best-qa',password_hash:'unused'}).returning('id');
   await claimCardResults('card-container-5',Number(bestUser.id));
   const retryScore=await db('card_participants').where({match_id:replayId}).first();
@@ -224,11 +224,11 @@ async function main() {
 }
 async function verifyLaunchFixes(originalVersion) {
   const {signToken}=requireServer('./middleware/auth.js');
-  const {createMatchIn}=requireServer('./card-link/matches.js');
-  const {transaction,lockRow}=requireServer('./card-link/transaction.js');
-  const {settle}=requireServer('./card-link/settlement.js');
-  const {cancelQueue}=requireServer('./card-link/matchmaking.js');
-  const {releaseCardSeatsAfterCommit}=requireServer('./card-link/kernel.js');
+  const {createMatchIn}=requireServer('../../games/card-link/server/matches.js');
+  const {transaction,lockRow}=requireServer('../../games/card-link/server/transaction.js');
+  const {settle}=requireServer('../../games/card-link/server/settlement.js');
+  const {cancelQueue}=requireServer('../../games/card-link/server/matchmaking.js');
+  const {releaseCardSeatsAfterCommit}=requireServer('../../games/card-link/server/kernel.js');
   const {updatePlayer}=requireServer('./services/playerMutations.js');
   // In-process fixtures below create and settle multiplayer seats, which claim and
   // release site-wide occupancy in the shared Redis (room kernel) like the apps do.

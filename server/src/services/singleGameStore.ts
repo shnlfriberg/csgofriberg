@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto';
 import { evalCommandScript, redis, redisKey } from '../redis';
 import { GuessFeedback } from '../types';
 import { isSingleGameVariant, type SingleGameVariant } from './gameModes';
-import type { SoupState } from './turtleSoup';
+import type { SoupState } from '../../../games/turtle-soup/server/rules';
 import { singlePresenceCategory, singlePresenceKey } from './singleGamePresence';
 
 export type SingleGameMode = string;

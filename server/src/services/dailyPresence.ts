@@ -1,11 +1,11 @@
 import { z } from 'zod';
 import { db } from '../db/knex';
 import { redis, redisKey } from '../redis';
-import { activeGameKey } from '../location/store';
-import { DIFFICULTIES } from '../location/rules';
+import { activeGameKey } from '../../../games/location/server/store';
+import { DIFFICULTIES } from '../../../games/location/server/rules';
 import { DAILY_CHALLENGE_DIFFICULTIES, dailyChallengeMode } from './dailyChallenge';
 import { singleActiveKey } from './singleGameStore';
-import { ensureLocationPresenceIndex, locationPresenceKey } from './locationPresence';
+import { ensureLocationPresenceIndex, locationPresenceKey } from '../../../games/location/server/presence';
 import { shanghaiDay } from './shanghaiDay';
 
 const board = z.object({

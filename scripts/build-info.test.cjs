@@ -53,6 +53,14 @@ test('local data exports do not dirty a build, but untracked source does', (t) =
   assert.throws(() => getBuildInfo(options), /clean working tree/);
 });
 
+test('untracked game modules block a release build', (context) => {
+  const options = fixture(context);
+  fs.mkdirSync(path.join(options.cwd, 'games/grid/client'), { recursive: true });
+  fs.writeFileSync(path.join(options.cwd, 'games/grid/client/manifest.ts'), 'export {}');
+  options.env.RELEASE_TAG = 'v1.2.3';
+  assert.throws(() => getBuildInfo(options), /clean working tree/);
+});
+
 test('tracked modifications also mark the build dirty', (t) => {
   const options = fixture(t);
   fs.writeFileSync(path.join(options.cwd, 'package.json'), '{"version":"1.2.4"}');

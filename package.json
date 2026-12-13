@@ -9,7 +9,7 @@
   "description": "弗一把 - CS:GO/CS2 Major 选手猜测游戏",
   "scripts": {
     "dev": "node scripts/build-info.cjs run dev:app",
-    "dev:app": "concurrently -n server,client -c blue,green \"pnpm --filter server dev\" \"pnpm --filter client dev\"",
+    "dev:app": "pnpm -r --filter \"@friberg/*\" build && concurrently -n server,client -c blue,green \"pnpm --filter server dev:watch\" \"pnpm --filter client dev:watch\"",
     "build": "node scripts/build-info.cjs run build:app",
     "build:app": "pnpm build:pow && pnpm --filter client build && pnpm --filter server build",
     "test:version": "node --test scripts/build-info.test.cjs",
@@ -23,8 +23,8 @@
     "seed": "pnpm --filter server seed",
     "create-admin": "pnpm --filter server create-admin",
     "build:pow": "node scripts/build-pow.mjs",
-    "lint": "biome lint packages server/src client/src",
-    "typecheck": "pnpm -r --filter \"./packages/*\" build && pnpm --filter server exec tsc --noEmit && pnpm --filter client exec tsc -b --noEmit",
+    "lint": "biome lint packages games server/src client/src",
+    "typecheck": "node scripts/build-info.cjs write-server && pnpm -r --filter \"@friberg/*\" build && pnpm --filter server exec tsc --noEmit && pnpm --filter client exec tsc -b --noEmit",
     "verify:chunks": "node client/scripts/verify-chunks.mjs",
     "loadtest": "pnpm --filter server loadtest"
   },

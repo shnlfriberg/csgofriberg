@@ -13,8 +13,8 @@ import {
 } from 'lucide-react';
 import { api, errMsg } from '../../api/client';
 import { ModeCareerSummaries } from '../PlayerStatsSummary';
-import { topicLabel, type RecordItem } from '../../cs-chain/types';
-import type { GridRecord } from '../../grid/types';
+import { topicLabel, type RecordItem } from '../../../../games/cs-chain/client/types';
+import type { GridRecord } from '../../../../games/grid/client/types';
 import type { PlayerPerformanceStats } from '../../types';
 import DataTable, { Column } from '../DataTable';
 import { toast } from '../Toast';

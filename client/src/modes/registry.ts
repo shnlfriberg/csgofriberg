@@ -1,7 +1,13 @@
+import { locationMode, locationRoutes } from '../../../games/location/client/manifest';
+import { cardLinkMode, cardLinkRoutes } from '../../../games/card-link/client/manifest';
+import { timelineMode, timelineRoutes } from '../../../games/timeline-sort/client/manifest';
+import { gridMode, gridRoutes } from '../../../games/grid/client/manifest';
+import { chainMode, chainRoutes } from '../../../games/cs-chain/client/manifest';
+import { soupMode, soupRoutes } from '../../../games/turtle-soup/client/manifest';
 import type { ComponentType } from 'react';
 import type { GameId, PresenceModes, PresenceStatsModes } from '@friberg/shared-core';
-import { ensureI18nBundles, type I18nBundleId } from '../i18n/lazyBundles';
-import { roomSessionKeys } from '../utils/sessionStorage';
+import type { I18nBundleId } from '../i18n/lazyBundles';
+import { presenceItems } from './manifest';
 import type { CareerSummaries } from '../types';
 
 export type LazyComponentModule<T extends ComponentType<any> = ComponentType<any>> = {
@@ -9,13 +15,6 @@ export type LazyComponentModule<T extends ComponentType<any> = ComponentType<any
 };
 
 export type LazyComponentLoader<T extends ComponentType<any> = ComponentType<any>> = () => Promise<LazyComponentModule<T>>;
-
-function withI18n<T extends ComponentType<any>>(
-  bundles: readonly I18nBundleId[],
-  loader: LazyComponentLoader<T>
-): LazyComponentLoader<T> {
-  return () => Promise.all([loader(), ensureI18nBundles(...bundles)]).then(([mod]) => mod);
-}
 
 export type ModeId =
   | 'classic'
@@ -53,17 +52,12 @@ export const MODE_ROUTE_LOADERS = {
   dailyChallenge: () => import('../pages/DailyChallenge'),
   multiLobby: () => import('../pages/MultiLobby'),
   multiRoom: () => import('../pages/MultiRoom'),
-  locationMenu: withI18n(['location'], () => import('../pages/LocationMenu')),
-  locationGame: withI18n(['location'], () => import('../pages/LocationGame')),
-  locationMulti: withI18n(['location'], () => import('../pages/LocationMulti')),
-  locationHistory: withI18n(['location'], () => import('../pages/LocationHistory')),
-  locationSubmission: withI18n(['location'], () => import('../pages/LocationSubmission')),
-  timelineSort: withI18n(['timeline'], () => import('../pages/TimelineSort')),
-  csChain: withI18n(['chain'], () => import('../cs-chain/Page')),
-  grid: withI18n(['grid'], () => import('../grid/GridPage')),
-  cardLink: withI18n(['card'], () => import('../pages/CardLink')),
-  turtleSoupLobby: withI18n(['soup'], () => import('../pages/TurtleSoupLobby')),
-  turtleSoupGame: withI18n(['soup'], () => import('../pages/TurtleSoupGame')),
+  ...locationRoutes,
+  ...cardLinkRoutes,
+  ...timelineRoutes,
+  ...gridRoutes,
+  ...chainRoutes,
+  ...soupRoutes,
 } as const satisfies Record<string, LazyComponentLoader>;
 
 export type ModeRouteKey = keyof typeof MODE_ROUTE_LOADERS;
@@ -174,9 +168,6 @@ export interface GameModeDescriptor {
   presence: PresenceFamilyDescriptor;
 }
 
-const presenceItems = (keys: readonly PresenceModeKey[]): readonly PresenceItemDescriptor[] =>
-  keys.map((key) => ({ key, labelKey: `presence.${key}` }));
-
 /**
  * Single source of truth for frontend game mode registration.
  * Consumed by routing/preloading, Entertainment lobby, Daily lobby, Stats,
@@ -220,274 +211,12 @@ export const GAME_MODES: readonly GameModeDescriptor[] = [
       items: presenceItems(['classicSingle', 'classicDaily', 'classicRooms', 'relayRooms', 'relay2v2Rooms']),
     },
   },
-  {
-    id: 'turtle-soup',
-    i18nBundles: ['soup'],
-    routeKeys: ['turtleSoupLobby', 'turtleSoupGame'],
-    routes: [
-      { key: 'turtleSoupLobby', match: '/turtle-soup', nextLevel: ['turtleSoupGame'] },
-      { key: 'turtleSoupGame', match: /^\/turtle-soup\/[^/]+$/, nextLevel: ['turtleSoupLobby', 'stats', 'leaderboard'] },
-    ],
-    entertainmentCard: {
-      order: 3,
-      path: '/turtle-soup',
-      routeKey: 'turtleSoupLobby',
-      icon: 'soup',
-      titleKey: 'soup.title',
-      descKey: 'soup.description',
-      accent: '#ba95ed',
-    },
-    statsTab: {
-      order: 2,
-      variant: 'turtle-soup',
-      labelKey: 'soup.shortTitle',
-    },
-    leaderboardTab: {
-      order: 3,
-      mode: 'turtle-soup',
-      labelKey: 'soup.shortTitle',
-    },
-    presence: {
-      order: 2,
-      familyId: 'soup',
-      familyLabelKey: 'adminUi.familySoup',
-      singleKeys: ['turtleSoup'],
-      dailyKeys: [],
-      roomKeys: [],
-      items: presenceItems(['turtleSoup']),
-    },
-  },
-  {
-    id: 'location',
-    i18nBundles: ['location'],
-    routeKeys: ['locationMenu', 'locationGame', 'locationMulti', 'locationHistory', 'locationSubmission'],
-    routes: [
-      { key: 'locationMenu', match: '/entertainment/location', nextLevel: ['locationGame', 'locationMulti'] },
-      {
-        key: 'locationGame',
-        match: ['/entertainment/location/random', '/entertainment/location/daily'],
-        nextLevel: ['locationMenu', 'stats'],
-      },
-      { key: 'locationMulti', match: '/entertainment/location/multi', nextLevel: ['locationMenu', 'stats'] },
-      { key: 'locationHistory', match: '/entertainment/location/history' },
-      {
-        key: 'locationSubmission',
-        match: '/entertainment/location/submit',
-        nextLevel: ['locationMenu', 'stats', 'leaderboard'],
-      },
-    ],
-    entertainmentCard: {
-      order: 2,
-      path: '/entertainment/location',
-      routeKey: 'locationMenu',
-      icon: 'map-pin',
-      titleKey: 'location.title',
-      descKey: 'location.subtitle',
-      accent: '#ffb64e',
-    },
-    statsTab: {
-      order: 3,
-      variant: 'location',
-      labelKey: 'location.title',
-      loadComponent: withI18n(['location'], () => import('../location/LocationStats')),
-    },
-    leaderboardTab: {
-      order: 4,
-      mode: 'location-contributions',
-      labelKey: 'location.contributorBoard',
-      loadComponent: withI18n(['location'], () => import('../location/ContributorLeaderboard')),
-    },
-    roomKernel: {
-      gameId: 'location',
-      path: '/entertainment/location/multi',
-      sessionRoomKey: roomSessionKeys.location,
-      canLeaveWhenPlaying: true,
-      leaveStrategy: { kind: 'socket-emit', event: 'location:room:leave', includeRoomId: true },
-    },
-    presence: {
-      order: 3,
-      familyId: 'location',
-      familyLabelKey: 'adminUi.familyLocation',
-      singleKeys: ['locationRandom'],
-      dailyKeys: ['locationDaily'],
-      roomKeys: ['locationRooms'],
-      items: presenceItems(['locationDaily', 'locationRandom', 'locationRooms']),
-    },
-  },
-  {
-    id: 'timeline-sort',
-    careerField: 'timeline',
-    i18nBundles: ['timeline'],
-    routeKeys: ['timelineSort'],
-    routes: [
-      { key: 'timelineSort', match: '/entertainment/timeline-sort', nextLevel: ['stats', 'entertainment'] },
-    ],
-    entertainmentCard: {
-      order: 1,
-      path: '/entertainment/timeline-sort',
-      routeKey: 'timelineSort',
-      icon: 'list-ordered',
-      titleKey: 'timeline.title',
-      descKey: 'timeline.intro',
-      accent: '#94ad53',
-      availabilityKey: 'timeline',
-    },
-    dailyEntry: {
-      order: 1,
-      path: '/entertainment/timeline-sort?scene=daily',
-      routeKey: 'timelineSort',
-      titleKey: 'timeline.title',
-      badgeKey: 'timeline.daily',
-    },
-    statsTab: {
-      order: 5,
-      variant: 'timeline-sort',
-      labelKey: 'timeline.title',
-      loadComponent: withI18n(['timeline'], () => import('../timeline-sort/Stats')),
-    },
-    leaderboardTab: {
-      order: 5,
-      mode: 'timeline-sort',
-      labelKey: 'timeline.title',
-      loadComponent: withI18n(['timeline'], () => import('../timeline-sort/Leaderboard')),
-    },
-    roomKernel: {
-      gameId: 'timeline-sort',
-      path: '/entertainment/timeline-sort?scene=friend',
-      sessionRoomKey: roomSessionKeys.timeline,
-      canLeaveWhenPlaying: true,
-      leaveStrategy: { kind: 'round-action', stateEvent: 'timeline:state', actionEvent: 'timeline:action' },
-    },
-    presence: {
-      order: 4,
-      familyId: 'timeline',
-      familyLabelKey: 'timeline.title',
-      singleKeys: ['timelinePractice'],
-      dailyKeys: ['timelineDaily'],
-      roomKeys: ['timelineFriend'],
-      items: presenceItems(['timelinePractice', 'timelineDaily', 'timelineFriend']),
-    },
-  },
-  {
-    id: 'cs-chain',
-    careerField: 'chain',
-    i18nBundles: ['chain'],
-    routeKeys: ['csChain'],
-    routes: [
-      { key: 'csChain', match: /^\/entertainment\/cs-chain(?:\/[^/]+)?$/, nextLevel: ['stats', 'entertainment'] },
-    ],
-    entertainmentCard: {
-      order: 5,
-      path: '/entertainment/cs-chain',
-      routeKey: 'csChain',
-      icon: 'link-2',
-      titleKey: 'chain.title',
-      descKey: 'chain.intro',
-      accent: '#85a454',
-    },
-    statsTab: {
-      order: 7,
-      variant: 'cs-chain',
-      labelKey: 'chain.title',
-      loadComponent: withI18n(['chain'], () => import('../cs-chain/Stats')),
-    },
-    roomKernel: {
-      gameId: 'cs-chain',
-      path: '/entertainment/cs-chain/multi',
-      sessionRoomKey: roomSessionKeys.chain,
-      canLeaveWhenPlaying: false,
-      cannotLeavePlayingTitleKey: 'chain.running',
-      leaveStrategy: { kind: 'round-action', stateEvent: 'chain:state', actionEvent: 'chain:action' },
-    },
-    presence: {
-      order: 5,
-      familyId: 'chain',
-      familyLabelKey: 'chain.title',
-      singleKeys: ['chainSolo'],
-      dailyKeys: [],
-      roomKeys: ['chainRooms'],
-      items: presenceItems(['chainSolo', 'chainRooms']),
-    },
-  },
-  {
-    id: 'grid',
-    careerField: 'grid',
-    i18nBundles: ['grid'],
-    routeKeys: ['grid'],
-    routes: [
-      { key: 'grid', match: /^\/entertainment\/grid(?:\/[^/]+)?$/, nextLevel: ['stats', 'entertainment'] },
-    ],
-    entertainmentCard: {
-      order: 6,
-      path: '/entertainment/grid',
-      routeKey: 'grid',
-      icon: 'grid-3x3',
-      titleKey: 'grid.title',
-      descKey: 'grid.intro',
-      accent: '#72bed4',
-    },
-    dailyEntry: {
-      order: 2,
-      path: '/entertainment/grid/daily',
-      routeKey: 'grid',
-      titleKey: 'grid.title',
-      badgeKey: 'grid.daily',
-    },
-    statsTab: {
-      order: 6,
-      variant: 'grid',
-      labelKey: 'grid.title',
-      loadComponent: withI18n(['grid'], () => import('../grid/Stats')),
-    },
-    presence: {
-      order: 6,
-      familyId: 'grid',
-      familyLabelKey: 'grid.title',
-      singleKeys: ['gridPractice'],
-      dailyKeys: ['gridDaily'],
-      roomKeys: [],
-      items: presenceItems(['gridPractice', 'gridDaily']),
-    },
-  },
-  {
-    id: 'card-link',
-    i18nBundles: ['card'],
-    routeKeys: ['cardLink'],
-    routes: [
-      { key: 'cardLink', match: '/entertainment/card-link', nextLevel: ['stats', 'entertainment'] },
-    ],
-    entertainmentCard: {
-      order: 4,
-      path: '/entertainment/card-link',
-      routeKey: 'cardLink',
-      icon: 'card-link',
-      titleKey: 'card.title',
-      descKey: 'card.description',
-      accent: '#74e38f',
-    },
-    statsTab: {
-      order: 4,
-      variant: 'card-link',
-      labelKey: 'card.title',
-      loadComponent: withI18n(['card'], () => import('../card-link/Stats')),
-    },
-    roomKernel: {
-      gameId: 'card-link',
-      path: '/entertainment/card-link',
-      sessionRoomKey: roomSessionKeys.card,
-      canLeaveWhenPlaying: true,
-      leaveStrategy: { kind: 'control-action', event: 'card-link:control' },
-    },
-    presence: {
-      order: 7,
-      familyId: 'card',
-      familyLabelKey: 'adminUi.familyCard',
-      singleKeys: ['cardSingle'],
-      dailyKeys: ['cardDaily'],
-      roomKeys: ['cardFriend', 'cardRanked'],
-      items: presenceItems(['cardSingle', 'cardDaily', 'cardFriend', 'cardRanked']),
-    },
-  },
+  soupMode,
+  locationMode,
+  timelineMode,
+  chainMode,
+  gridMode,
+  cardLinkMode,
 ];
 
 const MODES_BY_ID = new Map<ModeId, GameModeDescriptor>(GAME_MODES.map((mode) => [mode.id, mode]));

@@ -3,8 +3,9 @@ import path from 'path';
 import crypto from 'crypto';
 import { z } from 'zod';
 import { resolveUmamiConfig } from './services/umami';
+import { projectRoot } from './paths';
 
-const repoEnvPath = path.resolve(__dirname, '../../.env');
+const repoEnvPath = path.join(projectRoot, '.env');
 
 // Vitest and isolated runners supply their own storage and credentials. Never
 // fill their missing SMTP/API settings from a maintainer's real .env file.
@@ -163,7 +164,7 @@ export const config = {
     get locationAssetDir(): string {
       return path.resolve(
         parseOptionalStringEnv(process.env.LOCATION_ASSET_DIR) ||
-          path.resolve(__dirname, '../../data/location-assets')
+          path.join(projectRoot, 'data/location-assets')
       );
     },
     get locationLimits() {

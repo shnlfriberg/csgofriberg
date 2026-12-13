@@ -1,7 +1,7 @@
 // Read-only consistency/quality audit. DB_URL is mandatory; never repairs data.
 const fs = require('node:fs');
-const { db } = require('../dist/db/knex');
-const { careerSchema } = require('../dist/card-link/careers');
+const { db } = require('../dist/server/src/db/knex');
+const { careerSchema } = require('../dist/games/card-link/server/careers');
 if (!process.env.DB_URL || !process.argv[2]) throw Error('Explicit DB_URL and output path required');
 async function main() {
   const rows = await db('players as p').leftJoin('card_careers as c','p.id','c.player_id').select('p.id','p.nickname','p.is_enabled','c.payload');

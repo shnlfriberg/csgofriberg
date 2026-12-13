@@ -8,7 +8,7 @@
       "!**/node_modules",
       "!external-scraper",
       "!**/*.min.js",
-      "!server/src/timeline-sort/starter.json"
+      "!games/timeline-sort/server/starter.json"
     ]
   },
   "formatter": {

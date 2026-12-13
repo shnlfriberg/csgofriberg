@@ -21,7 +21,7 @@ import {
 } from '../services/singleGame';
 import type { SingleGameOwner } from '../services/singleGame';
 import type { SoloContext, SoloVariantAdapter } from '../services/soloGames';
-import { soupMutationSchema, soupQuestionSchema } from '../services/turtleSoup';
+import { soupMutationSchema, soupQuestionSchema } from '../../../games/turtle-soup/server/rules';
 import { GAME_MODULES } from '../games/registry';
 
 /**

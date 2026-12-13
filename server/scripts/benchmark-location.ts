@@ -3,12 +3,12 @@ import path from 'node:path';
 import { db } from '../src/db/knex';
 import { ensureSchema } from '../src/db/schema';
 import { config } from '../src/config';
-import { queryQuestions, questionQuery } from '../src/location/admin/questionQuery';
-import { getOverview } from '../src/location/admin/overview';
-import { catalogSnapshot } from '../src/location/store';
-import { encodeReplay } from '../src/location/replayStorage';
-import { score } from '../src/location/rules';
-import type { MapDefinition, Question, ReplayRecord } from '../src/location/types';
+import { queryQuestions, questionQuery } from '../../games/location/server/admin/questionQuery';
+import { getOverview } from '../../games/location/server/admin/overview';
+import { catalogSnapshot } from '../../games/location/server/store';
+import { encodeReplay } from '../../games/location/server/replayStorage';
+import { score } from '../../games/location/server/rules';
+import type { MapDefinition, Question, ReplayRecord } from '../../games/location/server/types';
 
 async function measure(action: () => Promise<unknown>, runs = 20) {
   const samples = [];

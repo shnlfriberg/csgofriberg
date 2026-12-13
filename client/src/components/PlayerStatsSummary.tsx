@@ -1,6 +1,6 @@
-import { SummaryList } from '../timeline-sort/SummaryList';
-import { CareerSummary as ChainSummary } from '../cs-chain/CareerSummary';
-import CareerSummary from '../grid/CareerSummary';
+import { SummaryList } from '../../../games/timeline-sort/client/SummaryList';
+import { CareerSummary as ChainSummary } from '../../../games/cs-chain/client/CareerSummary';
+import CareerSummary from '../../../games/grid/client/CareerSummary';
 import { useTranslation } from 'react-i18next';
 import type { CareerSummaries, PlayerPerformanceStats } from '../types';
 import { GAME_MODES } from '../modes/registry';

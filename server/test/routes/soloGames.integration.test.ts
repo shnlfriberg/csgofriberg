@@ -11,9 +11,9 @@ import { config } from '../../src/config';
 import { initDb } from '../../src/db/init';
 import { initRedis } from '../../src/redis';
 import { initPlayerCache } from '../../src/services/playerCache';
-import { ensureDaily, startGame } from '../../src/location/games';
-import { loadGame } from '../../src/location/store';
-import { seedLocationFixtures } from '../location/database';
+import { ensureDaily, startGame } from '../../../games/location/server/games';
+import { loadGame } from '../../../games/location/server/store';
+import { seedLocationFixtures } from '../../../games/location/tests/server/database';
 
 /**
  * 图寻 单人 and 海龟汤 on the shared single-player API: classic-style start

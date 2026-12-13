@@ -12,8 +12,8 @@ import { signToken } from '../../src/middleware/auth';
 import { errorHandler } from '../../src/middleware/common';
 import { invalidateCached } from '../../src/services/queryCache';
 import runtimeConfigRouter, { RUNTIME_CONFIG_MODES_CACHE_KEY } from '../../src/routes/runtimeConfig';
-import { timelineAdmin } from '../../src/timeline-sort/routes';
-import { configureScenes } from '../../src/card-link/operations';
+import { timelineAdmin } from '../../../games/timeline-sort/server/routes';
+import { configureScenes } from '../../../games/card-link/server/operations';
 
 describe('GET /api/runtime-config', () => {
   let server: http.Server;

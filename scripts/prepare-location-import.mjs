@@ -1,12 +1,12 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { processLocationImage } from '../server/src/location/imageProcessing.ts';
+import { processLocationImage } from '../games/location/server/imageProcessing.ts';
 import { fileURLToPath } from 'node:url';
 const args = process.argv.slice(2); const option = (key, fallback) => args.includes(key) ? args[args.indexOf(key) + 1] : fallback;
 if (!args.includes('--input')) { console.log('node scripts/prepare-location-import.mjs --input capture.csv|capture.json [--maps maps.json] [--out directory] [--check]'); process.exit(1); }
 const inputPath = path.resolve(option('--input')); const base = path.dirname(inputPath);
-const catalogFile = option('--maps', fileURLToPath(new URL('../server/src/location/catalog.json', import.meta.url)));
+const catalogFile = option('--maps', fileURLToPath(new URL('../games/location/server/catalog.json', import.meta.url)));
 const rawMaps = JSON.parse(await fs.readFile(catalogFile, 'utf8')); const maps = Array.isArray(rawMaps) ? rawMaps : rawMaps.maps;
 const source = (await fs.readFile(inputPath, 'utf8')).replace(/^\ufeff/, '');
 function csv(text) {

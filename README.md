@@ -209,6 +209,12 @@ curl -X POST 'https://example.com/api/external/player-change-submissions' \
 ## 项目结构
 
 ```
+games/<id>/             # 扩展玩法，按玩法而非按技术层查找
+├── client/             # 页面、后台、翻译、样式、前端 manifest.ts
+├── server/             # 规则、路由、持久化、服务端 manifest.ts
+├── core/               # 可选：图寻和卡牌的跨端规则包
+└── tests/              # client/、server/，分别由两端 Vitest 运行
+packages/shared-core/   # 跨玩法共享契约
 server/src
 ├── config.ts          # 环境配置
 ├── db/                # Knex 实例、建表、种子数据
@@ -223,6 +229,13 @@ client/src
 ├── components/        # Page / GuessBoard / GuessInputBar / DataTable / admin/*
 └── pages/             # Home / SingleGame / MultiLobby / MultiRoom / Stats / ...
 ```
+
+扩展玩法：[九宫格](games/grid)、[CS 接龙](games/cs-chain)、[时间线](games/timeline-sort)、[卡牌](games/card-link)、[图寻](games/location)、[海龟汤](games/turtle-soup)。经典玩法和公共服务留在主应用。时间线的[新闻库](games/timeline-sort/server/news/README.md)与[游戏题库](games/timeline-sort/server/README.md)仍分开发布。
+
+- 前端在 `client/src/modes/registry.ts` 组合各玩法的路由与入口。`manifest.ts` 只静态引入轻量声明，页面和统计通过动态导入加载。玩法后台组件放在 `client/admin/`，由 Vite 分入后台包。
+- 服务端在 `server/src/games/registry.ts` 组合各玩法，`schemas.ts` 独立登记迁移和就绪检查，避免迁移加载 HTTP、Socket 和图片处理。海龟汤仍通过 `singleGameVariants` 和经典玩法共用单人框架。
+- `games/package.json` 提供源码编译和测试时使用的依赖；生产仍由 `server` 部署。新增服务端运行时依赖时同步声明在 `server/package.json`。跨端包名仍为 `@friberg/location-core` 和 `@friberg/card-link-core`。
+- 首次使用新目录先运行 `pnpm install --frozen-lockfile` 和 `pnpm typecheck`。例如定向验证九宫格：`./scripts/test-integrated.ps1 -Suite client -TestFiles games/grid`，服务端将 `client` 改为 `server`。构建后运行 `pnpm verify:chunks` 检查首屏和分包依赖。
 
 ## 图寻
 

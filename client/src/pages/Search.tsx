@@ -2,7 +2,7 @@ import '../styles/data-admin.css';
 import { useEffect, useRef, useState } from 'react';
 import { Search as SearchIcon, CircleDot } from 'lucide-react';
 import Page from '../components/Page';
-import PlayerEvents from '../timeline-sort/PlayerEvents';
+import PlayerEvents from '../../../games/timeline-sort/client/PlayerEvents';
 import GuessInputBar from '../components/GuessInputBar';
 import { PlayerInfoTable } from '../components/AnswerOverlay';
 import { api, errMsg } from '../api/client';

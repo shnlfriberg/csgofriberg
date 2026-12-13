@@ -1,4 +1,4 @@
-import { soupReplay } from '../services/turtleSoup';
+import { soupReplay } from '../../../games/turtle-soup/server/rules';
 import { singleGameVariantSchema, type SingleGameVariant } from '../services/gameModes';
 import { Router } from 'express';
 import { z } from 'zod';

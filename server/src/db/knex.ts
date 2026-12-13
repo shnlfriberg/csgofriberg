@@ -2,6 +2,7 @@ import knex, { Knex } from 'knex';
 import path from 'path';
 import fs from 'fs';
 import { config } from '../config';
+import { serverRoot } from '../paths';
 
 function buildConfig(role: 'app' | 'migrate'): Knex.Config {
   if (config.dbClient === 'pg') {
@@ -28,7 +29,7 @@ function buildConfig(role: 'app' | 'migrate'): Knex.Config {
   }
   const file = path.isAbsolute(config.dbUrl)
     ? config.dbUrl
-    : path.resolve(__dirname, '../..', config.dbUrl);
+    : path.resolve(serverRoot, config.dbUrl);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   return {
     client: 'better-sqlite3',

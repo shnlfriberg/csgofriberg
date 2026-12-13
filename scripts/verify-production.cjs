@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const { createRequire } = require('node:module');
 const { randomUUID } = require('node:crypto');
-const requireServer = createRequire('/app/server/dist/index.js');
+const requireServer = createRequire('/app/server/dist/server/src/index.js');
 const { db } = requireServer('./db/knex.js');
 const { modifiedSha256, hasLeadingZeroBits } = requireServer('./services/pow.js');
 const { createClient } = requireServer('redis');
@@ -65,10 +65,10 @@ async function main() {
   }
   if (phase === 'location') {
     const { initRedis, redis, redisKey, closeRedis } = requireServer('./redis.js');
-    const { encodeReplay, decodeReplay } = requireServer('./location/replayStorage.js');
-    const { saveRoom } = requireServer('./location/rooms.js');
-    const { retryResult } = requireServer('./location/resultOutbox.js');
-    const { uploadAsset } = requireServer('./location/assets.js');
+    const { encodeReplay, decodeReplay } = requireServer('../../games/location/server/replayStorage.js');
+    const { saveRoom } = requireServer('../../games/location/server/rooms.js');
+    const { retryResult } = requireServer('../../games/location/server/resultOutbox.js');
+    const { uploadAsset } = requireServer('../../games/location/server/assets.js');
     await initRedis();
     try {
       const id = 'qa-' + randomUUID();
@@ -103,7 +103,7 @@ async function main() {
         await new Promise(resolve => setTimeout(resolve, 200));
       }
       const rows = await db('location_results').where({ game_id: id });
-      const { replay, answerGame, readGame, submitDaily } = requireServer('./location/games.js');
+      const { replay, answerGame, readGame, submitDaily } = requireServer('../../games/location/server/games.js');
       for (const row of rows) {
         const decoded = await decodeReplay(row.payload);
         assert.equal(decoded.results.length, 5);
@@ -113,7 +113,7 @@ async function main() {
       }
       // A committed SQL result must survive a failed Redis final-state save.
       // Exercise the actual PostgreSQL codec and read through both application instances.
-      const { saveGame, writeState } = requireServer('./location/store.js');
+      const { saveGame, writeState } = requireServer('../../games/location/server/store.js');
       for (const mode of ['random', 'daily']) {
         const gameId = randomUUID(), guestKey = `qa-final-${gameId}`;
         const owner = { key: `g:${guestKey}`, userId: null, name: 'QA' };

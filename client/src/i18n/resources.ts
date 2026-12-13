@@ -1,4 +1,4 @@
-import { cardErrors } from '../card-link/errors';
+import { cardErrors } from '../../../games/card-link/client/errors';
 import { presenceTranslations } from './presence';
 import { roomKernelTranslations } from './roomKernel';
 import { recoveryTranslations } from './recovery';

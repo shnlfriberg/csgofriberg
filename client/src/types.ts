@@ -41,9 +41,9 @@ export interface RoomPlayer {
 }
 
 export interface CareerSummaries {
-  chain?: import('./cs-chain/types').Career;
-  grid?: import('./grid/types').Career;
-  timeline?: import('./timeline-sort/types').Summary;
+  chain?: import('../../games/cs-chain/client/types').Career;
+  grid?: import('../../games/grid/client/types').Career;
+  timeline?: import('../../games/timeline-sort/client/types').Summary;
 }
 
 export interface PlayerPerformanceStats extends CareerSummaries {

@@ -85,7 +85,7 @@ jobs:
           pnpm --filter @friberg/card-link-core build
           node scripts/build-info.cjs write-server
           pnpm --filter server seed
-          pnpm --filter server exec vitest run --no-file-parallelism --exclude 'test/location/socket.integration.test.ts' --shard=${{ matrix.shard }}/2
+          pnpm --filter server exec vitest run --no-file-parallelism --exclude 'games/location/tests/server/socket.integration.test.ts' --shard=${{ matrix.shard }}/2
         env:
           DB_CLIENT: sqlite
           DB_URL: /tmp/friberg-verification/ci.sqlite3
@@ -130,7 +130,7 @@ jobs:
           pnpm --filter @friberg/card-link-core build
           node scripts/build-info.cjs write-server
           pnpm --filter server seed
-          pnpm --filter server exec vitest run --no-file-parallelism test/location/socket.integration.test.ts
+          pnpm --filter server exec vitest run --no-file-parallelism games/location/tests/server/socket.integration.test.ts
         env:
           DB_CLIENT: sqlite
           DB_URL: /tmp/friberg-verification/ci.sqlite3

@@ -1,6 +1,6 @@
 import '../styles/data-admin.css';
-import SoupLog from './SoupLog';
-import type { SoupEvent } from '../turtleSoup';
+import SoupLog from '../../../games/turtle-soup/client/components/SoupLog';
+import type { SoupEvent } from '../../../games/turtle-soup/client/turtleSoup';
 import { useEffect, useId, useRef, useState } from 'react';
 import { BarChart3, ChevronLeft, ChevronRight, Clock3, Swords, User, X } from 'lucide-react';
 import Badge from './Badge';

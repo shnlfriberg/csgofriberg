@@ -14,9 +14,10 @@ RUN npm install --global "pnpm@${PNPM_VERSION}" \
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY client/package.json client/package.json
 COPY server/package.json server/package.json
+COPY games/package.json games/package.json
 COPY packages/shared-core/package.json packages/shared-core/package.json
-COPY packages/location-core/package.json packages/location-core/package.json
-COPY packages/card-link-core/package.json packages/card-link-core/package.json
+COPY games/location/core/package.json games/location/core/package.json
+COPY games/card-link/core/package.json games/card-link/core/package.json
 
 # Build-only dependencies stay in this disposable stage. Skip lifecycle scripts
 # during the broad install so the local-only SQLite driver cannot invoke
@@ -30,6 +31,7 @@ COPY pow-wasm pow-wasm
 COPY client client
 COPY server server
 COPY packages packages
+COPY games games
 
 # Declare per-commit metadata after dependency installation so pnpm and
 # node_modules layers stay cacheable across normal source-only commits.

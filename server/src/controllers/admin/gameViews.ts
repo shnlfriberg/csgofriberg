@@ -2,7 +2,7 @@ import { HttpError } from '../../middleware/common';
 import { compareGuess, refreshGuessFeedback } from '../../services/gameService';
 import { isSingleGameVariant, type SingleGameVariant } from '../../services/gameModes';
 import { getPlayer } from '../../services/playerCache';
-import { soupReplay } from '../../services/turtleSoup';
+import { soupReplay } from '../../../../games/turtle-soup/server/rules';
 import type { GuessFeedback } from '../../types';
 import { replayAnswer } from './helpers';
 

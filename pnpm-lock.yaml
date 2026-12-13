@@ -24,10 +24,10 @@ importers:
     dependencies:
       '@friberg/card-link-core':
         specifier: workspace:*
-        version: link:../packages/card-link-core
+        version: link:../games/card-link/core
       '@friberg/location-core':
         specifier: workspace:*
-        version: link:../packages/location-core
+        version: link:../games/location/core
       '@friberg/shared-core':
         specifier: workspace:*
         version: link:../packages/shared-core
@@ -93,13 +93,106 @@ importers:
         specifier: ^4.1.12
         version: 4.1.12(@types/node@26.2.0)(jsdom@29.1.1)(vite@6.4.5(@types/node@26.2.0)(tsx@4.23.1))
 
-  packages/card-link-core:
+  games:
+    devDependencies:
+      '@friberg/card-link-core':
+        specifier: workspace:*
+        version: link:card-link/core
+      '@friberg/location-core':
+        specifier: workspace:*
+        version: link:location/core
+      '@friberg/shared-core':
+        specifier: workspace:*
+        version: link:../packages/shared-core
+      '@socket.io/redis-adapter':
+        specifier: ^8.3.0
+        version: 8.3.0(socket.io-adapter@2.5.8)
+      '@testing-library/react':
+        specifier: ^16.3.2
+        version: 16.3.2(@testing-library/dom@10.4.1)(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@testing-library/user-event':
+        specifier: ^14.6.1
+        version: 14.6.1(@testing-library/dom@10.4.1)
+      '@types/express':
+        specifier: ^4.17.21
+        version: 4.17.25
+      '@types/jsonwebtoken':
+        specifier: ^9.0.2
+        version: 9.0.10
+      '@types/node':
+        specifier: ^26.2.0
+        version: 26.2.0
+      '@types/react':
+        specifier: ^18.3.1
+        version: 18.3.31
+      '@types/react-dom':
+        specifier: ^18.3.1
+        version: 18.3.7(@types/react@18.3.31)
+      '@types/yauzl':
+        specifier: ^3.4.0
+        version: 3.4.0
+      '@types/yazl':
+        specifier: ^3.3.1
+        version: 3.3.1
+      axios:
+        specifier: ^1.20.0
+        version: 1.20.0
+      express:
+        specifier: ^4.22.3
+        version: 4.22.3
+      i18next:
+        specifier: ^26.3.6
+        version: 26.3.6(typescript@5.9.3)
+      jsonwebtoken:
+        specifier: ^9.0.2
+        version: 9.0.3
+      knex:
+        specifier: ^3.1.0
+        version: 3.3.0(better-sqlite3@13.0.3)(pg@8.22.0)
+      lucide-react:
+        specifier: ^1.25.0
+        version: 1.25.0(react@18.3.1)
+      react:
+        specifier: ^18.3.1
+        version: 18.3.1
+      react-dom:
+        specifier: ^18.3.1
+        version: 18.3.1(react@18.3.1)
+      react-i18next:
+        specifier: ^17.0.10
+        version: 17.0.10(i18next@26.3.6(typescript@5.9.3))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(typescript@5.9.3)
+      react-router-dom:
+        specifier: ^7.18.5
+        version: 7.18.5(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      sharp:
+        specifier: ^0.35.5
+        version: 0.35.5(@types/node@26.2.0)
+      socket.io:
+        specifier: ^4.8.3
+        version: 4.8.3
+      socket.io-client:
+        specifier: ^4.8.3
+        version: 4.8.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@26.2.0)(jsdom@29.1.1)(vite@6.4.5(@types/node@26.2.0)(tsx@4.23.1))
+      yauzl:
+        specifier: ^3.4.0
+        version: 3.4.0
+      yazl:
+        specifier: ^3.3.1
+        version: 3.3.1
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
+  games/card-link/core:
     devDependencies:
       typescript:
         specifier: ^5.7.3
         version: 5.9.3
 
-  packages/location-core:
+  games/location/core:
     devDependencies:
       typescript:
         specifier: ^5.7.3
@@ -115,10 +208,10 @@ importers:
     dependencies:
       '@friberg/card-link-core':
         specifier: workspace:*
-        version: link:../packages/card-link-core
+        version: link:../games/card-link/core
       '@friberg/location-core':
         specifier: workspace:*
-        version: link:../packages/location-core
+        version: link:../games/location/core
       '@friberg/shared-core':
         specifier: workspace:*
         version: link:../packages/shared-core

@@ -3,8 +3,8 @@ import { db } from '../../db/knex';
 import { userNameFromUsername } from '../../middleware/auth';
 import { asyncHandler, HttpError } from '../../middleware/common';
 import { getPlayerPerformance } from '../../services/playerPerformance';
-import { history as chainHistory } from '../../cs-chain/stats';
-import { replayPage as gridReplays } from '../../grid/stats';
+import { history as chainHistory } from '../../../../games/cs-chain/server/stats';
+import { replayPage as gridReplays } from '../../../../games/grid/server/stats';
 import { DIFFICULTY_LEVELS } from '../../difficulties';
 import {
   compareLeaderboardEntries,
