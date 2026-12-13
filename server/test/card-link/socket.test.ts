@@ -191,7 +191,12 @@ describe("card private synchronization across real processes", () => {
     await db.destroy();
   }, 30000);
   it('returns validation errors for malformed queries without querying invalid SQL offsets', async () => {
-    for (const url of ['/leaderboard?variant=unknown', '/daily-leaderboard?day=invalid']) {
+    for (const url of [
+      '/leaderboard?variant=unknown',
+      '/daily-leaderboard?day=invalid',
+      '/daily-leaderboard?day=2023-12-31',
+      '/daily-leaderboard?day=2099-01-01',
+    ]) {
       const response = await fetch(`http://127.0.0.1:${ports[0]}/api/card-link${url}`, {
         headers: { Cookie: cookies[0], 'User-Agent': agent, 'X-Forwarded-For': ip },
       });

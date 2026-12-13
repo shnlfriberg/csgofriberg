@@ -29,6 +29,7 @@ import { config } from '../config';
 /** 图寻 daily. 单人 (random) runs on /api/game; statistics and replays on /api/stats. */
 const dailyStartSchema = z.object({ mode: z.literal('daily'), difficulty: difficultySchema }).strict();
 const gameIdParams = z.object({ id: z.string().uuid() });
+const MIN_LEADERBOARD_DATE = '2024-01-01';
 const gameRateLimit = rateLimit({
   name: 'location-game',
   limit: 120,
@@ -166,11 +167,14 @@ router.get(
       .catch('normal')
       .parse(req.query.difficulty);
     const today = dayWindow().date;
-    const date = z
-      .string()
-      .regex(/^\d{4}-\d{2}-\d{2}$/)
-      .catch(today)
-      .parse(req.query.date);
+    let date = today;
+    if (req.query.date !== undefined && req.query.date !== '') {
+      const parsedDate = z.iso.date().safeParse(req.query.date);
+      if (!parsedDate.success || parsedDate.data < MIN_LEADERBOARD_DATE || parsedDate.data > today) {
+        throw new HttpError(400, 'VALIDATION_FAILED');
+      }
+      date = parsedDate.data;
+    }
     if (
       date === today &&
       !(await db('location_daily_attempts')

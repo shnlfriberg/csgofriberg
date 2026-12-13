@@ -1,6 +1,6 @@
 import crypto from 'crypto';
-import net from 'net';
-import tls from 'tls';
+import nodemailer from 'nodemailer';
+import type SMTPTransport from 'nodemailer/lib/smtp-transport';
 import { db } from '../db/knex';
 import { config } from '../config';
 import { redis, redisKey } from '../redis';
@@ -8,6 +8,7 @@ import { invalidateAuthUser } from '../middleware/auth';
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+$/;
 const EMAIL_VERIFICATION_COOLDOWN_SECONDS = 30;
+const SMTP_TIMEOUT_MS = 15_000;
 
 export class EmailVerificationCooldownError extends Error {
   constructor(public retryAt: number) {
@@ -42,90 +43,37 @@ function hashVerificationCode(userId: number, email: string, code: string): stri
     .digest('hex');
 }
 
-function response(socket: net.Socket | tls.TLSSocket): Promise<string> {
-  return new Promise((resolve, reject) => {
-    let buffer = '';
-    const onData = (chunk: Buffer | string) => {
-      buffer += chunk.toString();
-      const lines = buffer.split(/\r?\n/);
-      buffer = lines.pop() ?? '';
-      const complete = lines.filter(Boolean);
-      if (!complete.length) return;
-      const last = complete[complete.length - 1];
-      if (/^\d{3} /.test(last)) {
-        cleanup();
-        if (!last.startsWith('2') && !last.startsWith('3')) reject(new Error(`SMTP_${last}`));
-        else resolve(complete.join('\n'));
-      }
-    };
-    const onError = (error: Error) => { cleanup(); reject(error); };
-    const cleanup = () => { socket.off('data', onData); socket.off('error', onError); };
-    socket.on('data', onData);
-    socket.on('error', onError);
-  });
-}
-
-async function command(socket: net.Socket | tls.TLSSocket, value: string): Promise<void> {
-  socket.write(`${value}\r\n`);
-  await response(socket);
-}
-
-function dotStuff(value: string): string {
-  return value.replace(/\r?\n/g, '\r\n').replace(/^\./gm, '..');
-}
-
-function encodeMimeHeader(value: string): string {
-  if (/^[\x20-\x7e]*$/.test(value)) return value;
-  return `=?UTF-8?B?${Buffer.from(value, 'utf8').toString('base64')}?=`;
+export function buildSmtpTransportOptions(): SMTPTransport.Options {
+  return {
+    host: config.email.host,
+    port: config.email.port,
+    secure: config.email.secure,
+    requireTLS: !config.email.secure && config.email.startTls,
+    ignoreTLS: !config.email.secure && !config.email.startTls,
+    name: 'csgofriberg',
+    auth: config.email.username
+      ? { user: config.email.username, pass: config.email.password }
+      : undefined,
+    connectionTimeout: SMTP_TIMEOUT_MS,
+    greetingTimeout: SMTP_TIMEOUT_MS,
+    socketTimeout: SMTP_TIMEOUT_MS,
+    tls: { servername: config.email.host },
+  };
 }
 
 export async function sendEmail(to: string, subject: string, body: string): Promise<void> {
   if (!config.email.host || !config.email.from) throw new Error('EMAIL_NOT_CONFIGURED');
-  let socket: net.Socket | tls.TLSSocket = await new Promise<net.Socket | tls.TLSSocket>((resolve, reject) => {
-    const onError = (error: Error) => reject(error);
-    const connected = config.email.secure
-      ? tls.connect({ host: config.email.host, port: config.email.port, servername: config.email.host }, () => resolve(connected))
-      : net.connect({ host: config.email.host, port: config.email.port }, () => resolve(connected));
-    connected.once('error', onError);
-    connected.setTimeout(15_000, () => connected.destroy(new Error('SMTP_TIMEOUT')));
-  });
+  const transporter = nodemailer.createTransport(buildSmtpTransportOptions());
   try {
-    await response(socket);
-    await command(socket, `EHLO csgofriberg`);
-    if (!config.email.secure && config.email.startTls) {
-      await command(socket, 'STARTTLS');
-      socket = await new Promise<tls.TLSSocket>((resolve, reject) => {
-        const upgraded = tls.connect({ socket: socket as net.Socket, servername: config.email.host }, () => resolve(upgraded));
-        upgraded.once('error', reject);
-      });
-      await command(socket, `EHLO csgofriberg`);
-    }
-    if (config.email.username) {
-      await command(socket, 'AUTH LOGIN');
-      await command(socket, Buffer.from(config.email.username).toString('base64'));
-      await command(socket, Buffer.from(config.email.password).toString('base64'));
-    }
-    await command(socket, `MAIL FROM:<${config.email.from}>`);
-    await command(socket, `RCPT TO:<${to}>`);
-    socket.write('DATA\r\n');
-    await response(socket);
-    const message = [
-      `From: ${config.email.from}`,
-      `To: ${to}`,
-      `Subject: ${encodeMimeHeader(subject)}`,
-      `Date: ${new Date().toUTCString()}`,
-      `Message-ID: <${crypto.randomUUID()}@${config.email.host}>`,
-      'MIME-Version: 1.0',
-      'Content-Type: text/plain; charset=UTF-8',
-      'Content-Transfer-Encoding: 8bit',
-      '',
-      body,
-    ].join('\r\n');
-    socket.write(`${dotStuff(message)}\r\n.\r\n`);
-    await response(socket);
-    await command(socket, 'QUIT');
+    await transporter.sendMail({
+      from: config.email.from,
+      to,
+      subject,
+      text: body,
+      messageId: `<${crypto.randomUUID()}@${config.email.host}>`,
+    });
   } finally {
-    socket.end();
+    transporter.close();
   }
 }
 

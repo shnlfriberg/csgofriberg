@@ -98,9 +98,14 @@ describe('location HTTP lifecycle', () => {
     try { expect((await req('/leaderboard')).status).toBe(403); } finally { config.showLeaderboard = previous; }
   });
   it('hides banned and opted-out accounts, restores unbanned entries, and preserves historical results', async () => {
-    const date = '2001-01-02', ids: number[] = [];
+    const date = '2024-01-02', ids: number[] = [];
     const previous = config.showLeaderboard; config.showLeaderboard = true;
     try {
+      for (const badDate of ['2023-12-31', '2099-01-01', '2025-02-30', 'not-a-date']) {
+        const rejected = await req(`/leaderboard?date=${badDate}`);
+        expect(rejected.status, badDate).toBe(400);
+        expect(rejected.data).toEqual({ code: 'VALIDATION_FAILED' });
+      }
       for (let i = 0; i < 3; i++) {
         const [user] = await db('users').insert({ username: `board_${randomUUID().slice(0, 16)}`, password_hash: 'unused',
           banned_at: i === 1 ? new Date().toISOString() : null, leaderboard_hidden: i === 2 }).returning('id');

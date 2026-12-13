@@ -15,7 +15,7 @@ const unsafeJwtSecrets = new Set(['dev-secret', 'change-me-in-production']);
 const jwtSecret = configuredJwtSecret || crypto.randomBytes(48).toString('base64url');
 const configuredPasswordWorkers = Number(process.env.PASSWORD_WORKERS || 2);
 const configuredPasswordQueueLimit = Number(process.env.PASSWORD_QUEUE_LIMIT || 64);
-const configuredBcryptRounds = Number(process.env.BCRYPT_ROUNDS || 8);
+const configuredBcryptRounds = Number(process.env.BCRYPT_ROUNDS || 10);
 const configuredAdminImportBodyLimitBytes = Number(
   process.env.ADMIN_IMPORT_BODY_LIMIT_BYTES || 16 * 1024 * 1024
 );
@@ -67,8 +67,8 @@ export const config = {
     ? Math.max(8, configuredPasswordQueueLimit)
     : 64,
   bcryptRounds: Number.isInteger(configuredBcryptRounds)
-    ? Math.max(8, Math.min(12, configuredBcryptRounds))
-    : 8,
+    ? Math.max(10, Math.min(12, configuredBcryptRounds))
+    : 10,
   adminImportBodyLimitBytes:
     Number.isInteger(configuredAdminImportBodyLimitBytes) && configuredAdminImportBodyLimitBytes >= 64 * 1024
       ? configuredAdminImportBodyLimitBytes

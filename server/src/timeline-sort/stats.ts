@@ -143,8 +143,14 @@ export async function replay(owner: string, id: string) {
   if (!row) throw new HttpError(404, 'GAME_NOT_FOUND');
   return gameView(row);
 }
+const MIN_DAILY_BOARD_DATE = '2024-01-01';
+
 export async function dailyBoard(day: string, mode: string, hand: HandSize = 5) {
-  const ttl = day === today() ? 20 : 3600;
+  const currentDay = today();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day < MIN_DAILY_BOARD_DATE || day > currentDay) {
+    throw new HttpError(400, 'VALIDATION_FAILED');
+  }
+  const ttl = day === currentDay ? 20 : 3600;
   return cached(dailyBoardCacheKey(day, mode, hand), ttl, async () => {
     const rows = await db('timeline_games as g')
       .leftJoin('users as u', 'g.user_id', 'u.id')
@@ -166,5 +172,5 @@ export async function dailyBoard(day: string, mode: string, hand: HandSize = 5) 
       if (!i || r.score !== rows[i - 1].score) rank = i + 1;
       return { ...r, rank };
     });
-  }, { localTtlMs: 10_000, staleSeconds: day === today() ? 120 : 3600 });
+  }, { localTtlMs: 10_000, staleSeconds: day === currentDay ? 120 : 3600 });
 }

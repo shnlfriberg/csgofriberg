@@ -1,7 +1,7 @@
 import { db } from '../../db/knex';
 import { Router } from 'express';
 import { z } from 'zod';
-import { asyncHandler, validateBody } from '../../middleware/common';
+import { asyncHandler, validateBody, validateParams } from '../../middleware/common';
 import { captureAssetSchema, capturePointSchema } from '../validation';
 import {
   listCaptureDrafts,
@@ -14,6 +14,8 @@ import {
 
 export const captureDraftRoutes = Router();
 const version = z.number().int().positive();
+const draftIdParams = z.object({ id: z.string().uuid() });
+const draftImageParams = z.object({ id: z.string().uuid(), imageId: z.string().uuid() });
 
 captureDraftRoutes.get(
   '/',
@@ -44,6 +46,7 @@ captureDraftRoutes.post(
 );
 captureDraftRoutes.patch(
   '/:id/asset',
+  validateParams(draftIdParams),
   validateBody(z.object({ version, asset: captureAssetSchema }).strict()),
   asyncHandler(async (req, res) => {
     res.json(
@@ -53,6 +56,7 @@ captureDraftRoutes.patch(
 );
 captureDraftRoutes.delete(
   '/:id',
+  validateParams(draftIdParams),
   validateBody(z.object({ version }).strict()),
   asyncHandler(async (req, res) => {
     await removeCaptureDraft(req.params.id, req.body.version);
@@ -61,6 +65,7 @@ captureDraftRoutes.delete(
 );
 captureDraftRoutes.post(
   '/:id/images',
+  validateParams(draftIdParams),
   validateBody(z.object({ version, imageId: z.string().uuid(), asset: captureAssetSchema }).strict()),
   asyncHandler(async (req, res) => {
     res.json(await appendCaptureImage(req.params.id, req.body.version, req.body.imageId, req.body.asset));
@@ -68,6 +73,7 @@ captureDraftRoutes.post(
 );
 captureDraftRoutes.delete(
   '/:id/images/:imageId',
+  validateParams(draftImageParams),
   validateBody(z.object({ version }).strict()),
   asyncHandler(async (req, res) => {
     res.json(await removeCaptureImage(req.params.id, req.params.imageId, req.body.version));

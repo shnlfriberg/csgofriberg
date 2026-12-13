@@ -351,6 +351,10 @@ export async function handleRoomTeamSelect(
 ): Promise<void> {
   const { io, socket, me, restorePromise } = context;
   await restorePromise;
+  if (!(await socketAllowedWithIp(socket, 'team-select', me.key, 20, 120, 10))) {
+    ack?.({ code: 'RATE_LIMITED' });
+    return;
+  }
   const room = await getRoomForIdentity(me.key);
   if (!room || room.gameMode !== 'relay2v2' || room.status !== 'waiting') {
     ack?.({ code: 'NOT_IN_WAITING_ROOM' });
@@ -452,6 +456,10 @@ export async function handleRoomLeave(
 ): Promise<void> {
   const { io, socket, me, restorePromise, lifecycle } = context;
   await restorePromise;
+  if (!(await socketAllowedWithIp(socket, 'leave', me.key, 15, 120, 10))) {
+    ack?.({ code: 'RATE_LIMITED' });
+    return;
+  }
   let room = await getRoomForIdentity(me.key, true);
   if (!room) {
     ack?.({ ok: true });

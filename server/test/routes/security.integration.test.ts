@@ -12,7 +12,7 @@ import * as redisModule from '../../src/redis';
 import { authenticateCookie, invalidateAuthUser, signToken } from '../../src/middleware/auth';
 import { requireApiToken } from '../../src/middleware/apiToken';
 import { createApiToken } from '../../src/services/apiTokens';
-import { hashPassword } from '../../src/services/password';
+import { hashPassword, passwordNeedsRehash } from '../../src/services/password';
 import { errorHandler } from '../../src/middleware/common';
 import authRoutes from '../../src/routes/auth';
 import { registerSocketMiddleware } from '../../src/socket/middleware';
@@ -116,5 +116,12 @@ describe('bcrypt byte boundary without breaking legacy login', () => {
       body: JSON.stringify({ username: u.username, password }) });
     expect(login.status).toBe(200);
     expect((await db('users').where({ id: u.id }).first()).password_hash).toBe(u.password_hash);
+  });
+  it('enforces OWASP bcrypt floor and never downgrades stronger password hashes', async () => {
+    expect(config.bcryptRounds).toBeGreaterThanOrEqual(10);
+    expect(passwordNeedsRehash('$2a$08$396mZGmkiys9LdWunCQaDuPTcEJGXa6gZZmsjfajC31ExWddumW7K')).toBe(true);
+    expect(passwordNeedsRehash('$2a$10$396mZGmkiys9LdWunCQaDuPTcEJGXa6gZZmsjfajC31ExWddumW7K')).toBe(false);
+    expect(passwordNeedsRehash('$2a$12$396mZGmkiys9LdWunCQaDuPTcEJGXa6gZZmsjfajC31ExWddumW7K')).toBe(false);
+    expect(passwordNeedsRehash('invalid-hash')).toBe(true);
   });
 });

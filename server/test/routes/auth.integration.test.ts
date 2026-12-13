@@ -140,7 +140,7 @@ describe('cookie authentication', () => {
     expect(refreshPayload.typ).toBe('refresh');
     expect(refreshPayload.exp - refreshPayload.iat).toBe(30 * 24 * 60 * 60);
     const registeredUser = await db('users').where({ username }).first();
-    expect(registeredUser.password_hash).toMatch(/^\$2[aby]\$08\$/);
+    expect(registeredUser.password_hash).toMatch(/^\$2[aby]\$10\$/);
     expect(registeredUser.display_id).toBe(userNameFromUsername(username));
 
     const cookiesBeforeSession = cookie;
@@ -220,5 +220,34 @@ describe('cookie authentication', () => {
     });
     expect(result.response.status).toBe(400);
     expect(result.data).toEqual({ code });
+  });
+
+  it('enforces layered login rate limits across IPs and validates body before account keys', async () => {
+    const targetUser = `rl${String(Date.now()).slice(-8)}`;
+    const invalid = await request('/api/auth/login', '', {
+      method: 'POST',
+      body: JSON.stringify({ username: 'a', password: 'short' }),
+      headers: { 'X-Forwarded-For': testIp(20) },
+    });
+    expect(invalid.response.status).toBe(400);
+    expect(invalid.data).toEqual({ code: 'VALIDATION_FAILED' });
+
+    // Exhaust per-account 10/15m limit using distinct IPs so IP+account (5/60s) is not triggered.
+    for (let i = 0; i < 10; i++) {
+      const attempt = await request('/api/auth/login', '', {
+        method: 'POST',
+        body: JSON.stringify({ username: targetUser, password: 'Wrong-Password-12345' }),
+        headers: { 'X-Forwarded-For': testIp(30 + i) },
+      });
+      expect(attempt.response.status).toBe(401);
+      expect(attempt.data).toEqual({ code: 'INVALID_CREDENTIALS' });
+    }
+    const blocked = await request('/api/auth/login', '', {
+      method: 'POST',
+      body: JSON.stringify({ username: targetUser.toUpperCase(), password: 'Wrong-Password-12345' }),
+      headers: { 'X-Forwarded-For': testIp(50) },
+    });
+    expect(blocked.response.status).toBe(429);
+    expect(blocked.data).toEqual({ code: 'RATE_LIMITED' });
   });
 });

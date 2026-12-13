@@ -5,7 +5,7 @@ import { transaction } from '../db/transaction';
 import { requireAuth, requireAdmin } from '../middleware/auth';
 import { asyncHandler, HttpError, validateBody, validateParams, validateQuery } from '../middleware/common';
 import { requestOwner } from '../middleware/identity';
-import { rateLimit, requestIdentity } from '../middleware/rateLimit';
+import { adminRateLimit, rateLimit, requestIdentity } from '../middleware/rateLimit';
 import { buildCatalog, defaults, publish, readCatalog, type Options } from './catalog';
 import { finishedReplay } from './games';
 import { history, operations, statistics } from './stats';
@@ -48,7 +48,7 @@ chainStats.get(
     res.json(await finishedReplay(req.params.id, requestOwner(req).key));
   }),
 );
-chainAdmin.use(requireAuth, requireAdmin);
+chainAdmin.use(requireAuth, requireAdmin, adminRateLimit('chain-admin'));
 const optionsSchema = z.object({
   disabled: z.array(z.string().max(150)).max(300),
   decisions: z

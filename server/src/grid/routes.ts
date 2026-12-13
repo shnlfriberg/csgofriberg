@@ -4,7 +4,7 @@ import sharp from 'sharp';
 import { createHash } from 'node:crypto';
 import { optionalAuth, requireAdmin, requireAuth } from '../middleware/auth';
 import { asyncHandler, validateBody, validateParams, validateQuery, HttpError } from '../middleware/common';
-import { rateLimit, requestIdentity } from '../middleware/rateLimit';
+import { adminRateLimit, rateLimit, requestIdentity } from '../middleware/rateLimit';
 import { requestOwner } from '../middleware/identity';
 import { db } from '../db/knex';
 import { lockRow, transaction } from '../db/transaction';
@@ -155,7 +155,7 @@ gridStats.get(
     res.json(data);
   }),
 );
-gridAdmin.use(requireAuth, requireAdmin);
+gridAdmin.use(requireAuth, requireAdmin, adminRateLimit('grid-admin'));
 gridAdmin.use('/database', databaseRoutes);
 gridAdmin.get(
   '/',
@@ -163,7 +163,7 @@ gridAdmin.get(
     const ptr = await db('grid_catalog').where({ id: 1 }).first();
     const [edition, versions, history, blocked] = await Promise.all([
       readEdition(db, ptr.version),
-      db('grid_editions').orderBy('created_at', 'desc').select('version', 'created_at', 'actor'),
+      db('grid_editions').orderBy('created_at', 'desc').limit(100).select('version', 'created_at', 'actor'),
       db('grid_catalog_history').orderBy('revision', 'desc').limit(100),
       db('players').where({is_enabled:false}).pluck('id'),
     ]);

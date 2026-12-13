@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { config } from '../config';
 import { optionalAuth, requireAuth, requireAdmin } from '../middleware/auth';
 import { asyncHandler, HttpError, validateBody, validateParams, validateQuery } from '../middleware/common';
 import { rateLimit, requestIdentity } from '../middleware/rateLimit';
@@ -132,12 +133,19 @@ timelineRoutes.post(
     );
   }),
 );
+const MIN_DAILY_BOARD_DATE = '2024-01-01';
 timelineRoutes.get(
   '/daily/board',
   validateQuery(boardQuery),
   asyncHandler(async (req, res) => {
+    if (!config.showLeaderboard) throw new HttpError(404, 'FEATURE_DISABLED');
     const { day, mode, hand } = boardQuery.parse(req.query);
-    res.json(await dailyBoard(day ?? today(), mode, hand));
+    const currentDay = today();
+    const targetDay = day ?? currentDay;
+    if (targetDay < MIN_DAILY_BOARD_DATE || targetDay > currentDay) {
+      throw new HttpError(400, 'VALIDATION_FAILED');
+    }
+    res.json(await dailyBoard(targetDay, mode, hand));
   }),
 );
 

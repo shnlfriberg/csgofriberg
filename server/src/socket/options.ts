@@ -41,10 +41,22 @@ export function socketServerOptions(): Partial<ServerOptions> {
       // Rate-limit before signature work. Preserve namespace AUTH_EXPIRED for
       // expired authenticated cookies instead of breaking client refresh.
       if (!hasAuthSessionCookie(req.headers.cookie) && !getGuestFromCookie(req.headers.cookie)) return reject();
+      if (req.socket.destroyed) return done('Socket closed', false);
       // Reserve synchronously, BEFORE Engine.IO can allocate a session. Raw TCP
       // close releases even clients that never send a namespace CONNECT packet.
       entry.active++; active++;
-      req.socket.once('close', () => { entry!.active--; active--; });
+      let released = false;
+      const release = () => {
+        if (released) return;
+        released = true;
+        entry!.active = Math.max(0, entry!.active - 1);
+        active = Math.max(0, active - 1);
+      };
+      req.socket.once('close', release);
+      if (req.socket.destroyed) {
+        release();
+        return done('Socket closed', false);
+      }
       done(null, true);
     },
   };

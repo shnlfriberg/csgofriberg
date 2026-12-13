@@ -344,6 +344,8 @@ describe('timeline rules, catalog and durable records', () => {
     await db('users').where({ id: user.id }).update({ leaderboard_hidden: false, banned_at: new Date() });
     await invalidateDailyBoard(g.day!, 'normal');
     expect(await listed()).toBe(false);
+    await expect(dailyBoard('2023-12-31', 'normal')).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+    await expect(dailyBoard('2099-01-01', 'normal')).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
   });
   it('keeps yesterday submit-able after midnight and ranks only the first completed daily on guest claim', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });

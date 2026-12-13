@@ -217,38 +217,70 @@ export async function enqueueMatchResult(payload: MatchResultPayload): Promise<v
   }
 }
 
-function parseMessages(reply: unknown): { id: string; payload: MatchResultPayload }[] {
+interface RawStreamMessage {
+  id: string;
+  rawPayload: string | null;
+}
+
+function extractRawMessages(reply: unknown): RawStreamMessage[] {
   if (!Array.isArray(reply)) return [];
-  const messages: { id: string; payload: MatchResultPayload }[] = [];
+  const messages: RawStreamMessage[] = [];
   for (const stream of reply as any[]) {
     for (const message of stream?.[1] ?? []) {
-      const fields = message[1] as string[];
+      const id = typeof message?.[0] === 'string' ? message[0] : null;
+      if (!id) continue;
+      const fields = Array.isArray(message?.[1]) ? (message[1] as string[]) : [];
       const payloadIndex = fields.indexOf('payload');
-      if (payloadIndex >= 0 && fields[payloadIndex + 1]) {
-        messages.push({ id: message[0], payload: JSON.parse(fields[payloadIndex + 1]) });
-      }
+      const rawPayload = payloadIndex >= 0 && typeof fields[payloadIndex + 1] === 'string'
+        ? fields[payloadIndex + 1]
+        : null;
+      messages.push({ id, rawPayload });
     }
   }
   return messages;
 }
 
+async function deadLetterMessage(
+  client: NonNullable<ReturnType<typeof duplicateRedisClient>>,
+  messageId: string,
+  rawPayload: string,
+  err: unknown
+): Promise<void> {
+  await client.sendCommand([
+    'XADD', DEAD_LETTER_KEY, 'MAXLEN', '~', '2000', '*',
+    'sourceId', messageId,
+    'payload', rawPayload.slice(0, 65_536),
+    'error', err instanceof Error ? err.message.slice(0, 500) : String(err).slice(0, 500),
+  ]);
+  await client.sendCommand(['XACK', STREAM_KEY, GROUP, messageId]);
+}
+
 async function handleMessages(client: NonNullable<ReturnType<typeof duplicateRedisClient>>, reply: unknown) {
-  for (const message of parseMessages(reply)) {
+  for (const message of extractRawMessages(reply)) {
+    let payload: MatchResultPayload;
     try {
-      await persistMatchResult(message.payload);
+      if (!message.rawPayload) {
+        throw new SyntaxError('MISSING_MATCH_RESULT_PAYLOAD');
+      }
+      const parsed = JSON.parse(message.rawPayload);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new SyntaxError('INVALID_MATCH_RESULT_PAYLOAD');
+      }
+      payload = parsed as MatchResultPayload;
+    } catch (err) {
+      console.error('[match-result] malformed payload, moving to dead-letter stream', err);
+      await deadLetterMessage(client, message.id, message.rawPayload ?? '', err);
+      continue;
+    }
+    try {
+      await persistMatchResult(payload);
       await client.sendCommand(['XACK', STREAM_KEY, GROUP, message.id]);
     } catch (err) {
       console.error('[match-result] persist failed, pending for retry', err);
       const pending = await client.sendCommand(['XPENDING', STREAM_KEY, GROUP, message.id, message.id, '1']) as any[];
       const deliveryCount = Number(pending?.[0]?.[3] ?? 1);
       if (deliveryCount >= 10) {
-        await client.sendCommand([
-          'XADD', DEAD_LETTER_KEY, 'MAXLEN', '~', '2000', '*',
-          'sourceId', message.id,
-          'payload', JSON.stringify(message.payload),
-          'error', err instanceof Error ? err.message.slice(0, 500) : String(err).slice(0, 500),
-        ]);
-        await client.sendCommand(['XACK', STREAM_KEY, GROUP, message.id]);
+        await deadLetterMessage(client, message.id, message.rawPayload, err);
       }
     }
   }
@@ -264,6 +296,20 @@ async function claimPending(client: NonNullable<ReturnType<typeof duplicateRedis
   await handleMessages(client, [[STREAM_KEY, claimed]]);
 }
 
+async function waitWithTimeout(promise: Promise<unknown>, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    await Promise.race([
+      promise,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 export async function initMatchResultWorker(): Promise<() => Promise<void>> {
   const client = duplicateRedisClient('match-result');
   if (!client) return async () => undefined;
@@ -275,26 +321,50 @@ export async function initMatchResultWorker(): Promise<() => Promise<void>> {
     if (!(err instanceof Error) || !err.message.includes('BUSYGROUP')) throw err;
   }
 
-  void (async () => {
-    while (client.isOpen) {
+  let stopping = false;
+  let sleepTimer: ReturnType<typeof setTimeout> | null = null;
+  let resolveSleep: (() => void) | null = null;
+
+  const loopPromise = (async () => {
+    while (!stopping && client.isOpen) {
       try {
         await claimPending(client);
+        if (stopping || !client.isOpen) break;
         const reply = await client.sendCommand([
           'XREADGROUP', 'GROUP', GROUP, consumer, 'COUNT', '20', 'BLOCK', '2000',
           'STREAMS', STREAM_KEY, '>',
         ]);
         await handleMessages(client, reply);
       } catch (err) {
-        if (client.isOpen) {
+        if (!stopping && client.isOpen) {
           logTransientError('[match-result]', err);
-          await new Promise((resolve) => setTimeout(resolve, 1000));
+          await new Promise<void>((resolve) => {
+            resolveSleep = resolve;
+            sleepTimer = setTimeout(() => {
+              sleepTimer = null;
+              resolveSleep = null;
+              resolve();
+            }, 1000);
+          });
         }
       }
     }
   })().catch((err) => logTransientError('[match-result:stopped]', err));
+
   return async () => {
+    stopping = true;
+    if (sleepTimer) {
+      clearTimeout(sleepTimer);
+      sleepTimer = null;
+      resolveSleep?.();
+      resolveSleep = null;
+    }
     const active = workerClient;
     workerClient = null;
-    if (active?.isOpen) await active.disconnect();
+    await waitWithTimeout(loopPromise, 5_000);
+    if (active?.isOpen) {
+      await active.disconnect().catch(() => undefined);
+    }
+    await waitWithTimeout(loopPromise, 1_000);
   };
 }

@@ -2,6 +2,7 @@ import { authenticateCookie } from '../../middleware/auth';
 import { getPresenceStats } from '../../services/presence';
 import { dailySignal, setDailyPresence } from '../../services/dailyPresence';
 import { logTransientError } from '../../services/transientLog';
+import { socketAllowedWithIp } from '../connection';
 import { registerSocketEvent, SocketAck } from '../event';
 import { PRESENCE_SUBSCRIBERS_ROOM } from '../workers';
 import { SocketEventContext } from './context';
@@ -15,7 +16,11 @@ export async function handlePresenceSubscribe(
   _payload: unknown,
   ack?: SocketAck
 ): Promise<void> {
-  const { socket, presenceSubscribers } = context;
+  const { socket, me, presenceSubscribers } = context;
+  if (!(await socketAllowedWithIp(socket, 'presence-subscribe', me.key, 10, 60, 10))) {
+    ack?.({ code: 'RATE_LIMITED' });
+    return;
+  }
   const user = await authenticateCookie(socket.handshake.headers.cookie);
   if (!user || user.role !== 'admin') {
     ack?.({ code: 'FORBIDDEN' });
@@ -50,6 +55,10 @@ export function registerPresenceEvents(context: PresenceEventContext): void {
     socket, 'presence:daily',
     async (signal, ack) => {
       if (!socket.connected) return;
+      if (!(await socketAllowedWithIp(socket, 'presence-daily', me.key, 20, 120, 10))) {
+        ack?.({ code: 'RATE_LIMITED' });
+        return;
+      }
       watching = signal !== null;
       await setDailyPresence(socket.id, me.key, signal);
       ack?.({ ok: true });

@@ -1,7 +1,13 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { db } from '../../src/db/knex';
 import { initDb } from '../../src/db/init';
-import { persistMatchResult, type MatchResultPayload } from '../../src/services/matchResultQueue';
+import { initRedis, redis, redisKey } from '../../src/redis';
+import {
+  enqueueMatchResult,
+  initMatchResultWorker,
+  persistMatchResult,
+  type MatchResultPayload,
+} from '../../src/services/matchResultQueue';
 
 describe('match result persistence', () => {
   beforeAll(async () => {
@@ -160,6 +166,53 @@ describe('match result persistence', () => {
       expect(await db('match_players').where({ match_id: match.id, player_key: playerA }).first('is_winner'))
         .toMatchObject({ is_winner: 1 });
     } finally {
+      await db('match_records').where({ room_id: recordId }).del();
+    }
+  });
+
+  it('dead-letters malformed stream poison pills without blocking valid messages and shuts down cleanly', async () => {
+    const connected = await initRedis();
+    if (!connected) return;
+    const client = redis()!;
+    const stamp = Date.now();
+    const recordId = `poison-pill-follow-${stamp}`;
+    const playerA = `g:poison-a-${stamp}`;
+    const playerB = `g:poison-b-${stamp}`;
+    const streamKey = redisKey('stream:match-results');
+    const deadKey = redisKey('stream:match-results:dead');
+    const stop = await initMatchResultWorker();
+    try {
+      const badId = await client.sendCommand(['XADD', streamKey, '*', 'payload', '{not-valid-json']) as string;
+      await enqueueMatchResult({
+        recordId,
+        dbType: 'easy',
+        boType: 1,
+        winnerKey: playerA,
+        reason: 'score',
+        forfeitedKey: null,
+        participants: [
+          { key: playerA, userId: null, name: 'A', score: 1 },
+          { key: playerB, userId: null, name: 'B', score: 0 },
+        ],
+        rounds: [],
+      });
+      await vi.waitFor(async () => {
+        const persisted = await db('match_records').where({ room_id: recordId }).first('id');
+        expect(persisted).toBeDefined();
+      }, { timeout: 5_000 });
+      await vi.waitFor(async () => {
+        const deadEntries = await client.sendCommand(['XRANGE', deadKey, '-', '+']) as any[];
+        const matched = deadEntries.some((entry) => {
+          const fields = entry?.[1] as string[] | undefined;
+          const idx = fields?.indexOf('sourceId') ?? -1;
+          return idx >= 0 && fields?.[idx + 1] === badId;
+        });
+        expect(matched).toBe(true);
+      }, { timeout: 5_000 });
+      const pending = await client.sendCommand(['XPENDING', streamKey, 'match-result-writers', badId, badId, '1']) as any[];
+      expect(pending).toEqual([]);
+    } finally {
+      await stop();
       await db('match_records').where({ room_id: recordId }).del();
     }
   });

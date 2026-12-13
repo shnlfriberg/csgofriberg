@@ -160,3 +160,30 @@ export function rateLimit(options: RateLimitOptions) {
     }
   };
 }
+
+export function adminRateLimit(
+  scope: string,
+  limits: { read?: number; write?: number; windowSeconds?: number } = {}
+) {
+  const windowSeconds = limits.windowSeconds ?? 60;
+  const readLimiter = rateLimit({
+    name: `${scope}-read`,
+    limit: limits.read ?? 120,
+    windowSeconds,
+    key: requestIdentity,
+    failClosed: true,
+  });
+  const writeLimiter = rateLimit({
+    name: `${scope}-write`,
+    limit: limits.write ?? 60,
+    windowSeconds,
+    key: requestIdentity,
+    failClosed: true,
+  });
+  return (req: Request, res: Response, next: NextFunction) => {
+    if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
+      return readLimiter(req, res, next);
+    }
+    return writeLimiter(req, res, next);
+  };
+}

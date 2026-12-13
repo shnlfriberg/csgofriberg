@@ -35,8 +35,20 @@ const edit = z
     checked: z.iso.date().optional(),
   })
   .strict();
-async function current(k: Knex.Transaction, expected?: number) {
-  const ptr = await lockRow(k, 'grid_catalog', { id: 1 });
+async function current(
+  k: Knex.Transaction,
+  expected?: number,
+  options: { lock?: 'update' | 'share' | 'none' } = {},
+) {
+  const lock = options.lock ?? 'update';
+  let ptr;
+  if (lock === 'update') {
+    ptr = await lockRow(k, 'grid_catalog', { id: 1 });
+  } else {
+    let query = k('grid_catalog').where({ id: 1 });
+    if (lock === 'share' && k.client.config.client === 'pg') query = query.forShare();
+    ptr = await query.first();
+  }
   if (expected !== undefined && ptr.revision !== expected) throw new HttpError(409, 'STALE_ROUND');
   const edition = await readEdition(k, ptr.version);
   edition.records ??= (await directory(k)).map((r) => gridRecord.parse(r));
@@ -68,7 +80,7 @@ function hashes(e: Edition) {
   ];
 }
 export async function exportDatabase(k: Knex.Transaction): Promise<File> {
-  const { edition } = await current(k);
+  const { edition } = await current(k, undefined, { lock: 'none' });
   const media: Record<string, string> = {};
   const keys = hashes(edition);
   for (let i = 0; i < keys.length; i += 200) {

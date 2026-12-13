@@ -14,7 +14,7 @@ import {
   userNameFromUsername,
 } from "../middleware/auth";
 import { asyncHandler, HttpError, validateBody, validateParams, validateQuery } from "../middleware/common";
-import { rateLimit, requestIdentity } from "../middleware/rateLimit";
+import { adminRateLimit, rateLimit, requestIdentity } from "../middleware/rateLimit";
 import { db } from "../db/knex";
 import { cached } from "../services/queryCache";
 import {
@@ -72,7 +72,8 @@ const createLimiter = rateLimit({
   failClosed: true,
 });
 const leaderboardQuery = z.object({ variant: variantSchema.default('unlimited') }).strict();
-const dailyLeaderboardQuery = leaderboardQuery.extend({ day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() });
+const MIN_DAILY_LEADERBOARD_DATE = '2024-01-01';
+const dailyLeaderboardQuery = leaderboardQuery.extend({ day: z.iso.date().optional() });
 router.use(optionalAuth);
 router.use((_req, res, next) => {
   res.set("Cache-Control", "no-store");
@@ -234,20 +235,22 @@ router.get(
   "/daily-leaderboard",
   validateQuery(dailyLeaderboardQuery),
   asyncHandler(async (req, res) => {
+    if (!config.showLeaderboard) throw new HttpError(404, "FEATURE_DISABLED");
     const variant = variantSchema.parse(req.query.variant ?? "unlimited");
-    const day = z
-      .string()
-      .regex(/^\d{4}-\d{2}-\d{2}$/)
-      .parse(req.query.day ?? today());
+    const currentDay = today();
+    const day = req.query.day ? z.iso.date().parse(req.query.day) : currentDay;
+    if (day < MIN_DAILY_LEADERBOARD_DATE || day > currentDay) {
+      throw new HttpError(400, "VALIDATION_FAILED");
+    }
     res.json(await cached(`card:daily-lb:v1:${variant}:${day}`, 45, () => dailyLeaderboard(variant, day), {
       localTtlMs: 10_000,
-      staleSeconds: day === today() ? 180 : 3600,
+      staleSeconds: day === currentDay ? 180 : 3600,
     }));
   }),
 );
 export default router;
 export const adminCardRoutes = Router();
-adminCardRoutes.use(requireAuth, requireAdmin);
+adminCardRoutes.use(requireAuth, requireAdmin, adminRateLimit('card-admin'));
 adminCardRoutes.get('/careers/export', asyncHandler(async (_req, res) => {
   const players = await exportCareers();
   res.attachment('card-link-careers.json').json(players.map(({ playerId, nickname, revision, career }) =>
@@ -291,6 +294,7 @@ adminCardRoutes.get(
 );
 adminCardRoutes.get(
   "/reviews/:id/preview",
+  validateParams(idParams),
   asyncHandler(async (req, res) =>
     res.json(await reviewPreview(req.params.id)),
   ),
@@ -300,6 +304,7 @@ adminCardRoutes.post('/reviews/approve-batch', validateBody(z.object({
 }).strict()), asyncHandler(async (req, res) => res.json(await approveCareerBatch(req.body.ids, req.user!.id))));
 adminCardRoutes.post(
   "/reviews/:id",
+  validateParams(idParams),
   validateBody(z.object({ approve: z.boolean() }).strict()),
   asyncHandler(async (req, res) =>
     res.json(await reviewCareer(req.params.id, req.body.approve, req.user!.id)),

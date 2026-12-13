@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import type { Server } from 'socket.io';
 import { NextFunction, Request, Response, Router } from 'express';
 import { z } from 'zod';
@@ -50,6 +51,13 @@ const USERNAME_PATTERN = /^[\w一-龥-]+$/;
 const EMAIL_REQUEST_ATTEMPT_LIMIT = 30;
 const EMAIL_SEND_LIMIT = 3;
 const EMAIL_RATE_LIMIT_WINDOW_SECONDS = 3600;
+// Precomputed cost-10 bcrypt hash used when a username does not exist so
+// /api/auth/login spends equivalent CPU work and avoids a username timing oracle.
+const DUMMY_BCRYPT_HASH = '$2a$10$396mZGmkiys9LdWunCQaDuPTcEJGXa6gZZmsjfajC31ExWddumW7K';
+
+function loginAccountKey(username: string): string {
+  return crypto.createHash('sha256').update(username.toLowerCase()).digest('hex');
+}
 
 const credentialsSchema = z.object({
   username: z
@@ -194,17 +202,35 @@ router.post(
 router.post(
   '/login',
   rateLimit({
+    name: 'login-ip',
+    limit: 20,
+    windowSeconds: 60,
+    key: requestIp,
+    failClosed: true,
+  }),
+  validateBody(credentialsSchema),
+  rateLimit({
+    name: 'login-account',
+    limit: 10,
+    windowSeconds: 900,
+    key: (req) => loginAccountKey(req.body.username),
+    failClosed: true,
+  }),
+  rateLimit({
     name: 'login',
     limit: 5,
     windowSeconds: 60,
     failClosed: true,
-    key: (req) => `${req.ip}:${String(req.body?.username ?? '').toLowerCase()}`,
+    key: (req) => `${requestIp(req)}:${loginAccountKey(req.body.username)}`,
   }),
-  validateBody(credentialsSchema),
   asyncHandler(async (req, res) => {
     const { username, password } = req.body;
     const user = await db<User>('users').where({ username }).first();
-    if (!user || !(await verifyPassword(password, user.password_hash))) {
+    const passwordMatches = await verifyPassword(
+      password,
+      user ? user.password_hash : DUMMY_BCRYPT_HASH
+    );
+    if (!user || !passwordMatches) {
       throw new HttpError(401, 'INVALID_CREDENTIALS');
     }
     if (user.banned_at) throw new HttpError(403, 'USER_BANNED');

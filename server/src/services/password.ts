@@ -126,7 +126,7 @@ export async function verifyPassword(password: string, hash: string): Promise<bo
 
 export function passwordNeedsRehash(hash: string): boolean {
   const match = /^\$2[aby]\$(\d{2})\$/.exec(hash);
-  return !match || Number(match[1]) !== config.bcryptRounds;
+  return !match || Number(match[1]) < config.bcryptRounds;
 }
 
 export async function closePasswordWorkers(): Promise<void> {

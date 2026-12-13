@@ -132,6 +132,16 @@ describe('location authoring and immutable versions', () => {
     expect(retry.data.results.every((r: { code: string }) => r.code === 'LOCATION_QUESTION_NOT_PENDING')).toBe(true);
     const missing = await req('/questions/publish', { questions: [{ id: 'test_location_admin_missing', version: 1 }] });
     expect(missing.data.results[0].code).toBe('LOCATION_QUESTION_NOT_FOUND');
+
+    const pending = await req('/questions/pending', undefined, 'GET');
+    expect(pending.status).toBe(200);
+    expect(pending.data.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'test_location_admin_bulk_4', version: 1 }),
+      ])
+    );
+    expect((await req('/outbox/not-a-uuid/retry', {})).status).toBe(400);
+    expect((await req('/questions/invalid!id', undefined, 'GET')).status).toBe(400);
   });
 
 });

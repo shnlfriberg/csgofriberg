@@ -3,7 +3,7 @@ import express, { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth, requireAdmin } from '../../middleware/auth';
 import { asyncHandler, HttpError, validateBody } from '../../middleware/common';
-import { rateLimit, requestIdentity } from '../../middleware/rateLimit';
+import { adminRateLimit, rateLimit, requestIdentity } from '../../middleware/rateLimit';
 import { uploadAsset } from '../assets';
 import { ensureDaily } from '../games';
 import { exportBank, importBank, previewBank, stageBank } from '../bank';
@@ -24,7 +24,9 @@ import { config } from '../../config';
 import { submissionLimits } from '../submissionAssets';
 
 export const adminLocationRoutes = Router();
-adminLocationRoutes.use(requireAuth, requireAdmin);
+const uuidParams = z.object({ id: z.string().uuid() });
+const locationIdParams = z.object({ id: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/) });
+adminLocationRoutes.use(requireAuth, requireAdmin, adminRateLimit('location-admin'));
 adminLocationRoutes.use((_req, res, next) => {
   res.set('Cache-Control', 'no-store');
   next();
@@ -104,7 +106,7 @@ adminLocationRoutes.get('/submission-points', validateQuery(mergePointQuery), as
   res.json(await listMergePoints(String(req.query.mapId), String(req.query.floorId), true))));
 adminLocationRoutes.post('/points/merge', validateBody(mergePointsSchema), asyncHandler(async (req, res) =>
   res.json(await mergePoints(req.body))));
-adminLocationRoutes.post('/outbox/:id/retry', asyncHandler(async (req, res) => {
+adminLocationRoutes.post('/outbox/:id/retry', validateParams(uuidParams), asyncHandler(async (req, res) => {
   await retryResult(req.params.id);
   res.json({ ok: true });
 }));
@@ -153,10 +155,17 @@ adminLocationRoutes.get(
 );
 adminLocationRoutes.get('/questions', validateQuery(questionQuery), asyncHandler(async (req, res) => res.json(await queryQuestions(req.query as any))));
 adminLocationRoutes.get('/questions/pending', asyncHandler(async (_req, res) => {
-  const rows = await db('location_questions').whereIn('status', ['draft', 'review']).orderBy('id').select('id', 'payload');
-  res.json({ items: rows.map(row => ({ id: row.id, version: JSON.parse(row.payload).version })) });
+  const versionExpr = db.client.config.client === 'pg'
+    ? "cast(payload::jsonb ->> 'version' as integer) as version"
+    : "json_extract(payload, '$.version') as version";
+  const rows = await db('location_questions')
+    .whereIn('status', ['draft', 'review'])
+    .orderBy('id')
+    .limit(500)
+    .select('id', db.raw(versionExpr));
+  res.json({ items: rows.map(row => ({ id: row.id, version: Number(row.version) })) });
 }));
-adminLocationRoutes.get('/questions/:id', asyncHandler(async (req, res) => {
+adminLocationRoutes.get('/questions/:id', validateParams(locationIdParams), asyncHandler(async (req, res) => {
   const row = await db('location_questions').where({ id: req.params.id }).first('payload');
   if (!row) throw new HttpError(404, 'LOCATION_QUESTION_NOT_FOUND');
   const question = JSON.parse(row.payload);
@@ -170,6 +179,7 @@ adminLocationRoutes.get(
 );
 adminLocationRoutes.put(
   '/maps/:id',
+  validateParams(locationIdParams),
   validateBody(mapSchema),
   asyncHandler(async (req, res) => {
     if (req.body.id !== req.params.id)
@@ -195,6 +205,7 @@ adminLocationRoutes.post(
 );
 adminLocationRoutes.post(
   '/capture-drafts/:id/complete',
+  validateParams(uuidParams),
   validateBody(
     z
       .object({

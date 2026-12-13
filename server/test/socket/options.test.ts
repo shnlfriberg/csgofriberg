@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import http from 'node:http';
 import { createRequire } from 'node:module';
 import { randomUUID } from 'node:crypto';
@@ -59,6 +60,43 @@ describe('Engine.IO admission before namespace authentication', () => {
       client.emit('unknown', 'x'.repeat(70_000)); await disconnected;
       expect(client.connected).toBe(false);
     } finally { pending.terminate(); await close(io); }
+  });
+  it('does not leak active counts for pre-destroyed sockets or duplicate close events', () => {
+    const options = socketServerOptions();
+    const allowRequest = options.allowRequest!;
+    const makeReq = (destroyed: boolean) => {
+      const sock = Object.assign(new EventEmitter(), { remoteAddress: '198.51.100.10', destroyed });
+      return {
+        headers: { cookie: cookie() },
+        socket: sock,
+      } as unknown as http.IncomingMessage & { socket: EventEmitter & { destroyed: boolean } };
+    };
+    const destroyedReq = makeReq(true);
+    let destroyedRes: [string | null | undefined, boolean] | null = null;
+    allowRequest(destroyedReq, (err, ok) => { destroyedRes = [err, ok]; });
+    expect(destroyedRes).toEqual(['Socket closed', false]);
+
+    // 20 live connections should still fit (destroyed socket did not leak an active slot).
+    const liveReqs = Array.from({ length: 20 }, () => makeReq(false));
+    for (const req of liveReqs) {
+      let allowed = false;
+      allowRequest(req, (_err, ok) => { allowed = ok; });
+      expect(allowed).toBe(true);
+    }
+    // 21st should be rejected while all 20 are active.
+    let overflowAllowed = true;
+    allowRequest(makeReq(false), (_err, ok) => { overflowAllowed = ok; });
+    expect(overflowAllowed).toBe(false);
+
+    // Emit 'close' twice on one socket; only 1 slot should be released, not 2.
+    liveReqs[0].socket.emit('close');
+    liveReqs[0].socket.emit('close');
+    let afterOneRelease = false;
+    allowRequest(makeReq(false), (_err, ok) => { afterOneRelease = ok; });
+    expect(afterOneRelease).toBe(true);
+    let secondAfterOneRelease = true;
+    allowRequest(makeReq(false), (_err, ok) => { secondAfterOneRelease = ok; });
+    expect(secondAfterOneRelease).toBe(false);
   });
 });
 
