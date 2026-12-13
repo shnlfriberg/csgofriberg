@@ -1,7 +1,25 @@
-import { hydrateRoundResult, type CompactRoundResult } from '@friberg/location-core';
-import type { Guess, MapDefinition, RoomView, RoundResult } from './types';
+import {
+  hydrateRoundResult,
+  LOCATION_ROOM_PROTOCOL,
+  type CompactRoomResult,
+  type CompactRoundResult,
+  type RoomPatchSectionsV2,
+  type RoomPatchV2,
+  type RoomPrivatePatchV2,
+  type RoomViewV2,
+} from '@friberg/location-core';
+import type { MapDefinition, RoomView, RoundResult } from './types';
 
-export { hydrateRoundResult, type CompactRoundResult };
+export {
+  hydrateRoundResult,
+  LOCATION_ROOM_PROTOCOL,
+  type CompactRoomResult,
+  type CompactRoundResult,
+  type RoomPatchSectionsV2,
+  type RoomPatchV2,
+  type RoomPrivatePatchV2,
+  type RoomViewV2,
+};
 
 /**
  * 图寻 multiplayer protocol v2 (room kernel) — client side.
@@ -11,47 +29,6 @@ export { hydrateRoundResult, type CompactRoundResult };
  * RoomView shape so the existing rendering code stays unchanged. Both maps come
  * from the room's catalogue snapshot, so rehydration is lossless.
  */
-export const LOCATION_ROOM_PROTOCOL = 2;
-
-export interface RoomViewV2 extends Omit<RoomView, 'maps' | 'results'> {
-  protocol: 2;
-  maps?: MapDefinition[];
-  mapsHash: string | null;
-  results: Array<{ key: string; name: string; rounds: CompactRoundResult[] }>;
-}
-
-export interface RoomPatchSectionsV2 {
-  rematch?: RoomView['rematch'];
-  status?: RoomView['status'];
-  round?: number;
-  startsAt?: number | null;
-  endsAt?: number | null;
-  nextAt?: number | null;
-  question?: RoomView['question'];
-  host?: string;
-  players?: RoomView['players'];
-  resultsAppend?: Array<{ key: string; round: CompactRoundResult }>;
-  maps?: MapDefinition[];
-  mapsHash?: string | null;
-  clearMyGuess?: true;
-}
-
-export interface RoomPatchV2 {
-  game: 'location';
-  roomId: string;
-  base: number;
-  rev: number;
-  serverNow: number;
-  sections: RoomPatchSectionsV2;
-}
-
-export interface RoomPrivatePatchV2 {
-  game: 'location';
-  roomId: string;
-  rev: number;
-  private: { myGuess: Guess | null };
-}
-
 export function isRoomViewV2(value: unknown): value is RoomViewV2 {
   return Boolean(value && typeof value === 'object' && (value as { protocol?: unknown }).protocol === 2);
 }

@@ -1,4 +1,4 @@
-import { gridBaseRole, gridRoleFacts, playerNationality, type GridRole } from '@friberg/card-link-core';
+import { gridBaseRole, gridRoleFacts, playerNationality, type GridRole } from '@friberg/shared-core';
 import type { Knex } from 'knex';
 import { z } from 'zod';
 import { db } from '../db/knex';

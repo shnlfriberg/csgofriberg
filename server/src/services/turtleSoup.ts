@@ -1,9 +1,18 @@
+import {
+  SOUP_MAX_ATTEMPTS,
+  type PlayerInfo,
+  type SoupDelta,
+  type SoupEvent,
+  type SoupGame,
+  type SoupOptions,
+} from '@friberg/shared-core';
 import { z } from 'zod';
-import type { Player, AttributeFeedback } from '../types';
+import type { Player } from '../types';
 import { HttpError } from '../middleware/common';
 import { compareQuestion } from './gameService';
 
-export const MAX_ATTEMPTS = 24;
+export { SOUP_MAX_ATTEMPTS, type SoupDelta, type SoupEvent, type SoupGame, type SoupOptions };
+export const MAX_ATTEMPTS = SOUP_MAX_ATTEMPTS;
 export const soupMutationSchema = z.object({
   requestId: z.string().uuid(),
   version: z.number().int().nonnegative(),
@@ -18,18 +27,6 @@ export const soupQuestionSchema = soupMutationSchema.and(z.discriminatedUnion('f
   z.object({ field: z.literal('majorAppearances'), value: z.number().int().min(0).max(1000) }),
 ]));
 export type SoupQuestion = z.infer<typeof soupQuestionSchema>;
-export interface SoupOptions {
-  teams: string[];
-  countries: Array<{ nationality: string; region: string }>;
-}
-export type SoupEvent = {
-  requestId: string;
-  elapsedMs: number;
-} & (
-  | { type: 'question'; field: SoupQuestion['field']; value: string | number | boolean; level: AttributeFeedback['level']; hint?: AttributeFeedback['hint'] }
-  | { type: 'guess'; playerId: number; nickname: string; correct: boolean }
-  | { type: 'giveup' }
-);
 export interface SoupState {
   target: Player;
   options: SoupOptions;
@@ -58,7 +55,7 @@ export function createSoup(target: Player, players: readonly Player[]): SoupStat
   };
 }
 
-export function soupAnswer(target: Player) {
+export function soupAnswer(target: Player): PlayerInfo {
   return {
     id: target.id, nickname: target.nickname, nationality: target.nationality,
     region: target.region, team: target.team, age: target.age, role: target.role,
@@ -67,7 +64,7 @@ export function soupAnswer(target: Player) {
   };
 }
 
-export function soupView(game: { id: string; mode: string; soup?: SoupState }) {
+export function soupView(game: { id: string; mode: string; soup?: SoupState }): SoupGame {
   const soup = game.soup!;
   return {
     gameId: game.id, mode: game.mode, variant: 'turtle-soup' as const,
@@ -86,7 +83,7 @@ export function soupView(game: { id: string; mode: string; soup?: SoupState }) {
  * on top of version `base`, instead of the whole event log. The answer and the
  * recorded flag are included once the game ends.
  */
-export function soupDelta(game: { id: string; soup?: SoupState }, base: number) {
+export function soupDelta(game: { id: string; soup?: SoupState }, base: number): SoupDelta {
   const soup = game.soup!;
   const view = soupView({ ...game, mode: '' });
   return {

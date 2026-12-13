@@ -1,4 +1,4 @@
-import { GRID_ROLES } from '@friberg/card-link-core';
+import { GRID_ROLES } from '@friberg/shared-core';
 import type { Knex } from 'knex';
 import { fingerprint, lockRow, onCommit } from '../db/transaction';
 import { HttpError } from '../middleware/common';

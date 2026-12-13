@@ -23,9 +23,13 @@
     "seed": "pnpm --filter server seed",
     "create-admin": "pnpm --filter server create-admin",
     "build:pow": "node scripts/build-pow.mjs",
+    "lint": "biome lint packages server/src client/src",
+    "typecheck": "pnpm -r --filter \"./packages/*\" build && pnpm --filter server exec tsc --noEmit && pnpm --filter client exec tsc -b --noEmit",
+    "verify:chunks": "node client/scripts/verify-chunks.mjs",
     "loadtest": "pnpm --filter server loadtest"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.10",
     "concurrently": "^9.1.2"
   }
 }

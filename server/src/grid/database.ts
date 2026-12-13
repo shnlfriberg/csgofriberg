@@ -1,6 +1,6 @@
 import { randomInt, randomUUID, createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { GRID_ROLES, gridRoleFacts, gridRoleTargets } from '@friberg/card-link-core';
+import { GRID_ROLES, gridRoleFacts, gridRoleTargets } from '@friberg/shared-core';
 import type { Knex } from 'knex';
 import { Router } from 'express';
 import sharp from 'sharp';

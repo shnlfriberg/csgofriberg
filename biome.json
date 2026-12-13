@@ -1,0 +1,66 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "files": {
+    "includes": [
+      "**",
+      "!**/dist",
+      "!**/dist-cjs",
+      "!**/node_modules",
+      "!external-scraper",
+      "!**/*.min.js",
+      "!server/src/timeline-sort/starter.json"
+    ]
+  },
+  "formatter": {
+    "enabled": false
+  },
+  "assist": {
+    "enabled": false
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "none",
+      "correctness": {
+        "noUnusedVariables": "warn",
+        "noUnusedImports": "warn",
+        "noConstAssign": "error",
+        "noUnreachable": "error",
+        "noInvalidBuiltinInstantiation": "error",
+        "noUnsafeFinally": "error",
+        "noSetterReturn": "error",
+        "noSwitchDeclarations": "error",
+        "useIsNan": "error",
+        "useValidTypeof": "error"
+      },
+      "suspicious": {
+        "noDebugger": "error",
+        "noDoubleEquals": "warn",
+        "noDuplicateCase": "error",
+        "noDuplicateObjectKeys": "error",
+        "noDuplicateParameters": "error",
+        "noExplicitAny": "off",
+        "noFallthroughSwitchClause": "error",
+        "noRedeclare": "error",
+        "noSelfCompare": "error",
+        "noShadowRestrictedNames": "warn",
+        "noSparseArray": "error",
+        "noUnsafeNegation": "error",
+        "noWith": "error"
+      },
+      "security": {
+        "noDangerouslySetInnerHtmlWithChildren": "error",
+        "noGlobalEval": "error"
+      },
+      "a11y": {
+        "noAccessKey": "error",
+        "noDistractingElements": "error",
+        "noPositiveTabindex": "error",
+        "noRedundantRoles": "warn",
+        "useAltText": "warn",
+        "useValidAriaProps": "error",
+        "useValidAriaValues": "error"
+      }
+    }
+  }
+}

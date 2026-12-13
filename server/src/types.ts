@@ -29,27 +29,11 @@ export interface Player {
   created_at: string;
 }
 
-export type FeedbackLevel = 'correct' | 'close' | 'wrong';
-
-export interface AttributeFeedback {
-  value: string | number | boolean;
-  level: FeedbackLevel;
-  /** 数值型属性的方向提示: higher = 目标比猜测大 */
-  hint?: 'higher' | 'lower';
-}
-
-export interface GuessFeedback {
-  playerId: number;
-  nickname: string;
-  correct: boolean;
-  attributes: {
-    nationality: AttributeFeedback;
-    region: AttributeFeedback;
-    team: AttributeFeedback;
-    age: AttributeFeedback;
-    role: AttributeFeedback;
-    majorChampionships: AttributeFeedback;
-    majorAppearances: AttributeFeedback;
-    isActive: AttributeFeedback;
-  };
-}
+export type {
+  AttributeFeedback,
+  FeedbackLevel,
+  GuessFeedback,
+  HiddenAttributeFeedback,
+  HiddenGuessFeedback,
+  PlayerInfo,
+} from '@friberg/shared-core';

@@ -1,43 +1,22 @@
-export type FeedbackLevel = 'correct' | 'close' | 'wrong';
+import type {
+  AttributeFeedback,
+  FeedbackLevel,
+  GuessFeedback,
+  HiddenAttributeFeedback,
+  HiddenGuessFeedback,
+  MultiplayerGuessFeedback,
+  PlayerInfo,
+} from '@friberg/shared-core';
 
-export interface AttributeFeedback {
-  value: string | number | boolean;
-  level: FeedbackLevel;
-  hint?: 'higher' | 'lower';
-}
-
-export interface GuessFeedback {
-  playerId: number;
-  nickname: string;
-  correct: boolean;
-  attributes: {
-    nationality: AttributeFeedback;
-    team: AttributeFeedback;
-    age: AttributeFeedback;
-    role: AttributeFeedback;
-    majorChampionships: AttributeFeedback;
-    majorAppearances: AttributeFeedback;
-    isActive: AttributeFeedback;
-  };
-}
-
-export type HiddenAttributeFeedback = Pick<AttributeFeedback, 'level' | 'hint'>;
-
-export interface HiddenGuessFeedback {
-  hidden: true;
-  correct: boolean;
-  attributes: {
-    nationality: HiddenAttributeFeedback;
-    team: HiddenAttributeFeedback;
-    age: HiddenAttributeFeedback;
-    role: HiddenAttributeFeedback;
-    majorChampionships: HiddenAttributeFeedback;
-    majorAppearances: HiddenAttributeFeedback;
-    isActive: HiddenAttributeFeedback;
-  };
-}
-
-export type MultiplayerGuessFeedback = GuessFeedback | HiddenGuessFeedback;
+export type {
+  AttributeFeedback,
+  FeedbackLevel,
+  GuessFeedback,
+  HiddenAttributeFeedback,
+  HiddenGuessFeedback,
+  MultiplayerGuessFeedback,
+  PlayerInfo,
+};
 
 export interface UserInfo {
   id: number;
@@ -45,20 +24,6 @@ export interface UserInfo {
   role: 'user' | 'admin';
   email?: string | null;
   emailVerified?: boolean;
-}
-
-export interface PlayerInfo {
-  id: number;
-  nickname: string;
-  nationality: string;
-  region: string;
-  team: string;
-  age: number;
-  role: string;
-  majorChampionships: number;
-  majorAppearances: number;
-  difficulties?: string[];
-  isActive: boolean;
 }
 
 export interface RoomPlayer {

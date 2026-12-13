@@ -8,9 +8,9 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "prebuild": "pnpm --filter @friberg/shared-core build && pnpm --filter @friberg/location-core build && pnpm --filter @friberg/card-link-core build",
-    "pretest": "pnpm --filter @friberg/shared-core build && pnpm --filter @friberg/location-core build && pnpm --filter @friberg/card-link-core build",
-    "predev": "pnpm --filter @friberg/shared-core build && pnpm --filter @friberg/location-core build && pnpm --filter @friberg/card-link-core build"
+    "prebuild": "pnpm -r --filter \"@friberg/*\" build",
+    "pretest": "pnpm -r --filter \"@friberg/*\" build",
+    "predev": "pnpm -r --filter \"@friberg/*\" build"
   },
   "dependencies": {
     "@friberg/card-link-core": "workspace:*",
@@ -23,7 +23,7 @@
     "react-dom": "^18.3.1",
     "react-i18next": "^17.0.10",
     "react-router-dom": "^7.18.5",
-    "socket.io-client": "^4.8.1",
+    "socket.io-client": "^4.8.3",
     "zustand": "^5.0.3"
   },
   "devDependencies": {
