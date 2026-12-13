@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import axios from 'axios';
 import { GRID_ROLES, gridBaseRole, gridRoleFacts } from '@friberg/shared-core';
 import { Download, Plus, Upload } from 'lucide-react';
@@ -65,28 +65,37 @@ export default function Database({
   } | null>(null);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
-  const history = new Map(profiles.map((p) => [p.id, [...gridRoleFacts(p.facts, roleAliases).keys()]]));
-  const activeRoles = (id?: number) => history.get(id ?? 0) ?? [];
-  const display = (key: string) => playerRoleLabel(key, t);
-  function labels(p: GridPlayer) {
-    const base = gridBaseRole(p.role);
-    return GRID_ROLES.filter((r) => r === base || activeRoles(p.id).includes(r)).map(display);
-  }
-  const rows = players.filter((p) => {
+  const history = useMemo(
+    () => new Map(profiles.map((p) => [p.id, [...gridRoleFacts(p.facts, roleAliases).keys()]])),
+    [profiles, roleAliases],
+  );
+  const activeRoles = useCallback((id?: number) => history.get(id ?? 0) ?? [], [history]);
+  const display = useCallback((key: string) => playerRoleLabel(key, t), [t]);
+  const labels = useCallback(
+    (p: GridPlayer) => {
+      const base = gridBaseRole(p.role);
+      const playerRoles = activeRoles(p.id);
+      return GRID_ROLES.filter((r) => r === base || playerRoles.includes(r)).map(display);
+    },
+    [activeRoles, display],
+  );
+  const rows = useMemo(() => {
     const q = search.trim().normalize('NFKC').toLowerCase();
-    return (
-      !q ||
-      [
-        String(p.id),
-        p.nickname,
-        p.nationality,
-        p.region,
-        p.team,
-        ...p.team_history,
-        ...labels(p),
-      ].some((v) => v.normalize('NFKC').toLowerCase().includes(q))
-    );
-  }).sort((a, b) => nicknameOrder.compare(a.nickname, b.nickname) || a.id - b.id);
+    const filtered = !q
+      ? [...players]
+      : players.filter((p) =>
+          [
+            String(p.id),
+            p.nickname,
+            p.nationality,
+            p.region,
+            p.team,
+            ...p.team_history,
+            ...labels(p),
+          ].some((v) => v.normalize('NFKC').toLowerCase().includes(q)),
+        );
+    return filtered.sort((a, b) => nicknameOrder.compare(a.nickname, b.nickname) || a.id - b.id);
+  }, [labels, players, search]);
   const pages = Math.max(1, Math.ceil(rows.length / size)),
     current = Math.min(page, pages);
   function open(p: PlayerForm) {

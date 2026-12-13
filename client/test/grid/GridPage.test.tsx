@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import GridPage from '../../src/grid/GridPage';
+import { clearPlayerListCache } from '../../src/api/playerList';
 import { renderAtRoute } from '../render';
 
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
@@ -13,7 +14,7 @@ const board = {
   day: null, expiresAt: null, guessCount: 12, finished: false, rosterVersion: 'frozen', cells: Array(9).fill(null),
   headers: Array.from({ length: 6 }, (_, i) => ({ kind: 'team', value: String(i) })),
 };
-beforeEach(() => { get.mockReset(); post.mockReset(); sessionStorage.clear(); });
+beforeEach(() => { get.mockReset(); post.mockReset(); sessionStorage.clear(); clearPlayerListCache(); });
 
 it('waits for an explicit start after scene and difficulty selection, and confirms restarts and exits', async () => {
   get.mockImplementation((url: string) => Promise.resolve({ data: url === '/players/list' ? { players: [] }

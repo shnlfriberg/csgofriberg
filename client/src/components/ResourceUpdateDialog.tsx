@@ -3,7 +3,7 @@ import { RefreshCw, X } from 'lucide-react';
 import { RESOURCE_VERSION } from '../resourceVersion';
 import type { ResourceVersionNotice } from '../resourceVersion';
 import ModalPortal from './ModalPortal';
-import { lockBodyScroll } from '../utils/scrollLock';
+import { useModalA11y } from '../hooks/useModalA11y';
 import { toast } from './Toast';
 import { useTranslation } from 'react-i18next';
 
@@ -38,6 +38,7 @@ function dismissNotice(
 export default function ResourceUpdateDialog() {
   const { t } = useTranslation();
   const [notice, setNotice] = useState<ResourceVersionNotice | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const refreshButtonRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
   const messageId = useId();
@@ -64,19 +65,14 @@ export default function ResourceUpdateDialog() {
     };
   }, [t]);
 
-  useEffect(() => {
-    if (!notice) return;
-    const unlockScroll = lockBodyScroll();
-    refreshButtonRef.current?.focus();
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') dismissNotice(notice, setNotice);
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      unlockScroll();
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [notice]);
+  useModalA11y({
+    open: Boolean(notice),
+    containerRef: dialogRef,
+    initialFocusRef: refreshButtonRef,
+    onClose: () => {
+      if (notice) dismissNotice(notice, setNotice);
+    },
+  });
 
   if (!notice) return null;
 
@@ -86,6 +82,7 @@ export default function ResourceUpdateDialog() {
     <ModalPortal>
       <div className="confirm-backdrop">
         <div
+          ref={dialogRef}
           className="confirm-dialog warning"
           role="dialog"
           aria-modal="true"

@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Megaphone } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../api/client';
-import { lockBodyScroll } from '../utils/scrollLock';
+import { useModalA11y } from '../hooks/useModalA11y';
 import ModalPortal from './ModalPortal';
 
 const ACKNOWLEDGED_STORAGE_KEY = 'csgofriberg.acknowledged-popup-announcements';
@@ -63,6 +63,7 @@ function popupAnnouncements(value: unknown): PopupAnnouncement[] {
 export default function AnnouncementDialog() {
   const { t } = useTranslation();
   const [queue, setQueue] = useState<PopupAnnouncement[]>([]);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const acknowledgeButtonRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
   const contentId = useId();
@@ -80,26 +81,26 @@ export default function AnnouncementDialog() {
     };
   }, []);
 
-  useEffect(() => {
-    if (!current) return;
-    const unlockScroll = lockBodyScroll();
-    acknowledgeButtonRef.current?.focus();
-    return () => {
-      unlockScroll();
-    };
-  }, [current]);
-
-  if (!current) return null;
-
   const acknowledge = () => {
+    if (!current) return;
     rememberAcknowledged(current.id);
     setQueue((items) => items.slice(1));
   };
+
+  useModalA11y({
+    open: Boolean(current),
+    containerRef: dialogRef,
+    initialFocusRef: acknowledgeButtonRef,
+    onClose: acknowledge,
+  });
+
+  if (!current) return null;
 
   return (
     <ModalPortal>
       <div className="confirm-backdrop">
         <div
+          ref={dialogRef}
           className="confirm-dialog warning announcement-popup-dialog"
           role="alertdialog"
           aria-modal="true"

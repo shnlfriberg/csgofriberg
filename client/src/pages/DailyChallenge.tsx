@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDailyPresence } from '../hooks/useDailyPresence';
 import { useSecondTicker } from '../hooks/useCountdown';
 import {
@@ -118,28 +118,51 @@ export default function DailyChallenge() {
   const [overlaySolveOrder, setOverlaySolveOrder] = useState<number | null>(null);
   const [showOverlay, setShowOverlay] = useState(false);
   const [refreshDeadline, setRefreshDeadline] = useState<number | null>(null);
+  const challengeSeqRef = useRef(0);
+  const challengeAbortRef = useRef<AbortController | null>(null);
+  const leaderboardSeqRef = useRef(0);
+  const leaderboardAbortRef = useRef<AbortController | null>(null);
 
   const loadLeaderboard = useCallback(async (silent = false) => {
+    leaderboardAbortRef.current?.abort();
+    const controller = new AbortController();
+    leaderboardAbortRef.current = controller;
+    const seq = ++leaderboardSeqRef.current;
+
     setLeaderboardLoading(true);
     try {
       const response = await api.get<DailyLeaderboardResponse>(
-        `/daily-challenge/${mode}/leaderboard`
+        `/daily-challenge/${mode}/leaderboard`,
+        { signal: controller.signal },
       );
+      if (seq !== leaderboardSeqRef.current || controller.signal.aborted) return;
       setLeaderboard(response.data.leaderboard);
       setLeaderboardError(null);
     } catch (error) {
+      if (seq !== leaderboardSeqRef.current || controller.signal.aborted) return;
       const message = errMsg(error);
       setLeaderboardError(message);
       if (silent) toast.error(message);
     } finally {
-      setLeaderboardLoading(false);
+      if (seq === leaderboardSeqRef.current && !controller.signal.aborted) {
+        setLeaderboardLoading(false);
+      }
     }
   }, [mode]);
 
   const loadChallenge = useCallback(async (silent = false) => {
+    challengeAbortRef.current?.abort();
+    const controller = new AbortController();
+    challengeAbortRef.current = controller;
+    const seq = ++challengeSeqRef.current;
+
     if (!silent) setLoading(true);
     try {
-      const response = await api.get<DailyChallengeResponse>(`/daily-challenge/${mode}`);
+      const response = await api.get<DailyChallengeResponse>(
+        `/daily-challenge/${mode}`,
+        { signal: controller.signal },
+      );
+      if (seq !== challengeSeqRef.current || controller.signal.aborted) return;
       const anchor = createClockAnchor(response.data.serverNow);
       setRefreshDeadline(localDeadline(response.data.nextRefreshAt, anchor));
       setDaily(response.data);
@@ -148,14 +171,20 @@ export default function DailyChallenge() {
       if (status === 'won' || status === 'lost') {
         await loadLeaderboard(silent);
       } else {
+        leaderboardSeqRef.current += 1;
+        leaderboardAbortRef.current?.abort();
+        leaderboardAbortRef.current = null;
         setLeaderboard([]);
         setLeaderboardError(null);
       }
     } catch (error) {
+      if (seq !== challengeSeqRef.current || controller.signal.aborted) return;
       if (!silent) setStartError(errMsg(error));
       else toast.error(errMsg(error));
     } finally {
-      if (!silent) setLoading(false);
+      if (!silent && seq === challengeSeqRef.current && !controller.signal.aborted) {
+        setLoading(false);
+      }
     }
   }, [loadLeaderboard, mode]);
 
@@ -166,6 +195,14 @@ export default function DailyChallenge() {
     }
     setStoredDailyDifficulty(mode);
     void loadChallenge();
+    return () => {
+      challengeSeqRef.current += 1;
+      challengeAbortRef.current?.abort();
+      challengeAbortRef.current = null;
+      leaderboardSeqRef.current += 1;
+      leaderboardAbortRef.current?.abort();
+      leaderboardAbortRef.current = null;
+    };
   }, [isValidMode, loadChallenge, mode, navigate]);
 
   useEffect(() => {

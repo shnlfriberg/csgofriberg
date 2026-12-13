@@ -1,4 +1,3 @@
-import { Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import PlayerCombobox from '../components/PlayerCombobox';
 import type { GamePlayer } from '../api/playerList';
@@ -14,10 +13,6 @@ export default function PlayerPicker({ people, rosterVersion, busy, onPick }: {
   return (
     <PlayerCombobox
       className="grid-picker"
-      inputWrapperClassName="grid-search-field"
-      inputPrefix={<Search size={19} aria-hidden="true" />}
-      listClassName="grid-candidates"
-      optionClassName="btn"
       inputType="search"
       ariaLabel={t('grid.pick')}
       listAriaLabel={t('grid.pick')}
@@ -30,6 +25,17 @@ export default function PlayerPicker({ people, rosterVersion, busy, onPick }: {
       busy={busy}
       loop
       onSelect={(person) => onPick(person.id)}
+      inputSuffix={({ activeOption, selectActive }) => (
+        <button
+          type="button"
+          className="btn"
+          disabled={busy || !activeOption}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={selectActive}
+        >
+          {t('guess.submit')}
+        </button>
+      )}
       renderFooter={({ query, matches }) => (
         <p className="muted grid-picker-note" role="status">
           {t(!query.trim() ? 'grid.searchHint' : matches.length ? 'grid.pickHint' : 'grid.none')}

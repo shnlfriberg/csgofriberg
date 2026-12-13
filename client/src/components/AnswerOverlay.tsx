@@ -1,10 +1,10 @@
-import { ReactNode, useEffect } from 'react';
+import { ReactNode, useId, useRef } from 'react';
 import { Globe, Crosshair, Calendar, Shield, Trophy, Layers3 } from 'lucide-react';
 import { playerRoleLabel } from '../utils/playerRoles';
 import { teamLabel } from '../utils/playerTeam';
 import { countryLabel, regionLabel } from '../utils/playerGeography';
 import ModalPortal from './ModalPortal';
-import { lockBodyScroll } from '../utils/scrollLock';
+import { useModalA11y } from '../hooks/useModalA11y';
 import { useTranslation } from 'react-i18next';
 import { difficultyLabel } from '../utils/difficulty';
 
@@ -71,17 +71,15 @@ interface Props {
 
 /** 结算/答案遮罩卡片 */
 export default function AnswerOverlay({ title, answer, extra, actions, onClose, tone }: Props) {
-  useEffect(() => {
-    const unlockScroll = lockBodyScroll();
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose?.();
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      unlockScroll();
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [onClose]);
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  useModalA11y({
+    open: true,
+    containerRef: dialogRef,
+    onClose,
+    canDismiss: Boolean(onClose),
+  });
 
   return (
     <ModalPortal>
@@ -92,11 +90,14 @@ export default function AnswerOverlay({ title, answer, extra, actions, onClose, 
         }}
       >
         <div
+          ref={dialogRef}
           className={`overlay-card${tone ? ` overlay-card-${tone}` : ''}`}
           role="dialog"
           aria-modal="true"
+          aria-labelledby={titleId}
+          tabIndex={-1}
         >
-          <h2>{title}</h2>
+          <h2 id={titleId}>{title}</h2>
           {extra}
           {answer && (
             <>

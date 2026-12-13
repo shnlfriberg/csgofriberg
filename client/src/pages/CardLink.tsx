@@ -22,6 +22,7 @@ import Page from "../components/Page";
 import CardLinkIcon from "../components/CardLinkIcon";
 import RoomCodeShare from "../components/RoomCodeShare";
 import { api, errMsg } from "../api/client";
+import { useRuntimeConfig } from "../api/runtimeConfig";
 import { getSocket } from "../api/socket";
 import { occupiedOf, roomAction } from "../api/roomKernel";
 import { useOccupiedRoomPrompt } from "../components/OccupiedRoomDialog";
@@ -60,8 +61,9 @@ export default function CardLink() {
     ? view.id : null);
   const [occupiedDialog, promptOccupied] = useOccupiedRoomPrompt();
   const confirm = useConfirm();
+  const { data: runtimeConfig } = useRuntimeConfig();
   const [variant, setVariant] = useState<Variant>("unlimited"),
-    [enabled, setEnabled] = useState<boolean | null>(null),
+    [socketConfig, setSocketConfig] = useState<{ enabled: boolean; scenes: Record<string, boolean> } | null>(null),
     [query, setQuery] = useState(""),
     [queued, setQueued] = useState(false),
     [loading, setLoading] = useState(false),
@@ -73,7 +75,8 @@ export default function CardLink() {
   // Random matchmaking needs a signed-in account with a verified email (checked again by the server).
   const authReady = useAuth(state => state.initialized);
   const matchAllowed = useAuth(state => state.initialized && Boolean(state.user?.id && state.user.email && state.user.emailVerified));
-  const [sceneAccess, setSceneAccess] = useState<Record<string, boolean>>({});
+  const enabled = socketConfig ? socketConfig.enabled : (runtimeConfig ? runtimeConfig.modes.cardLink.enabled : null);
+  const sceneAccess = socketConfig ? socketConfig.scenes : (runtimeConfig?.modes.cardLink.scenes ?? {});
   const queueTicket = useRef<string | null>(null);
   const autoRestore = useRef(true);
   const playersById = useMemo(() => new Map(directory.map(player => [player.id, player])), [directory]);
@@ -165,7 +168,7 @@ export default function CardLink() {
   useEffect(() => {
     let alive = true;
     void roomAction<{ enabled: boolean; scenes?: Record<string, boolean> }>('card-link:config', {})
-      .then((data) => { if (alive) { setEnabled(data.enabled); setSceneAccess(data.scenes ?? {}); } })
+      .then((data) => { if (alive) setSocketConfig({ enabled: data.enabled, scenes: data.scenes ?? {} }); })
       .catch((e) => { if (alive) setError(errMsg(e)); });
     return () => { alive = false; };
   }, []);

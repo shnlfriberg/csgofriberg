@@ -14,8 +14,8 @@ import { AVAILABLE_DIFFICULTIES } from '../config/difficulties';
 import { difficultyDescription, difficultyIcon, difficultyLabel } from '../utils/difficulty';
 import { setStoredSingleDifficulty } from '../store/singleDifficulty';
 
-function exitGame(gameId: string): Promise<unknown> {
-  return api.post(`/game/${gameId}/exit`);
+function exitGame(gameId: string, signal?: AbortSignal): Promise<unknown> {
+  return api.post(`/game/${gameId}/exit`, undefined, signal ? { signal } : undefined);
 }
 
 export default function SingleGame() {
@@ -38,6 +38,8 @@ export default function SingleGame() {
   const [leaving, setLeaving] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
   const gameIdRef = useRef<string | null>(null);
+  const startSeqRef = useRef(0);
+  const startAbortRef = useRef<AbortController | null>(null);
   const boardEndRef = useRef<HTMLDivElement>(null);
   const busy = starting || revealing || leaving;
 
@@ -55,6 +57,11 @@ export default function SingleGame() {
   };
 
   const start = useCallback(async (replace = true) => {
+    startAbortRef.current?.abort();
+    const controller = new AbortController();
+    startAbortRef.current = controller;
+    const seq = ++startSeqRef.current;
+
     setStartError(null);
     setStarting(true);
     setAnswer(null);
@@ -66,22 +73,32 @@ export default function SingleGame() {
       if (replace && previous) {
         setCurrentGameId(null);
         setGuesses([]);
-        await exitGame(previous);
+        await exitGame(previous, controller.signal);
+        if (seq !== startSeqRef.current || controller.signal.aborted) return;
       }
-      const res = await api.post('/game/start', { mode });
+      const res = await api.post('/game/start', { mode }, { signal: controller.signal });
+      if (seq !== startSeqRef.current || controller.signal.aborted) return;
       setCurrentGameId(String(res.data.gameId));
       setGuesses(res.data.guesses);
       setMaxGuesses(res.data.maxGuesses);
     } catch (err) {
+      if (seq !== startSeqRef.current || controller.signal.aborted) return;
       setStartError(errMsg(err));
     } finally {
-      setStarting(false);
+      if (seq === startSeqRef.current && !controller.signal.aborted) {
+        setStarting(false);
+      }
     }
   }, [mode]);
 
   useEffect(() => {
     if (!isValidMode) return;
     void start(false);
+    return () => {
+      startSeqRef.current += 1;
+      startAbortRef.current?.abort();
+      startAbortRef.current = null;
+    };
   }, [isValidMode, start]);
 
   useEffect(() => {

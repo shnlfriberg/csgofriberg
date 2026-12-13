@@ -125,4 +125,31 @@ describe('PlayerCombobox', () => {
     fireEvent.click(options[1]);
     expect(onSelect).toHaveBeenCalledWith(PLAYERS[2]);
   });
+
+  it('cycles candidates with Tab and Shift+Tab and sets lazy photo attributes', () => {
+    const onSelect = vi.fn();
+    render(<PlayerCombobox players={PLAYERS} onSelect={onSelect} showPhoto photoRosterVersion="r3" />);
+    const input = screen.getByRole('combobox');
+
+    fireEvent.change(input, { target: { value: 'simple' } });
+    const firstOption = screen.getByRole('option', { selected: true });
+    expect(firstOption).toHaveTextContent('s1mple');
+    const img = firstOption.querySelector('img');
+    expect(img).toHaveAttribute('loading', 'lazy');
+    expect(img).toHaveAttribute('decoding', 'async');
+    expect(img).toHaveAttribute('width', '32');
+    expect(img).toHaveAttribute('height', '28');
+
+    fireEvent.keyDown(input, { key: 'Tab' });
+    expect(screen.getByRole('option', { selected: true })).toHaveTextContent('Simplex');
+
+    fireEvent.keyDown(input, { key: 'Tab' });
+    expect(screen.getByRole('option', { selected: true })).toHaveTextContent('s1mple');
+
+    fireEvent.keyDown(input, { key: 'Tab', shiftKey: true });
+    expect(screen.getByRole('option', { selected: true })).toHaveTextContent('Simplex');
+
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onSelect).toHaveBeenCalledWith(PLAYERS[1]);
+  });
 });

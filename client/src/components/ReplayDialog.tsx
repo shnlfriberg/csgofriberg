@@ -6,7 +6,7 @@ import Badge from './Badge';
 import GuessBoard from './GuessBoard';
 import { PlayerInfoTable } from './AnswerOverlay';
 import ModalPortal from './ModalPortal';
-import { lockBodyScroll } from '../utils/scrollLock';
+import { useModalA11y } from '../hooks/useModalA11y';
 import type { GuessFeedback, MatchReplay, MatchReplayRound, PlayerInfo, PlayerPerformanceStats } from '../types';
 import { useTranslation } from 'react-i18next';
 import { difficultyLabel } from '../utils/difficulty';
@@ -95,6 +95,7 @@ export default function ReplayDialog({
 }: ReplayDialogProps) {
   const { t } = useTranslation();
   const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
   const [roundIndex, setRoundIndex] = useState(0);
   const [showOpponentStats, setShowOpponentStats] = useState(false);
   const [selectedParticipantId, setSelectedParticipantId] = useState<string | null>(null);
@@ -129,24 +130,28 @@ export default function ReplayDialog({
     );
   }, [multiPlayerRounds, selectedParticipantId]);
 
+  useModalA11y({
+    open: true,
+    containerRef: dialogRef,
+    onClose,
+    suspended: opponentStatsOpen,
+  });
+
   useEffect(() => {
-    const unlockScroll = lockBodyScroll();
+    if (replay.type !== 'multi' || replay.rounds.length === 0) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (opponentStatsOpenRef.current) return;
-      if (event.key === 'Escape') onClose();
-      if (replay.type === 'multi' && replay.rounds.length > 0 && event.key === 'ArrowLeft') {
+      if (opponentStatsOpenRef.current || event.isComposing || event.keyCode === 229) return;
+      if (event.key === 'ArrowLeft') {
         setRoundIndex((current) => Math.max(0, current - 1));
-      }
-      if (replay.type === 'multi' && replay.rounds.length > 0 && event.key === 'ArrowRight') {
+      } else if (event.key === 'ArrowRight') {
         setRoundIndex((current) => Math.min(replay.rounds.length - 1, current + 1));
       }
     };
     document.addEventListener('keydown', onKeyDown);
     return () => {
-      unlockScroll();
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [onClose, replay]);
+  }, [replay]);
 
   return (
     <>
@@ -155,11 +160,13 @@ export default function ReplayDialog({
           if (event.target === event.currentTarget) onClose();
         }}>
           <div
+            ref={dialogRef}
             className="replay-dialog"
             role="dialog"
             aria-modal="true"
             aria-labelledby={titleId}
             aria-hidden={opponentStatsOpen || undefined}
+            tabIndex={-1}
           >
           <div className="replay-heading">
             <div>

@@ -99,7 +99,7 @@ export default function Leaderboard() {
   };
 
   const columns: Column<BoardRow>[] = [
-    { key: 'rank', title: '#', render: (r) => rows.indexOf(r) + 1 },
+    { key: 'rank', title: '#', render: (_r, index) => index + 1 },
     {
       key: 'displayId',
       title: t('leaderboard.player'),
@@ -149,14 +149,28 @@ export default function Leaderboard() {
       <div className="leaderboard-controls">
         {error && <div role="alert"><p>{error}</p><button className="btn" disabled={loading} onClick={() => setRetry((value) => value + 1)}>{t('common.retry')}</button></div>}
         <div className="leaderboard-mode-tabs" role="tablist" aria-label={t('leaderboard.modeLabel')}>
-          {tabs.map((option) => (
+          {tabs.map((option, index) => (
             <button
               type="button"
               role="tab"
               aria-selected={mode === option.mode}
+              tabIndex={mode === option.mode ? 0 : -1}
               className={mode === option.mode ? 'active' : ''}
               key={option.mode}
               onClick={() => chooseMode(option.mode)}
+              onKeyDown={(event) => {
+                let nextIndex: number | null = null;
+                if (event.key === 'ArrowRight') nextIndex = (index + 1) % tabs.length;
+                else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + tabs.length) % tabs.length;
+                else if (event.key === 'Home') nextIndex = 0;
+                else if (event.key === 'End') nextIndex = tabs.length - 1;
+                if (nextIndex === null) return;
+                event.preventDefault();
+                chooseMode(tabs[nextIndex].mode);
+                event.currentTarget.parentElement
+                  ?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[nextIndex]
+                  ?.focus();
+              }}
             >
               {t(option.labelKey)}
             </button>

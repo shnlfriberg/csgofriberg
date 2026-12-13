@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
 import ModalPortal from './ModalPortal';
-import { lockBodyScroll } from '../utils/scrollLock';
+import { useModalA11y } from '../hooks/useModalA11y';
 import { useTranslation } from 'react-i18next';
 
 export interface ConfirmOptions {
@@ -33,6 +33,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   const [pending, setPending] = useState<PendingConfirm | null>(null);
   const pendingRef = useRef<PendingConfirm | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const cancelButtonRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
   const messageId = useId();
@@ -59,22 +60,12 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
     pendingRef.current = null;
   }, []);
 
-  useEffect(() => {
-    if (!pending) return;
-    const unlockScroll = lockBodyScroll();
-    cancelButtonRef.current?.focus();
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        settle(false);
-      }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      unlockScroll();
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [pending, settle]);
+  useModalA11y({
+    open: Boolean(pending),
+    containerRef: dialogRef,
+    initialFocusRef: cancelButtonRef,
+    onClose: () => settle(false),
+  });
 
   return (
     <ConfirmContext.Provider value={confirm}>
@@ -88,6 +79,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
             }}
           >
             <div
+              ref={dialogRef}
               className={`confirm-dialog ${pending.tone === 'danger' ? 'danger' : 'warning'}`}
               role="alertdialog"
               aria-modal="true"

@@ -187,6 +187,13 @@ export default function PlayerCombobox<T extends PlayerComboboxItem = PlayerComb
           ? (base + step + matches.length) % matches.length
           : Math.max(0, Math.min(matches.length - 1, base + step));
       });
+    } else if (event.key === 'Tab' && matches.length > 1) {
+      event.preventDefault();
+      const step = event.shiftKey ? -1 : 1;
+      setActiveIndex((current) => {
+        const base = Math.min(current, matches.length - 1);
+        return (base + step + matches.length) % matches.length;
+      });
     } else if (event.key === 'Enter' && !event.repeat && !busy && activeOption) {
       event.preventDefault();
       selectPlayer(activeOption);
@@ -198,13 +205,19 @@ export default function PlayerCombobox<T extends PlayerComboboxItem = PlayerComb
       ? inputSuffix({ activeOption, selectActive: () => selectPlayer(activeOption) })
       : inputSuffix;
 
+  const resolvedInputClassName = inputClassName ?? 'input';
+  const resolvedInputWrapperClassName = inputWrapperClassName ?? 'player-combobox-bar';
+  const resolvedListClassName = listClassName ?? 'player-combobox-list';
+  const resolvedOptionClassName = optionClassName ?? 'player-combobox-option';
+  const resolvedRootClassName = ['player-combobox', className].filter(Boolean).join(' ');
+
   const inputElement = (
     <input
       id={inputId}
       ref={inputRef}
       type={inputType}
       role="combobox"
-      className={inputClassName}
+      className={resolvedInputClassName}
       aria-label={ariaLabel}
       aria-autocomplete="list"
       aria-expanded={!disabled && matches.length > 0}
@@ -228,23 +241,19 @@ export default function PlayerCombobox<T extends PlayerComboboxItem = PlayerComb
     />
   );
 
-  const content = (
-    <>
-      {inputWrapperClassName || inputPrefix || suffixNode ? (
-        <div className={inputWrapperClassName}>
-          {inputPrefix}
-          {inputElement}
-          {suffixNode}
-        </div>
-      ) : (
-        inputElement
-      )}
+  return (
+    <div className={resolvedRootClassName}>
+      <div className={resolvedInputWrapperClassName}>
+        {inputPrefix}
+        {inputElement}
+        {suffixNode}
+      </div>
       <div
         ref={listRef}
         id={listId}
         role="listbox"
         aria-label={listAriaLabel}
-        className={listClassName}
+        className={resolvedListClassName}
       >
         {!disabled &&
           matches.map((player, index) => {
@@ -258,7 +267,7 @@ export default function PlayerCombobox<T extends PlayerComboboxItem = PlayerComb
                 tabIndex={-1}
                 id={`${optionPrefix}${player.id}`}
                 disabled={busy}
-                className={optionClassName}
+                className={resolvedOptionClassName}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => selectPlayer(player)}
               >
@@ -267,9 +276,17 @@ export default function PlayerCombobox<T extends PlayerComboboxItem = PlayerComb
                 ) : (
                   <>
                     {showPhoto && player.hasPhoto && (
-                      <img alt="" src={playerPhotoUrl(player.id, photoRosterVersion)} />
+                      <img
+                        className="player-combobox-photo"
+                        alt=""
+                        width={32}
+                        height={28}
+                        loading="lazy"
+                        decoding="async"
+                        src={playerPhotoUrl(player.id, photoRosterVersion)}
+                      />
                     )}
-                    {player.nickname}
+                    <span>{player.nickname}</span>
                   </>
                 )}
               </button>
@@ -281,8 +298,6 @@ export default function PlayerCombobox<T extends PlayerComboboxItem = PlayerComb
         : emptyLabel && !disabled && query.trim() && !matches.length ? (
             <div role="status">{emptyLabel}</div>
           ) : null}
-    </>
+    </div>
   );
-
-  return className ? <div className={className}>{content}</div> : content;
 }

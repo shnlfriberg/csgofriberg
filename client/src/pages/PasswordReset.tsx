@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useRef, useState } from 'react';
+import { FormEvent, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { KeyRound } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -9,6 +9,30 @@ import { clearAuthenticated } from '../api/authSession';
 import { closeSocket } from '../api/socket';
 import { useAuth } from '../store/auth';
 import { validNewPassword } from '../utils/password';
+import { useCountdown } from '../hooks/useCountdown';
+
+function RecoverySendButton({
+  retryAt,
+  busy,
+  onClick,
+}: {
+  retryAt: number;
+  busy: boolean;
+  onClick: () => void;
+}) {
+  const { t } = useTranslation();
+  const seconds = useCountdown(retryAt || null);
+  return (
+    <button
+      type="button"
+      className="btn btn-ghost recovery-send"
+      disabled={busy || seconds > 0}
+      onClick={onClick}
+    >
+      {seconds > 0 ? t('settings.sendVerificationCooldown', { seconds }) : t('settings.sendVerification')}
+    </button>
+  );
+}
 
 export default function PasswordReset() {
   const { t } = useTranslation();
@@ -19,17 +43,10 @@ export default function PasswordReset() {
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
   const [retryAt, setRetryAt] = useState(0);
-  const [now, setNow] = useState(Date.now());
   const [sent, setSent] = useState(false);
   // null while the form is shown; '' when the server did not name the recovered account.
   const [recovered, setRecovered] = useState<string | null>(null);
   const [error, setError] = useState('');
-  const seconds = Math.max(0, Math.ceil((retryAt - now) / 1000));
-  useEffect(() => {
-    if (!retryAt) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 500);
-    return () => window.clearInterval(timer);
-  }, [retryAt]);
 
   const validEmail = () => email.trim().length <= 320 && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim());
   const run = async (action: () => Promise<void>) => {
@@ -42,13 +59,12 @@ export default function PasswordReset() {
     } finally { inFlight.current = false; setBusy(false); }
   };
   const send = () => {
-    if (seconds) return;
+    if (retryAt > Date.now()) return;
     if (!validEmail()) { setError(t('auth.emailInvalid')); return; }
     void run(async () => {
       const challenge = await requestGeeTest();
       if (challenge.enabled && !challenge.proof) return;
       const response = await api.post('/auth/password/request', { email: email.trim(), ...(challenge.proof ?? {}) });
-      setNow(Date.now());
       setRetryAt(Date.now() + (response.data.retryAfterSeconds || 30) * 1000);
       setSent(true);
     });
@@ -86,9 +102,7 @@ export default function PasswordReset() {
             <div className="recovery-code-row">
               <input id="recovery-code" className="input" inputMode="numeric" autoComplete="one-time-code" maxLength={6}
                 value={code} disabled={busy} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />
-              <button type="button" className="btn btn-ghost recovery-send" disabled={busy || seconds > 0} onClick={send}>
-                {seconds > 0 ? t('settings.sendVerificationCooldown', { seconds }) : t('settings.sendVerification')}
-              </button>
+              <RecoverySendButton retryAt={retryAt} busy={busy} onClick={send} />
             </div>
             {sent && <p role="status" className="recovery-hint">{t('recovery.sent')}</p>}
           </div>

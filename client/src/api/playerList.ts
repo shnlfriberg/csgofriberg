@@ -14,9 +14,16 @@ export interface GamePlayer extends PlayerSuggestion {
   hasPhoto?: boolean;
 }
 
-export function getGamePlayerList(scope: 'gridRoster' | 'chainGame', key: string) {
-  return api.get<{ players: GamePlayer[] }>('/players/list', { params: { [scope]: key } })
-    .then(response => response.data.players);
+interface CachedGridRoster {
+  key: string;
+  version: string;
+  players: GamePlayer[];
+}
+
+interface GridMemoryEntry {
+  version: string;
+  players: GamePlayer[];
+  validatedAt: number | null;
 }
 
 export function playerPhotoUrl(id: number, gridRoster?: string) {
@@ -24,6 +31,9 @@ export function playerPhotoUrl(id: number, gridRoster?: string) {
 }
 
 const STORAGE_KEY = 'player-list-v1';
+const GRID_STORAGE_KEY = 'player-list-grid-v1';
+const GRID_MEMORY_MAX = 4;
+const GRID_STORAGE_MAX = 2;
 const REVALIDATE_INTERVAL_MS = 30_000;
 const LEET_EQUIVALENTS: Record<string, string> = {
   '0': 'o',
@@ -43,6 +53,11 @@ let validatedAt: number | null = null;
 let cacheGeneration = 0;
 const listeners = new Set<(players: PlayerSuggestion[]) => void>();
 
+const gridMemory = new Map<string, GridMemoryEntry>();
+const gridLoading = new Map<string, Promise<GamePlayer[]>>();
+const gridListeners = new Map<string, Set<(players: GamePlayer[]) => void>>();
+const chainLoading = new Map<string, Promise<GamePlayer[]>>();
+
 function removeStored(): void {
   try {
     localStorage.removeItem(STORAGE_KEY);
@@ -57,6 +72,193 @@ function writeStored(value: CachedPlayerList): void {
   } catch {
     // Keep serving the in-memory snapshot when persistence is unavailable.
   }
+}
+
+function removeStoredGridRosters(): void {
+  try {
+    localStorage.removeItem(GRID_STORAGE_KEY);
+  } catch {
+    // Browser storage may be unavailable; the in-memory cache still works.
+  }
+}
+
+function readStoredGridRosters(): CachedGridRoster[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(GRID_STORAGE_KEY) ?? '[]');
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is CachedGridRoster =>
+        Boolean(item)
+        && typeof item === 'object'
+        && typeof item.key === 'string'
+        && item.key.length > 0
+        && typeof item.version === 'string'
+        && Array.isArray(item.players)
+        && item.players.length > 0,
+    );
+  } catch {
+    removeStoredGridRosters();
+    return [];
+  }
+}
+
+function writeStoredGridRoster(entry: CachedGridRoster): void {
+  try {
+    const existing = readStoredGridRosters().filter((item) => item.key !== entry.key);
+    const next = [entry, ...existing].slice(0, GRID_STORAGE_MAX);
+    localStorage.setItem(GRID_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Keep serving the in-memory snapshot when persistence is unavailable.
+  }
+}
+
+function setGridMemoryEntry(key: string, entry: GridMemoryEntry): void {
+  gridMemory.delete(key);
+  gridMemory.set(key, entry);
+  while (gridMemory.size > GRID_MEMORY_MAX) {
+    const oldest = gridMemory.keys().next().value;
+    if (oldest === undefined) break;
+    gridMemory.delete(oldest);
+  }
+}
+
+function readGridCached(key: string): GridMemoryEntry | null {
+  const existing = gridMemory.get(key);
+  if (existing) {
+    // Refresh LRU recency on hit
+    gridMemory.delete(key);
+    gridMemory.set(key, existing);
+    return existing;
+  }
+  const stored = readStoredGridRosters().find((item) => item.key === key);
+  if (!stored) return null;
+  const entry: GridMemoryEntry = {
+    version: stored.version,
+    players: stored.players,
+    validatedAt: null,
+  };
+  setGridMemoryEntry(key, entry);
+  return entry;
+}
+
+function publishGridRoster(key: string, players: GamePlayer[]): void {
+  const group = gridListeners.get(key);
+  if (!group) return;
+  for (const listener of group) {
+    try {
+      listener(players);
+    } catch {
+      // One mounted consumer must not break cache refresh for the others.
+    }
+  }
+}
+
+async function refreshGridRoster(
+  key: string,
+  cached: GridMemoryEntry | null,
+  generation: number,
+): Promise<GamePlayer[]> {
+  const response = cached?.version
+    ? await api.get<{ version?: string; players: GamePlayer[] }>('/players/list', {
+        params: { gridRoster: key },
+        headers: { 'If-None-Match': `"players-${cached.version}"` },
+        validateStatus: (status) => (status >= 200 && status < 300) || status === 304,
+      })
+    : await api.get<{ version?: string; players: GamePlayer[] }>('/players/list', {
+        params: { gridRoster: key },
+      });
+
+  if (generation !== cacheGeneration) {
+    return gridMemory.get(key)?.players ?? cached?.players ?? [];
+  }
+
+  if (response.status === 304 && cached) {
+    const refreshed: GridMemoryEntry = { ...cached, validatedAt: performance.now() };
+    setGridMemoryEntry(key, refreshed);
+    return cached.players;
+  }
+
+  const players = response.data.players;
+  const version = response.data.version != null ? String(response.data.version) : '';
+  const next: GridMemoryEntry = {
+    version,
+    players,
+    validatedAt: performance.now(),
+  };
+  setGridMemoryEntry(key, next);
+  if (players.length > 0) {
+    writeStoredGridRoster({ key, version, players });
+  }
+  if (!cached || cached.version !== next.version) {
+    publishGridRoster(key, next.players);
+  }
+  return next.players;
+}
+
+function startGridRefresh(key: string, cached: GridMemoryEntry | null): Promise<GamePlayer[]> {
+  const existing = gridLoading.get(key);
+  if (existing) return existing;
+  const task = refreshGridRoster(key, cached, cacheGeneration);
+  gridLoading.set(key, task);
+  void task.then(
+    () => { if (gridLoading.get(key) === task) gridLoading.delete(key); },
+    () => { if (gridLoading.get(key) === task) gridLoading.delete(key); },
+  );
+  return task;
+}
+
+function revalidateGridInBackground(key: string, cached: GridMemoryEntry): void {
+  if (cached.validatedAt !== null && performance.now() - cached.validatedAt <= REVALIDATE_INTERVAL_MS) return;
+  void startGridRefresh(key, cached).catch(() => undefined);
+}
+
+export function getCachedGamePlayerList(scope: 'gridRoster' | 'chainGame', key?: string): GamePlayer[] | null {
+  if (scope !== 'gridRoster' || !key) return null;
+  return readGridCached(key)?.players ?? null;
+}
+
+export function subscribeGamePlayerList(
+  scope: 'gridRoster' | 'chainGame',
+  key: string,
+  listener: (players: GamePlayer[]) => void,
+): () => void {
+  if (scope !== 'gridRoster') return () => undefined;
+  let group = gridListeners.get(key);
+  if (!group) {
+    group = new Set();
+    gridListeners.set(key, group);
+  }
+  group.add(listener);
+  return () => {
+    const current = gridListeners.get(key);
+    if (!current) return;
+    current.delete(listener);
+    if (current.size === 0) gridListeners.delete(key);
+  };
+}
+
+export function getGamePlayerList(scope: 'gridRoster' | 'chainGame', key: string): Promise<GamePlayer[]> {
+  if (scope === 'gridRoster') {
+    const cached = readGridCached(key);
+    if (cached) {
+      revalidateGridInBackground(key, cached);
+      return Promise.resolve(cached.players);
+    }
+    return startGridRefresh(key, null);
+  }
+
+  // `chainGame` is private per active game turn: single-flight in-flight only, never cached in localStorage.
+  const existing = chainLoading.get(key);
+  if (existing) return existing;
+  const task = api
+    .get<{ players: GamePlayer[] }>('/players/list', { params: { chainGame: key } })
+    .then((response) => response.data.players);
+  chainLoading.set(key, task);
+  void task.then(
+    () => { if (chainLoading.get(key) === task) chainLoading.delete(key); },
+    () => { if (chainLoading.get(key) === task) chainLoading.delete(key); },
+  );
+  return task;
 }
 
 function publish(players: PlayerSuggestion[]): void {
@@ -82,7 +284,7 @@ function readStored(): CachedPlayerList | null {
 
 async function refresh(cached: CachedPlayerList | null, generation: number): Promise<PlayerSuggestion[]> {
   const response = await api.get('/players/list', {
-    headers: cached ? { 'If-None-Match': `\"players-${cached.version}\"` } : undefined,
+    headers: cached ? { 'If-None-Match': `"players-${cached.version}"` } : undefined,
     validateStatus: (status) => (status >= 200 && status < 300) || status === 304,
   });
   if (generation !== cacheGeneration) return memory?.players ?? cached?.players ?? [];
@@ -138,6 +340,10 @@ export function clearPlayerListCache(): void {
   loading = null;
   validatedAt = null;
   removeStored();
+  gridMemory.clear();
+  gridLoading.clear();
+  chainLoading.clear();
+  removeStoredGridRosters();
 }
 
 function normalizeSearch(value: string): string {

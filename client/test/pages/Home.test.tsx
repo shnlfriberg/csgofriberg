@@ -2,6 +2,7 @@ import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../../src/api/client';
+import { resetRuntimeConfigCache } from '../../src/api/runtimeConfig';
 import { useAuth } from '../../src/store/auth';
 import { renderAtRoute } from '../render';
 import Home from '../../src/pages/Home';
@@ -25,6 +26,7 @@ describe('Home email verification reminder', () => {
     useAuth.setState({ user, initialized: true });
     apiGet.mockReset();
     apiGet.mockResolvedValue({ data: { user } });
+    resetRuntimeConfigCache();
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({ features: { leaderboard: true } }),
@@ -32,6 +34,7 @@ describe('Home email verification reminder', () => {
   });
 
   afterEach(() => {
+    resetRuntimeConfigCache();
     vi.unstubAllGlobals();
   });
 

@@ -30,15 +30,14 @@ describe('AnnouncementDialog', () => {
     const dialog = await screen.findByRole('alertdialog');
     expect(dialog).toHaveTextContent('第二条');
 
+    // Escape acknowledges and advances to the next popup announcement
     fireEvent.keyDown(document, { key: 'Escape' });
-    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: '我已知晓' }));
     expect(await screen.findByText('第一条内容')).toBeInTheDocument();
     expect(localStorage.getItem('csgofriberg.acknowledged-popup-announcements')).toContain('2');
 
     await user.click(screen.getByRole('button', { name: '我已知晓' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(localStorage.getItem('csgofriberg.acknowledged-popup-announcements')).toContain('1');
   });
 
   it('does not show an announcement that was already acknowledged', async () => {

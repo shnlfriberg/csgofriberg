@@ -79,7 +79,7 @@ describe('DailyChallenge', () => {
     expect(screen.queryByText('今日前十')).not.toBeInTheDocument();
     expect(screen.queryByText('该难度今天还没有通关记录')).not.toBeInTheDocument();
     expect(get).toHaveBeenCalledTimes(1);
-    expect(get).toHaveBeenCalledWith('/daily-challenge/beginner');
+    expect(get).toHaveBeenCalledWith('/daily-challenge/beginner', expect.objectContaining({ signal: expect.any(AbortSignal) }));
 
     await userEvent.click(screen.getByRole('button', { name: '开始挑战' }));
     await waitFor(() => expect(post).toHaveBeenCalledWith('/daily-challenge/start', { difficulty: 'beginner' }));
@@ -115,8 +115,8 @@ describe('DailyChallenge', () => {
     renderAtRoute(<DailyChallenge />, { route: '/daily/beginner', path: '/daily/:mode' });
 
     expect(await screen.findByText('今日前十')).toBeInTheDocument();
-    expect(get).toHaveBeenCalledWith('/daily-challenge/beginner');
-    expect(get).toHaveBeenCalledWith('/daily-challenge/beginner/leaderboard');
+    expect(get).toHaveBeenCalledWith('/daily-challenge/beginner', expect.objectContaining({ signal: expect.any(AbortSignal) }));
+    expect(get).toHaveBeenCalledWith('/daily-challenge/beginner/leaderboard', expect.objectContaining({ signal: expect.any(AbortSignal) }));
     expect(screen.getByText('访客#ABCDE')).toBeInTheDocument();
     expect(screen.getByText('2 步')).toBeInTheDocument();
     expect(screen.getByText('我')).toBeInTheDocument();

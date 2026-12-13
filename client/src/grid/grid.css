@@ -198,52 +198,7 @@
   margin: 0;
 }
 .grid-picker { margin-top: 1rem; }
-.grid-search-field {
-  display: flex;
-  align-items: center;
-  gap: 0.65rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--bg);
-  color: var(--text-sec);
-  padding: 0 0.8rem;
-}
-.grid-search-field:focus-within { border-color: var(--primary-strong); }
-.grid-search-field input {
-  flex: 1;
-  min-width: 0;
-  min-height: 2.9rem;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: 1rem;
-  outline: none;
-}
-.grid-candidates {
-  display: grid;
-  gap: 0.3rem;
-  max-height: min(16rem, 31dvh);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  margin-top: 0.6rem;
-}
-.grid-candidates .btn {
-  justify-content: flex-start;
-  min-height: 2.65rem;
-  text-transform: none;
-}
-.grid-candidates [aria-selected='true'] {
-  border-color: var(--primary-strong);
-  background: color-mix(in srgb, var(--primary-strong) 11%, var(--card));
-}
-.grid-picker-note { margin: 0.6rem 0 0; }
-.grid-candidates img {
-  width: 2rem;
-  height: 1.75rem;
-  object-fit: contain;
-}
+.grid-picker-note { margin: 0.2rem 0 0; }
 .grid-answer {
   border-top: 1px solid var(--border);
   padding: 0.6rem 0;

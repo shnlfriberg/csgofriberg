@@ -1,33 +1,25 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Link2, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { FRIEND_LINKS, type FriendLink } from '../config/friendLinks';
-import { lockBodyScroll } from '../utils/scrollLock';
+import { useModalA11y } from '../hooks/useModalA11y';
 import ModalPortal from './ModalPortal';
 
 export default function HomeFriendLinks({ links = FRIEND_LINKS }: { links?: readonly FriendLink[] }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const dialogRef = useRef<HTMLElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
 
-  useEffect(() => {
-    if (!open) return;
-    const unlockScroll = lockBodyScroll();
-    closeButtonRef.current?.focus();
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      setOpen(false);
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      unlockScroll();
-      document.removeEventListener('keydown', onKeyDown);
-      triggerRef.current?.focus();
-    };
-  }, [open]);
+  useModalA11y({
+    open,
+    containerRef: dialogRef,
+    initialFocusRef: closeButtonRef,
+    returnFocusRef: triggerRef,
+    onClose: () => setOpen(false),
+  });
 
   return (
     <>
@@ -50,6 +42,7 @@ export default function HomeFriendLinks({ links = FRIEND_LINKS }: { links?: read
             }}
           >
             <section
+              ref={dialogRef}
               className="thanks-dialog friend-links-dialog"
               role="dialog"
               aria-modal="true"

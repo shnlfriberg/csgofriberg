@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Search as SearchIcon, CircleDot } from 'lucide-react';
 import Page from '../components/Page';
 import PlayerEvents from '../timeline-sort/PlayerEvents';
@@ -13,18 +13,34 @@ import { useTranslation } from 'react-i18next';
 export default function Search() {
   const { t } = useTranslation();
   const [player, setPlayer] = useState<PlayerInfo | null>(null);
+  const lookupSeqRef = useRef(0);
+  const lookupAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => () => {
+    lookupSeqRef.current += 1;
+    lookupAbortRef.current?.abort();
+    lookupAbortRef.current = null;
+  }, []);
 
   const lookup = async (nickname: string) => {
+    lookupAbortRef.current?.abort();
+    const controller = new AbortController();
+    lookupAbortRef.current = controller;
+    const seq = ++lookupSeqRef.current;
+
     try {
       const res = await api.get<PlayerInfo[]>('/players', {
         params: { search: nickname },
+        signal: controller.signal,
       });
+      if (seq !== lookupSeqRef.current || controller.signal.aborted) return;
       const exact =
         res.data.find((p) => p.nickname.toLowerCase() === nickname.toLowerCase()) ??
         res.data[0] ??
         null;
       setPlayer(exact);
     } catch (err) {
+      if (seq !== lookupSeqRef.current || controller.signal.aborted) return;
       toast.error(errMsg(err));
     }
   };

@@ -1,6 +1,6 @@
 import RoomCodeShare from '../components/RoomCodeShare';
 import OptionGroup from '../components/OptionGroup';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Globe,
@@ -25,7 +25,8 @@ import { toast } from '../components/Toast';
 import { useTranslation } from 'react-i18next';
 import { AVAILABLE_DIFFICULTIES } from '../config/difficulties';
 import { difficultyLabel } from '../utils/difficulty';
-import { lockBodyScroll } from '../utils/scrollLock';
+import { useModalA11y } from '../hooks/useModalA11y';
+import { useCountdown } from '../hooks/useCountdown';
 import {
   loadMultiLobbyPreferences,
   saveMultiLobbyPreferences,
@@ -58,6 +59,39 @@ function parseNumberDraft(draft: string): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
+function MatchmakingStartButton({
+  deadline,
+  disabled,
+  onStart,
+  onExpired,
+}: {
+  deadline: number | null;
+  disabled: boolean;
+  onStart: () => void;
+  onExpired: () => void;
+}) {
+  const { t } = useTranslation();
+  const seconds = useCountdown(deadline);
+
+  useEffect(() => {
+    if (deadline != null && seconds <= 0) onExpired();
+  }, [deadline, seconds, onExpired]);
+
+  return (
+    <button
+      className="btn btn-accent btn-lg"
+      onClick={onStart}
+      disabled={disabled || seconds > 0}
+      {...preloadIntentProps('multiRoom')}
+    >
+      <Dices size={16} />
+      {seconds > 0
+        ? t('multi.matchmakingCooldownButton', { seconds })
+        : t('multi.startMatch')}
+    </button>
+  );
+}
+
 export default function MultiLobby() {
   const { t } = useTranslation();
   const difficulties = AVAILABLE_DIFFICULTIES;
@@ -74,6 +108,7 @@ export default function MultiLobby() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [presetName, setPresetName] = useState('');
   const [selectedPresetName, setSelectedPresetName] = useState('');
+  const settingsDialogRef = useRef<HTMLDivElement>(null);
   const settingsCloseRef = useRef<HTMLButtonElement>(null);
   const presetSelectId = useId();
   const presetNameId = useId();
@@ -111,7 +146,7 @@ export default function MultiLobby() {
   const [searching, setSearching] = useState(false);
   const [creating, setCreating] = useState(false);
   const [matchCooldownDeadline, setMatchCooldownDeadline] = useState<number | null>(null);
-  const [matchCooldownSeconds, setMatchCooldownSeconds] = useState(0);
+  const clearMatchCooldown = useCallback(() => setMatchCooldownDeadline(null), []);
   const location = useLocation();
   const navigate = useNavigate();
   const confirm = useConfirm();
@@ -206,29 +241,19 @@ export default function MultiLobby() {
     if (presetName === name) setPresetName('');
   };
 
-  useEffect(() => {
-    if (!settingsOpen) return;
-    const previousFocus = document.activeElement as HTMLElement | null;
-    const unlockScroll = lockBodyScroll();
-    settingsCloseRef.current?.focus();
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setSettingsOpen(false);
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      unlockScroll();
-      document.removeEventListener('keydown', onKeyDown);
-      previousFocus?.focus();
-    };
-  }, [settingsOpen]);
+  useModalA11y({
+    open: settingsOpen,
+    containerRef: settingsDialogRef,
+    initialFocusRef: settingsCloseRef,
+    onClose: () => setSettingsOpen(false),
+  });
 
   useEffect(() => {
     const cooldownUntil = Number(
       (location.state as { matchmakingCooldownUntil?: unknown } | null)?.matchmakingCooldownUntil
     );
     if (!Number.isFinite(cooldownUntil)) return;
-    const remaining = Math.max(0, cooldownUntil - Date.now());
-    if (remaining > 0) setMatchCooldownDeadline(performance.now() + remaining);
+    if (cooldownUntil > Date.now()) setMatchCooldownDeadline(cooldownUntil);
     navigate('/multi', { replace: true, state: null });
   }, [location.state, navigate]);
 
@@ -267,21 +292,6 @@ export default function MultiLobby() {
     verifiedEmailOnly,
   ]);
 
-  useEffect(() => {
-    if (!matchCooldownDeadline) {
-      setMatchCooldownSeconds(0);
-      return;
-    }
-    const tick = () => {
-      const left = Math.max(0, Math.ceil((matchCooldownDeadline - performance.now()) / 1000));
-      setMatchCooldownSeconds(left);
-      if (left <= 0) setMatchCooldownDeadline(null);
-    };
-    tick();
-    const timer = window.setInterval(tick, 250);
-    return () => window.clearInterval(timer);
-  }, [matchCooldownDeadline]);
-
   const applyMatchCooldown = (res: any): boolean => {
     if (res?.code !== 'MATCHMAKING_COOLDOWN') return false;
     const retryAt = Number(res.retryAt);
@@ -289,7 +299,7 @@ export default function MultiLobby() {
     const remaining = Number.isFinite(retryAt) && Number.isFinite(serverNow)
       ? Math.max(0, retryAt - serverNow)
       : 10_000;
-    setMatchCooldownDeadline(performance.now() + remaining);
+    setMatchCooldownDeadline(Date.now() + remaining);
     toast.error(t('multi.matchmakingCooldown', { seconds: Math.max(1, Math.ceil(remaining / 1000)) }));
     return true;
   };
@@ -633,7 +643,7 @@ export default function MultiLobby() {
             {settingsOpen && (
               <ModalPortal>
                 <div className="confirm-backdrop room-settings-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setSettingsOpen(false); }}>
-                  <div className="confirm-dialog room-settings-dialog" role="dialog" aria-modal="true" aria-labelledby="room-settings-title">
+                  <div ref={settingsDialogRef} className="confirm-dialog room-settings-dialog" role="dialog" aria-modal="true" aria-labelledby="room-settings-title">
                     <div className="confirm-content">
                       <div className="confirm-heading">
                         <h2 id="room-settings-title">{t('multi.roomSettings')}</h2>
@@ -869,12 +879,12 @@ export default function MultiLobby() {
               </div>
             ) : (
               <div style={{ textAlign: 'center', marginTop: 14 }}>
-                <button className="btn btn-accent btn-lg" onClick={startMatch} disabled={!authInitialized || matchCooldownSeconds > 0 || !canUseMatchmaking} {...preloadIntentProps('multiRoom')}>
-                  <Dices size={16} />
-                  {matchCooldownSeconds > 0
-                    ? t('multi.matchmakingCooldownButton', { seconds: matchCooldownSeconds })
-                    : t('multi.startMatch')}
-                </button>
+                <MatchmakingStartButton
+                  deadline={matchCooldownDeadline}
+                  disabled={!authInitialized || !canUseMatchmaking}
+                  onStart={startMatch}
+                  onExpired={clearMatchCooldown}
+                />
               </div>
             )}
           </div>
@@ -889,6 +899,7 @@ export default function MultiLobby() {
               <input
                 className="input"
                 placeholder={t('multi.roomCodePlaceholder')}
+                aria-label={t('multi.roomCodePlaceholder')}
                 value={joinCode}
                 maxLength={5}
                 autoComplete="off"

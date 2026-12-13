@@ -19,11 +19,23 @@ export default function Announcements() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let alive = true;
+    const controller = new AbortController();
     api
-      .get<Announcement[]>('/announcements')
-      .then((res) => setItems(res.data))
-      .catch((err) => toast.error(errMsg(err)))
-      .finally(() => setLoading(false));
+      .get<Announcement[]>('/announcements', { signal: controller.signal })
+      .then((res) => {
+        if (alive) setItems(res.data);
+      })
+      .catch((err) => {
+        if (alive && !controller.signal.aborted) toast.error(errMsg(err));
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+      controller.abort();
+    };
   }, []);
 
   return (

@@ -1,8 +1,8 @@
-import { FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { FormEvent, type ReactNode, useId, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { PLAYER_ROLE_OPTIONS } from '../../utils/playerRoles';
 import ModalPortal from '../ModalPortal';
-import { lockBodyScroll } from '../../utils/scrollLock';
+import { useModalA11y } from '../../hooks/useModalA11y';
 import { toast } from '../Toast';
 import { useTranslation } from 'react-i18next';
 import DifficultyMultiSelect from './DifficultyMultiSelect';
@@ -65,26 +65,17 @@ export default function PlayerEditForm({ initial, difficultyKeys, difficultyName
   }));
   const [saving, setSaving] = useState(false);
   const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
   const firstInputRef = useRef<HTMLInputElement>(null);
   const set = (patch: Partial<PlayerForm>) => setForm((current) => ({ ...current, ...patch }));
 
-  useEffect(() => {
-    const unlockScroll = lockBodyScroll();
-    firstInputRef.current?.focus();
-    return () => {
-      unlockScroll();
-    };
-  }, []);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !saving) onCancel();
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [onCancel, saving]);
+  useModalA11y({
+    open: true,
+    containerRef: dialogRef,
+    initialFocusRef: firstInputRef,
+    onClose: onCancel,
+    canDismiss: !saving,
+  });
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -109,7 +100,7 @@ export default function PlayerEditForm({ initial, difficultyKeys, difficultyName
           if (event.target === event.currentTarget && !saving) onCancel();
         }}
       >
-        <div className="admin-player-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+        <div ref={dialogRef} className="admin-player-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId}>
           <div className="admin-player-dialog-heading">
             <div>
               <h2 id={titleId}>{form.id ? t('admin.editPlayer', { player: form.nickname }) : t('admin.addPlayer')}</h2>

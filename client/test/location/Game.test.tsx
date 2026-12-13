@@ -94,7 +94,8 @@ describe('location pages', () => {
       .mockResolvedValueOnce({ data: { ...playing, id: 'banned-next' } });
     renderAtRoute(<LocationGame mode="random" />);
     expect(document.title).toContain('图寻单人模式');
-    expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('图寻单人模式');
+    expect(screen.getByRole('main').querySelector('h1')).toBeNull();
     const toggle = (await screen.findByText('禁用地图（Ban 图）')).closest('summary')!;
     expect(toggle.parentElement).not.toHaveAttribute('open');
     fireEvent.click(toggle);
@@ -137,7 +138,8 @@ describe('location pages', () => {
   it('groups entertainment entries by game and keeps modes one level deeper', () => {
     const { container } = renderAtRoute(<Entertainment />);
     expect(document.title).toContain('娱乐模式');
-    expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('娱乐模式');
+    expect(screen.getByRole('main').querySelector('h1')).toBeNull();
     expect(screen.queryByText('3 种小游戏')).not.toBeInTheDocument();
     expect(screen.queryByText(/三种玩法都可以访客直接游玩/)).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: /选手九宫格/ })).toHaveTextContent('用合适的选手填满信息九宫格');
@@ -148,7 +150,8 @@ describe('location pages', () => {
   it('offers daily, infinite and multiplayer inside the location menu', () => {
     const { container } = renderAtRoute(<LocationMenu />);
     expect(document.title).toContain('图寻');
-    expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('图寻');
+    expect(screen.getByRole('main').querySelector('h1')).toBeNull();
     expect([...container.querySelectorAll('.location-mode-card')].map(link => link.getAttribute('href')))
       .toEqual(['/entertainment/location/daily', '/entertainment/location/random', '/entertainment/location/multi']);
     expect(screen.getByRole('link', { name: /娱乐模式/ })).toHaveAttribute('href', '/entertainment');

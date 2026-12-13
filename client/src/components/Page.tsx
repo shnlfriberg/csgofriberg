@@ -41,11 +41,11 @@ export default function Page({
       <a className="skip-link" href="#main-content">
         {t('common.skipToContent')}
       </a>
-      <div className="header-bar">
-        <span className="title">
+      <header className="header-bar">
+        <h1 className="title">
           {icon}
           {title}
-        </span>
+        </h1>
         <span className="btns">
           {actions}
           <ThemeToggle />
@@ -56,7 +56,7 @@ export default function Page({
             </Link>
           )}
         </span>
-      </div>
+      </header>
       {statusBar && <div className="status-bar">{statusBar}</div>}
       <main className="page-scroll" id="main-content">
         {children}

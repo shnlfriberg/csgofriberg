@@ -42,10 +42,20 @@ export default function GuessInputBar({
   const textRef = useRef('');
   const tabCycling = useRef(false);
   const focused = useRef(false);
+  const blurTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const refocusAfterSubmit = useRef(false);
   const players = useRef<Suggestion[]>([]);
   const visiblePlaceholder = placeholder ?? t('guess.placeholder');
   const visibleButtonText = buttonText ?? t('guess.submit');
+
+  const clearBlurTimer = useCallback(() => {
+    if (blurTimer.current !== null) {
+      clearTimeout(blurTimer.current);
+      blurTimer.current = null;
+    }
+  }, []);
+
+  useEffect(() => clearBlurTimer, [clearBlurTimer]);
 
   const applyQuery = useCallback((
     query: string,
@@ -88,6 +98,7 @@ export default function GuessInputBar({
 
   useEffect(() => {
     if (!disabled) return;
+    clearBlurTimer();
     refocusAfterSubmit.current = false;
     focused.current = false;
     tabCycling.current = false;
@@ -95,7 +106,7 @@ export default function GuessInputBar({
     onFocusChange?.(false);
     const inputElement = input.current;
     if (document.activeElement === inputElement) inputElement?.blur();
-  }, [disabled, onFocusChange]);
+  }, [clearBlurTimer, disabled, onFocusChange]);
 
   useEffect(() => {
     const focusInputOnEnter = (event: KeyboardEvent) => {
@@ -173,6 +184,7 @@ export default function GuessInputBar({
           value={text}
           disabled={disabled}
           placeholder={visiblePlaceholder}
+          aria-label={visiblePlaceholder}
           autoComplete="off"
           role="combobox"
           aria-expanded={open}
@@ -186,6 +198,7 @@ export default function GuessInputBar({
             applyQuery(query);
           }}
           onFocus={() => {
+            clearBlurTimer();
             focused.current = true;
             if (items.length) setOpen(true);
             void getPlayerList().catch(() => undefined);
@@ -195,7 +208,11 @@ export default function GuessInputBar({
             focused.current = false;
             tabCycling.current = false;
             onFocusChange?.(false);
-            setTimeout(() => setOpen(false), 150);
+            clearBlurTimer();
+            blurTimer.current = setTimeout(() => {
+              blurTimer.current = null;
+              setOpen(false);
+            }, 150);
           }}
           onKeyDown={(e) => {
             if (!items.length) return;

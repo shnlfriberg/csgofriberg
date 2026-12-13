@@ -1,33 +1,25 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { HeartHandshake, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { SPECIAL_THANKS } from '../config/specialThanks';
-import { lockBodyScroll } from '../utils/scrollLock';
+import { useModalA11y } from '../hooks/useModalA11y';
 import ModalPortal from './ModalPortal';
 
 export default function HomeSpecialThanks() {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const dialogRef = useRef<HTMLElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
 
-  useEffect(() => {
-    if (!open) return;
-    const unlockScroll = lockBodyScroll();
-    closeButtonRef.current?.focus();
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      setOpen(false);
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      unlockScroll();
-      document.removeEventListener('keydown', onKeyDown);
-      triggerRef.current?.focus();
-    };
-  }, [open]);
+  useModalA11y({
+    open,
+    containerRef: dialogRef,
+    initialFocusRef: closeButtonRef,
+    returnFocusRef: triggerRef,
+    onClose: () => setOpen(false),
+  });
 
   if (!SPECIAL_THANKS.length) return null;
 
@@ -51,6 +43,7 @@ export default function HomeSpecialThanks() {
             }}
           >
             <section
+              ref={dialogRef}
               className="thanks-dialog"
               role="dialog"
               aria-modal="true"

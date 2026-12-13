@@ -3,7 +3,7 @@ import { DoorOpen, LogOut, Users, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import ModalPortal from './ModalPortal';
-import { lockBodyScroll } from '../utils/scrollLock';
+import { useModalA11y } from '../hooks/useModalA11y';
 import { leaveOccupied, occupiedPath, type OccupancyRef } from '../api/roomKernel';
 import { getRoomKernelMode } from '../modes/registry';
 import { useAuth } from '../store/auth';
@@ -24,6 +24,7 @@ export function useOccupiedRoomPrompt(): [ReactNode, (ref: OccupancyRef) => Prom
   const [error, setError] = useState('');
   const titleId = useId();
   const messageId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
   const returnButton = useRef<HTMLButtonElement>(null);
 
   const prompt = useCallback((ref: OccupancyRef) => new Promise<Choice>((resolve) => {
@@ -42,19 +43,13 @@ export function useOccupiedRoomPrompt(): [ReactNode, (ref: OccupancyRef) => Prom
     });
   }, []);
 
-  useEffect(() => {
-    if (!pending) return;
-    const unlockScroll = lockBodyScroll();
-    returnButton.current?.focus();
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !leaving) settle('dismissed');
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      unlockScroll();
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [pending, leaving, settle]);
+  useModalA11y({
+    open: Boolean(pending),
+    containerRef: dialogRef,
+    initialFocusRef: returnButton,
+    onClose: () => settle('dismissed'),
+    canDismiss: !leaving,
+  });
 
   useEffect(() => () => setPending((current) => {
     current?.resolve('dismissed');
@@ -69,7 +64,7 @@ export function useOccupiedRoomPrompt(): [ReactNode, (ref: OccupancyRef) => Prom
   const element = pending ? (
     <ModalPortal>
       <div className="confirm-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !leaving) settle('dismissed'); }}>
-        <div className="confirm-dialog warning occupied-dialog" role="alertdialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={messageId}>
+        <div ref={dialogRef} className="confirm-dialog warning occupied-dialog" role="alertdialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={messageId}>
           <div className="confirm-icon" aria-hidden="true"><Users size={22} /></div>
           <div className="confirm-content">
             <div className="confirm-heading">

@@ -109,6 +109,7 @@ export default function Login() {
               className="input"
               name="username"
               placeholder={t('auth.username')}
+              aria-label={t('auth.username')}
               value={username}
               autoComplete="username"
               aria-invalid={Boolean(registerErrors.username)}
@@ -130,6 +131,7 @@ export default function Login() {
                   name="password"
                   type="password"
                   placeholder={t('auth.password')}
+                  aria-label={t('auth.password')}
                   autoComplete="new-password"
                   value={password}
                   aria-invalid={Boolean(registerErrors.password)}
@@ -149,6 +151,7 @@ export default function Login() {
                   name="confirmPassword"
                   type="password"
                   placeholder={t('auth.confirmPassword')}
+                  aria-label={t('auth.confirmPassword')}
                   autoComplete="new-password"
                   value={confirmPassword}
                   aria-invalid={Boolean(registerErrors.confirmPassword)}
@@ -169,6 +172,7 @@ export default function Login() {
               name="password"
               type="password"
               placeholder={t('auth.password')}
+              aria-label={t('auth.password')}
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -184,6 +188,7 @@ export default function Login() {
                 name="email"
                 type="email"
                 placeholder={t('auth.emailOptional')}
+                aria-label={t('auth.emailOptional')}
                 autoComplete="email"
                 value={email}
                 aria-invalid={Boolean(registerErrors.email)}

@@ -83,8 +83,28 @@ function DetailTabs<T extends string>({ label, tabs, value, onChange }: {
 }) {
   return (
     <div className="admin-detail-tabs" role="tablist" aria-label={label}>
-      {tabs.map(({ key, label: text, icon: Icon }) => (
-        <button key={key} type="button" role="tab" aria-selected={value === key} onClick={() => onChange(key)}>
+      {tabs.map(({ key, label: text, icon: Icon }, index) => (
+        <button
+          key={key}
+          type="button"
+          role="tab"
+          aria-selected={value === key}
+          tabIndex={value === key ? 0 : -1}
+          onClick={() => onChange(key)}
+          onKeyDown={(event) => {
+            let nextIndex: number | null = null;
+            if (event.key === 'ArrowRight') nextIndex = (index + 1) % tabs.length;
+            else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + tabs.length) % tabs.length;
+            else if (event.key === 'Home') nextIndex = 0;
+            else if (event.key === 'End') nextIndex = tabs.length - 1;
+            if (nextIndex === null) return;
+            event.preventDefault();
+            onChange(tabs[nextIndex].key);
+            event.currentTarget.parentElement
+              ?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[nextIndex]
+              ?.focus();
+          }}
+        >
           <Icon size={15} aria-hidden="true" />{text}
         </button>
       ))}
@@ -139,19 +159,42 @@ function GameHistory({ endpoint, replay }: {
 
   const switchType = (next: UserGame['type']) => { if (next !== type) { setType(next); setPage(1); setItems([]); setHasNext(false); } };
 
+  const gameTabs: Array<{ key: UserGame['type']; label: string; icon?: LucideIcon }> = [
+    { key: 'single', label: t('admin.single'), icon: User },
+    { key: 'multi', label: t('admin.multi'), icon: Swords },
+    { key: 'cs-chain', label: t('chain.title') },
+    { key: 'grid', label: t('grid.title'), icon: Grid3X3 },
+  ];
+
   return (
     <>
       <div className="stats-replay-segments admin-user-game-tabs" role="tablist" aria-label={t('admin.gameType')}>
-        <button type="button" role="tab" aria-selected={type === 'single'} className={type === 'single' ? 'active' : ''} onClick={() => switchType('single')}>
-          <User size={15} />{t('admin.single')}
-        </button>
-        <button type="button" role="tab" aria-selected={type === 'multi'} className={type === 'multi' ? 'active' : ''} onClick={() => switchType('multi')}>
-          <Swords size={15} />{t('admin.multi')}
-        </button>
-        <button type="button" role="tab" aria-selected={type === 'cs-chain'} className={type === 'cs-chain' ? 'active' : ''} onClick={() => switchType('cs-chain')}>{t('chain.title')}</button>
-        <button type="button" role="tab" aria-selected={type === 'grid'} className={type === 'grid' ? 'active' : ''} onClick={() => switchType('grid')}>
-          <Grid3X3 size={15} />{t('grid.title')}
-        </button>
+        {gameTabs.map(({ key, label, icon: Icon }, index) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={type === key}
+            tabIndex={type === key ? 0 : -1}
+            className={type === key ? 'active' : ''}
+            onClick={() => switchType(key)}
+            onKeyDown={(event) => {
+              let nextIndex: number | null = null;
+              if (event.key === 'ArrowRight') nextIndex = (index + 1) % gameTabs.length;
+              else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + gameTabs.length) % gameTabs.length;
+              else if (event.key === 'Home') nextIndex = 0;
+              else if (event.key === 'End') nextIndex = gameTabs.length - 1;
+              if (nextIndex === null) return;
+              event.preventDefault();
+              switchType(gameTabs[nextIndex].key);
+              event.currentTarget.parentElement
+                ?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[nextIndex]
+                ?.focus();
+            }}
+          >
+            {Icon && <Icon size={15} />}{label}
+          </button>
+        ))}
       </div>
       <div className="admin-user-game-list">
         {items.length ? items.map((game) => {

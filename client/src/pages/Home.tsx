@@ -21,6 +21,7 @@ import { getGuestName, subscribeGuestName } from '../store/guest';
 import { api, errMsg } from '../api/client';
 import { clearAuthenticated } from '../api/session';
 import { markGuestSession } from '../api/session';
+import { useModeAvailability } from '../api/runtimeConfig';
 import { useConfirm } from '../components/ConfirmDialog';
 import ThemeToggle from '../components/ThemeToggle';
 import { toast } from '../components/Toast';
@@ -67,22 +68,13 @@ export default function Home() {
   const navigate = useNavigate();
   const confirm = useConfirm();
   const [loggingOut, setLoggingOut] = useState(false);
-  const [showLeaderboard, setShowLeaderboard] = useState(true);
+  const { leaderboardEnabled: showLeaderboard } = useModeAvailability();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const guestName = useSyncExternalStore(subscribeGuestName, getGuestName, () => '访客');
 
   useEffect(() => {
     document.title = `${t('common.brand')} - ${t('home.subtitle')}`;
   }, [t]);
-
-  useEffect(() => {
-    void fetch('/api/health', { credentials: 'include' })
-      .then((response) => response.ok ? response.json() : null)
-      .then((data: { features?: { leaderboard?: boolean } } | null) => {
-        setShowLeaderboard(typeof data?.features?.leaderboard === 'boolean' ? data.features.leaderboard : true);
-      })
-      .catch(() => setShowLeaderboard(true));
-  }, []);
 
   const logout = async () => {
     if (!await confirm({
@@ -114,7 +106,7 @@ export default function Home() {
       <a className="skip-link" href="#main-content">
         {t('common.skipToContent')}
       </a>
-      <div className="header-bar">
+      <header className="header-bar">
         <div className="home-brand">
           <span className="home-brand-slashes" aria-hidden="true">//</span>
           <img className="home-brand-logo" src={wanjiqiImage} alt="" />
@@ -172,7 +164,7 @@ export default function Home() {
             </>
           )}
         </span>
-      </div>
+      </header>
       <main className="page-scroll" id="main-content">
         <div className="home-hero">
           <span className="hero-kicker">CS MAJOR // PLAYER GUESSING</span>

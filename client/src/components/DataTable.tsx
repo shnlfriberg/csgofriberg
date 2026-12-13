@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 export interface Column<T> {
   key: string;
   title: ReactNode;
-  render?: (row: T) => ReactNode;
+  render?: (row: T, index: number) => ReactNode;
 }
 
 interface Props<T> {
@@ -41,11 +41,11 @@ export default function DataTable<T>({ columns, rows, rowKey, empty, loading }: 
           </tr>
         </thead>
         <tbody>
-          {rows.map((row) => (
+          {rows.map((row, index) => (
             <tr key={rowKey(row)}>
               {columns.map((c) => (
                 <td key={c.key}>
-                  {c.render ? c.render(row) : String((row as any)[c.key] ?? '')}
+                  {c.render ? c.render(row, index) : String((row as any)[c.key] ?? '')}
                 </td>
               ))}
             </tr>
