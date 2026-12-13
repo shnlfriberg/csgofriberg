@@ -1,7 +1,9 @@
+import { TIMELINE_HAND_SIZES, type TimelineHandSize } from '@friberg/shared-core';
+
 export const MODES = ['easy', 'normal', 'hard', 'historian'] as const;
 export type Mode = (typeof MODES)[number];
-export const HANDS = [5, 7] as const;
-export type Hand = (typeof HANDS)[number];
+export const HANDS = TIMELINE_HAND_SIZES;
+export type Hand = TimelineHandSize;
 export const BEST_OF = [1, 3, 5, 7] as const;
 export type BestOf = (typeof BEST_OF)[number];
 export interface Series {
@@ -104,7 +106,6 @@ export interface Room {
   game: Game | null;
 }
 export { read, write } from '../utils/sessionStorage';
-export const roomKey = (id: number | null | undefined) => 'timeline:room:' + (id ?? 'guest');
 
 export interface Summary {
   completed: number;

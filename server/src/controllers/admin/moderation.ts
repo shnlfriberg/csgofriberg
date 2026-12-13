@@ -5,6 +5,7 @@ import { invalidateAuthUser } from '../../middleware/auth';
 import { asyncHandler, HttpError } from '../../middleware/common';
 import { invalidateCached } from '../../services/queryCache';
 import { allLeaderboardCacheKeys } from '../../services/leaderboardCache';
+import { personalRankCacheKeys } from '../../services/statsCache';
 import { currentDailyLeaderboardCacheKeys } from '../../services/dailyChallenge';
 import { AnalysisLocale, requestExternalCheatAnalysis } from '../../services/externalCheatAnalysis';
 import { cacheMatchmakingRestriction } from '../../services/matchmakingRestriction';
@@ -43,6 +44,7 @@ export const setUserLeaderboardVisibility = asyncHandler(async (req, res) => {
     const updated = await db('users').where({ id }).update({ leaderboard_hidden: hidden });
     if (!updated) throw new HttpError(404, 'USER_NOT_FOUND');
     await invalidateCached(
+      ...personalRankCacheKeys(`u:${id}`),
       ...allLeaderboardCacheKeys(),
       ...currentDailyLeaderboardCacheKeys()
     );

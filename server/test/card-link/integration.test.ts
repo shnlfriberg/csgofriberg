@@ -9,6 +9,7 @@ import { nextShanghaiMidnight, SOLO_IDLE_MS } from '../../src/card-link/expiry';
 import { db } from "../../src/db/knex";
 import { ensureSchema } from "../../src/db/schema";
 import { CARD_REQUIRED_COLUMNS } from "../../src/card-link/schema";
+import { forEachPresenceBatch, presencePage } from '../../src/card-link/presenceScan';
 import { assertDatabaseReady } from "../../src/db/ready";
 import {
   submitCareer,
@@ -146,6 +147,28 @@ async function rankedOwners(): Promise<Owner[]> {
   return result;
 }
 describe("card link durable application", () => {
+  it('pages active multiplayer presence by indexed id without revisiting history', async () => {
+    const rows = Array.from({ length: 205 }, (_, index) => ({
+      id: randomUUID(), scene: index === 203 ? 'practice' : index % 2 ? 'friend' : 'ranked',
+      variant: 'limited', status: index === 204 ? 'finished' : 'playing', revision: 1, payload: '{}',
+    }));
+    await db.batchInsert('card_matches', rows, 50);
+    try {
+      const batches: string[][] = [];
+      await forEachPresenceBatch(db, async (batch) => { batches.push(batch); });
+      expect(batches.map((batch) => batch.length)).toEqual([100, 100, 3]);
+      expect(batches.flat()).toEqual(rows.filter((row) => row.scene !== 'practice' && row.status === 'playing')
+        .map((row) => row.id).sort());
+      if (db.client.config.client === 'better-sqlite3') {
+        const query = presencePage(db, batches[0][99]).toSQL();
+        const plan = await db.raw(`EXPLAIN QUERY PLAN ${query.sql}`, query.bindings);
+        expect(JSON.stringify(plan)).toContain('card_active_multiplayer_idx');
+      }
+    } finally {
+      await db('card_matches').whereIn('id', rows.map((row) => row.id)).delete();
+    }
+  });
+
   it('quarantines reversed exact dates without altering approved facts or rejecting conservative uncertain intervals', async () => {
     const current = await db('card_careers').where({ player_id: ids[0] }).first();
     const bad = JSON.parse(current.payload); bad.tenures[0].start = '2025-01-01'; bad.tenures[0].end = '2024-01-01';

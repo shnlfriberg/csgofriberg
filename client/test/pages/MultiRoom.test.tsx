@@ -1055,6 +1055,14 @@ describe('MultiRoom replay', () => {
       expect(socket.emit.mock.calls.filter(([event]) => event === 'room:sync').length)
         .toBeGreaterThan(initialSyncCalls);
 
+      const patch = socket.on.mock.calls.find(([event]) => event === 'room:patch')?.[1];
+      await act(async () => vi.advanceTimersByTime(2_000));
+      act(() => patch({ roomId: relayRoom.id, baseVersion: relayRoom.stateVersion, stateVersion: relayRoom.stateVersion + 1 }));
+      await act(async () => vi.advanceTimersByTime(2_999));
+      expect(socket.emit.mock.calls.filter(([event]) => event === 'room:state-probe')).toHaveLength(2);
+      await act(async () => vi.advanceTimersByTime(1));
+      expect(socket.emit.mock.calls.filter(([event]) => event === 'room:state-probe')).toHaveLength(3);
+
       const probeCallsBeforeUnmount = socket.emit.mock.calls
         .filter(([event]) => event === 'room:state-probe').length;
       view.unmount();

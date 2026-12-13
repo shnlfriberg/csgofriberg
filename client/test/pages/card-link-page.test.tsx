@@ -9,8 +9,10 @@ const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), delete: vi.fn(), 
 vi.mock('../../src/api/client', () => ({ api: mocks, errMsg: () => 'Failed' }));
 vi.mock('../../src/api/roomKernel', async importOriginal => ({ ...await importOriginal<typeof import('../../src/api/roomKernel')>(), roomAction: mocks.room }));
 vi.mock('../../src/card-link/useCardGame', () => ({ useCardGame: mocks.game }));
-const socketMock = vi.hoisted(() => ({ handlers: new Map<string, (...args: any[]) => void>() }));
+const socketMock = vi.hoisted(() => ({ connected: true, handlers: new Map<string, (...args: any[]) => void>() }));
 vi.mock('../../src/api/socket', () => ({ getSocket: () => ({
+  connected: socketMock.connected,
+  emit: vi.fn(),
   on: (event: string, fn: (...args: any[]) => void) => socketMock.handlers.set(event, fn),
   off: (event: string) => socketMock.handlers.delete(event),
 }) }));
@@ -22,6 +24,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   sessionStorage.clear();
   socketMock.handlers.clear();
+  socketMock.connected = true;
   mocks.room.mockReset().mockImplementation(async event => event === 'card-link:config' ? { enabled: true }
     : ['card-link:create', 'card-link:join'].includes(event) ? { id: game.id } : { id: null, queued: false });
   game = { id: 'new-room', scene: 'friend', variant: 'unlimited', status: 'waiting', round: 0, rounds: 3, dueAt: null, players: [], current: null, evidence: [] } as unknown as View;
@@ -33,6 +36,15 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 describe('card page resume and clock isolation', () => {
+  it('restores the lobby once on initial connection', async () => {
+    socketMock.connected = false;
+    route();
+    const restores = () => mocks.room.mock.calls.filter(([event]) => event === 'card-link:active');
+    expect(restores()).toHaveLength(0);
+    await act(async () => { socketMock.handlers.get('connect')?.(); });
+    expect(restores()).toHaveLength(1);
+  });
+
   it('votes and withdraws from multiplayer settlement through WS', async () => {
     HTMLDialogElement.prototype.showModal = vi.fn(function (this: HTMLDialogElement) { this.setAttribute('open', ''); });
     HTMLDialogElement.prototype.close = vi.fn(function (this: HTMLDialogElement) { this.removeAttribute('open'); });

@@ -1,8 +1,8 @@
 import { db } from '../db/knex';
 import { logTransientWarning } from '../services/transientLog';
 import { advanceById } from './matches';
+import { activeMatchStatuses } from './presenceScan';
 
-export const activeMatchStatuses = ['waiting', 'preparing', 'playing', 'roundOver'];
 export function dueMatches(now: number) {
   // Equality on the leading column lets the existing (status, due_at) index
   // exclude historical matches; NOT IN forced a table scan every second.

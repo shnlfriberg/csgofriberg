@@ -280,7 +280,7 @@ export const actionSchema = z
   })
   .strict();
 
-export async function act(o: Owner, a: z.infer<typeof actionSchema>) {
+export async function act(o: Owner, a: z.infer<typeof actionSchema>, includeView = false) {
   return withKeyLock('chain:room:' + a.id, async () => {
     const loaded = await loadRoom(a.id);
     if (!loaded) throw missing();
@@ -298,6 +298,9 @@ export async function act(o: Owner, a: z.infer<typeof actionSchema>) {
         if (g.finished) r.phase = 'finished';
         r.until = g.finished ? Date.now() + RESULT : g.deadline;
         await persistRoom(r, legacy);
+      }
+      if (includeView && r.phase === 'playing' && r.until > Date.now()) {
+        return { feedback: g.feedback, view: await roomSnapshot(r, o, { ...g, feedback: null }) };
       }
       return { feedback: g.feedback };
     }
@@ -355,26 +358,30 @@ export async function view(id: string, o: Owner) {
       r.until = Date.now() + RESULT;
       await persistRoom(r, legacy);
     }
-    const connected = await online(id);
-    return {
-      id,
-      code: r.code,
-      scene: r.scene,
-      round: r.round,
-      revision: r.revision,
-      phase: r.phase,
-      until: r.until,
-      serverTime: Date.now(),
-      game: g,
-      seats: r.seats.map((s) => ({
-        me: s.key === o.key,
-        name: s.name,
-        ready: s.ready,
-        vote: s.vote,
-        online: connected.has(s.key),
-      })),
-    };
+    return roomSnapshot(r, o, g);
   });
+}
+
+async function roomSnapshot(room: Room, owner: Owner, game: Awaited<ReturnType<typeof gameState>> | null) {
+  const connected = await online(room.id);
+  return {
+    id: room.id,
+    code: room.code,
+    scene: room.scene,
+    round: room.round,
+    revision: room.revision,
+    phase: room.phase,
+    until: room.until,
+    serverTime: Date.now(),
+    game,
+    seats: room.seats.map((seat) => ({
+      me: seat.key === owner.key,
+      name: seat.name,
+      ready: seat.ready,
+      vote: seat.vote,
+      online: connected.has(seat.key),
+    })),
+  };
 }
 
 export async function cancelQueue(owner: string, ticket?: string) {

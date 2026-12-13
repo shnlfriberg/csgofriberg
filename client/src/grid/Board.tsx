@@ -237,7 +237,7 @@ export default function Board({
     const base = '/game/' + g.gameId;
     try {
       if (action !== 'guess' && !g.finished) {
-        const title = t(action === 'restart' ? 'game.restart' : action === 'exit' ? 'timeline.exit' : 'grid.giveup');
+        const title = t(action === 'restart' ? 'game.restart' : action === 'exit' ? 'common.exitGame' : 'grid.giveup');
         const message = t(action === 'restart' ? 'grid.restartPractice' : action === 'exit' ? 'grid.exitPractice'
           : g.mode === 'daily' ? 'grid.giveupDaily' : 'grid.sure');
         if (!await confirm({ title, message, confirmLabel: title, tone: action === 'exit' ? 'warning' : 'danger' }) || !alive.current) return;
@@ -313,8 +313,8 @@ export default function Board({
           onClick={() => void act('restart')}><RotateCcw size={15} /><span className="btn-text">{t('game.restart')}</span></button>}
         {g && !g.finished && <button type="button" className="btn btn-warning btn-sm" aria-label={t('grid.giveup')} disabled={busy}
           onClick={() => void act('giveup')}><Lightbulb size={15} /><span className="btn-text">{t('grid.giveup')}</span></button>}
-        <button type="button" className="btn btn-ghost btn-sm" aria-label={t('timeline.exit')} disabled={busy}
-          onClick={() => void act('exit')}><LogOut size={15} /><span className="btn-text">{t('timeline.exit')}</span></button>
+        <button type="button" className="btn btn-ghost btn-sm" aria-label={t('common.exitGame')} disabled={busy}
+          onClick={() => void act('exit')}><LogOut size={15} /><span className="btn-text">{t('common.exitGame')}</span></button>
         <button type="button" className="btn btn-ghost btn-sm" aria-label={t('common.home')} disabled={busy}
           onClick={() => void act('exit', undefined, '/')}><Home size={15} /><span className="btn-text">{t('common.home')}</span></button>
       </> : <Link className="btn btn-ghost btn-sm" aria-label={t(replay ? 'grid.career' : 'card.back')}

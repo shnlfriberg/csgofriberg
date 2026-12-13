@@ -1,5 +1,5 @@
 /// <reference types="vitest/config" />
-import { defineConfig, loadEnv } from 'vite';
+import { defineConfig, loadEnv, type Connect } from 'vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
@@ -141,10 +141,22 @@ const FEATURE_STATS_MODULES = new Set([
   'grid/CareerSummary.tsx',
 ]);
 
+function rejectFavicon({ middlewares }: { middlewares: Connect.Server }) {
+  middlewares.use((req, res, next) => {
+    if (req.url?.split('?')[0] !== '/favicon.svg') return next();
+    res.writeHead(404, { 'Content-Type': 'text/plain' }).end('Not Found');
+  });
+}
+
 export default defineConfig({
   define: { __BUILD_INFO__: JSON.stringify(getBuildInfo()) },
   plugins: [
     react(),
+    {
+      name: 'no-favicon',
+      configureServer: rejectFavicon,
+      configurePreviewServer: rejectFavicon,
+    },
     {
       // 把 Vite 注入 head 的 CSS(如 *.module.css 的产物)搬进 body 的样式表组,
       // 保证首绘只依赖 head 内联启动屏样式,不被任何外链 CSS 阻塞

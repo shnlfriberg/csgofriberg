@@ -68,7 +68,7 @@ function Setup({ scene, difficulty, selectionKey, owner }: { scene: Game['mode']
       <p className="muted">{t(scene === 'daily' ? 'grid.dailyRules' : 'grid.practiceRules')}</p>
       {error && <p role="alert">{error}</p>}
       <button className="btn btn-green btn-lg" disabled={busy} onClick={() => void start()}>
-        <Play size={16} />{t(busy ? 'game.starting' : 'timeline.start')}
+        <Play size={16} />{t(busy ? 'game.starting' : 'common.playOrResume')}
       </button>
     </section>
     {days.length > 0 && <nav className="grid-days" aria-label={t('grid.history')}>

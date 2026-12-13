@@ -91,6 +91,11 @@ describe('lazy i18n bundles', () => {
     expect(freshI18n.exists('location.batchCapture', { lng: 'zh' })).toBe(false);
     expect(freshI18n.exists('adminUi.navLabel', { lng: 'en' })).toBe(false);
 
+    for (const lang of supportedLanguages) {
+      expect(freshI18n.exists('common.exitGame', { lng: lang })).toBe(true);
+      expect(freshI18n.exists('common.retry', { lng: lang })).toBe(true);
+    }
+
     // Concurrent calls for overlapping bundles deduplicate cleanly
     await Promise.all([
       freshLazy.ensureI18nBundles('location', 'adminUi'),
@@ -101,12 +106,22 @@ describe('lazy i18n bundles', () => {
     expect(freshLazy.hasLoadedI18nBundle('adminUi')).toBe(true);
     expect(freshLazy.hasLoadedI18nBundle('card')).toBe(true);
     expect(freshLazy.hasLoadedI18nBundle('grid')).toBe(false);
+    expect(freshLazy.hasLoadedI18nBundle('timeline')).toBe(false);
+    expect(freshLazy.hasLoadedI18nBundle('soup')).toBe(false);
 
+    const { MODE_ROUTE_LOADERS } = await import('../../src/modes/registry');
+    await MODE_ROUTE_LOADERS.csChain();
+    expect(freshLazy.hasLoadedI18nBundle('grid')).toBe(false);
+    await MODE_ROUTE_LOADERS.grid();
+    expect(freshLazy.hasLoadedI18nBundle('timeline')).toBe(false);
     for (const lang of supportedLanguages) {
       expect(freshI18n.exists('location.batchCapture', { lng: lang })).toBe(true);
       expect(freshI18n.exists('location.entertainment', { lng: lang })).toBe(true);
       expect(freshI18n.exists('adminUi.navLabel', { lng: lang })).toBe(true);
       expect(freshI18n.exists('card.homeRules.objective', { lng: lang })).toBe(true);
+
+      expect(freshI18n.exists('chain.multiRule', { lng: lang })).toBe(true);
+      expect(freshI18n.exists('grid.practiceRules', { lng: lang })).toBe(true);
     }
   });
 

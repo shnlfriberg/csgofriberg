@@ -88,11 +88,7 @@ describe('routePreload', () => {
       expect(getNextLevelRoutes('/')).toEqual([
         'dailyLobby',
         'singleLobby',
-        'multiLobby',
         'entertainment',
-        'search',
-        'stats',
-        'leaderboard',
       ]);
       expect(getNextLevelRoutes('/')).not.toContain('admin');
       expect(getNextLevelRoutes('/single')).toEqual(['singleGame']);

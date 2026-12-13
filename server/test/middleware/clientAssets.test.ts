@@ -36,6 +36,10 @@ describe('client asset fallback', () => {
       expect(rootScriptResponse.status).toBe(404);
       expect(rootScriptResponse.headers.get('content-type')).toContain('text/plain');
 
+      const favicon = await fetch(`http://127.0.0.1:${port}/favicon.svg`);
+      expect(favicon.status).toBe(404);
+      expect(await favicon.text()).toBe('Not Found');
+
       const routeResponse = await fetch(`http://127.0.0.1:${port}/room/example`);
       expect(routeResponse.status).toBe(200);
       expect(routeResponse.headers.get('content-type')).toContain('text/html');

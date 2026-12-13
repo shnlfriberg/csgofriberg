@@ -495,6 +495,11 @@ export default function MultiRoom() {
     };
   }, [applyRoomSnapshot, navigate, syncRoom, t]);
 
+  const lastRelayUpdate = useRef(0);
+  useEffect(() => {
+    lastRelayUpdate.current = Date.now();
+  }, [room?.id, room?.stateVersion]);
+
   useEffect(() => {
     if (room?.gameMode !== 'relay' || room.status !== 'playing') return;
     const socket = getSocket();
@@ -519,6 +524,11 @@ export default function MultiRoom() {
         return;
       }
 
+      const remaining = lastRelayUpdate.current + RELAY_STATE_PROBE_INTERVAL_MS - Date.now();
+      if (remaining > 0) {
+        probeTimer = window.setTimeout(runProbe, remaining);
+        return;
+      }
       let settled = false;
       ackTimer = window.setTimeout(() => {
         if (stopped || settled) return;

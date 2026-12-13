@@ -1,10 +1,10 @@
-import { matchOwner, identityKeys } from "./claims";
+import { findMatchSeat, matchOwner, identityKeys } from "./claims";
 import { processBuilds } from "./buildJobs";
 import type { Server } from "socket.io";
 import { assertSocketIdentity, consumePacketIdentityVerified } from "../socket/middleware";
 import { socketAllowedWithIp } from "../socket/connection";
 import { HttpError } from "../middleware/common";
-import { readView, readSnapshot, matchMeta, matchGraphVersion, advanceById, needsAdvance, scheduledAt, rematchMatch, createMatch, joinMatch, controlMatch, commandMatch } from "./matches";
+import { readView, readSnapshot, matchMeta, matchGraphVersion, advanceById, needsAdvance, scheduledAt, rematchMatch, createMatch, joinMatch, controlMatch, commandForSeat } from "./matches";
 import { pruneExpiredReceipts } from "./transaction";
 import { z } from 'zod';
 import { requestId, createMatchSchema, commandSchema, variantSchema } from './validation';
@@ -21,7 +21,8 @@ import { loadGraph } from "./graphs";
 import { publicMatchView, seatMatchView } from "./views";
 import type { Owner } from "./types";
 import { emitted } from './metrics';
-import { activeMatchStatuses, advanceDueMatches } from './scheduler';
+import { advanceDueMatches } from './scheduler';
+import { activeMatchStatuses, forEachPresenceBatch } from './presenceScan';
 import { activateRoomAdapter } from '../rooms/kernel';
 import { startLeasedWorker } from '../rooms/kernel/lease';
 import { countKernel } from '../rooms/kernel/metrics';
@@ -162,12 +163,11 @@ async function sweepDueMatches(): Promise<void> {
   });
 }
 
-/** Repair presence missed during a deploy or crash (one SQL read, no RPC). */
 async function reconcilePresence(): Promise<void> {
-  const matches = await db('card_matches').whereIn('scene', ['friend', 'ranked'])
-    .whereIn('status', activeMatchStatuses).select('id');
-  if (!matches.length) return;
-  const ids = matches.map((row) => String(row.id));
+  await forEachPresenceBatch(db, reconcileBatch);
+}
+
+async function reconcileBatch(ids: string[]): Promise<void> {
   const seats = await db('card_seats').whereIn('match_id', ids).select('match_id', 'identity_key', 'payload');
   const live = await onlineIdentities(ids.map((id) => watchScope('card-link', id)));
   const online = new Map(ids.map((id, index) => [id, live[index]]));
@@ -282,14 +282,11 @@ export function setupCardSocket(server: Server) {
     const idSchema = z.object({ id: z.string().uuid() });
     const multiplayer = async (id: string, subscribed = false) => {
       const meta = await matchMeta(id);
-      const me = await matchOwner(id, owner());
-      const seat = await db('card_seats')
-        .where({ match_id: id, identity_key: me.key })
-        .first('identity_key');
+      const seat = await findMatchSeat(id, owner());
       if (!seat) throw new HttpError(403, 'FORBIDDEN');
       if (!['friend', 'ranked'].includes(meta.scene)) throw new HttpError(409, 'CARD_ROOM_UNAVAILABLE');
       if (subscribed && socket.data.cardMatchId !== id) throw new HttpError(409, 'CARD_ROOM_UNAVAILABLE');
-      return meta;
+      return { ...meta, seat };
     };
     handle('card-link:config', z.object({}).strict(), () => cachedCardConfig());
     handle('card-link:active', z.object({}).strict(), async () => {
@@ -317,9 +314,9 @@ export function setupCardSocket(server: Server) {
       return (await cachedCardDirectory(graphVersion, meta.variant)).data;
     });
     handle('card-link:command', idSchema.extend(commandSchema.shape).strict(), async data => {
-      await multiplayer(data.id, true);
+      const { seat } = await multiplayer(data.id, true);
       const { id, ...input } = data;
-      const result = await commandMatch(id, owner(), input, { compact: true });
+      const result = await commandForSeat(id, seat, input, { compact: true });
       await notifyMatch(id);
       return result;
     });

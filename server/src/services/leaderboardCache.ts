@@ -2,6 +2,7 @@ import { db } from '../db/knex';
 import { DIFFICULTY_LEVELS } from '../difficulties';
 import { userNameFromUsername } from '../middleware/auth';
 import { cached } from './queryCache';
+import { rankCacheKey } from './statsCache';
 
 export type LeaderboardMode = 'single' | 'multi' | 'turtle-soup';
 
@@ -211,6 +212,9 @@ export async function getPublicUserLeaderboardRank(
   const total = Number(ownRow.total);
   if (!total) return null;
   const wins = Number(ownRow.wins ?? 0);
-  const ahead = await countPublicUsersAhead(mode, difficulty, { id: userId, wins, total });
-  return ahead + 1;
+  const countAhead = () => countPublicUsersAhead(mode, difficulty, { id: userId, wins, total });
+  const rank = await cached(rankCacheKey(`u:${userId}`, mode, difficulty), 15, async () => ({
+    wins, total, ahead: await countAhead(),
+  }));
+  return 1 + (rank.wins === wins && rank.total === total ? rank.ahead : await countAhead());
 }

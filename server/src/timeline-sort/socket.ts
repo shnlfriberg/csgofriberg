@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { startLeasedWorker } from '../rooms/kernel/lease';
 import { createWatchRoomSocket } from '../rooms/kernel/watchSocket';
 import { logTransientError } from '../services/transientLog';
-import { difficulty, handSize } from './rules';
+import { cardOrder, difficulty, handSize } from './rules';
 import { bestOf } from './series';
 import { expireSoloGames, type Owner } from './games';
 import {
@@ -83,11 +83,10 @@ export function setupTimelineSocket(io: Server) {
       );
       handle('join', z.object({ code: z.string().trim().length(5) }).strict(), async (a) => {
         const id = await joinRoom(owner(), a.code);
-        const v = await watch(id);
-        notify(id);
-        return v;
+        return watch(id);
       });
-      handle('state', z.object({ id: uid }).strict(), (a) => watch(a.id));
+      handle('state', z.object({ id: uid }).strict(), (a) =>
+        getWatched() === a.id ? readRoom(a.id, owner()) : watch(a.id));
       handle(
         'draft',
         z
@@ -96,7 +95,7 @@ export function setupTimelineSocket(io: Server) {
             round: uid,
             gameId: uid,
             revision: z.number().int().nonnegative(),
-            order: z.array(uid).min(5).max(7),
+            order: cardOrder,
           })
           .strict(),
         (a) => saveDraft(owner(), a),
@@ -114,7 +113,7 @@ export function setupTimelineSocket(io: Server) {
             action: z.enum(['ready', 'start', 'leave', 'submit', 'vote']),
             wanted: z.boolean().optional(),
             gameId: uid.optional(),
-            order: z.array(uid).min(5).max(7).optional(),
+            order: cardOrder.optional(),
             requestId: uid.optional(),
           })
           .strict(),

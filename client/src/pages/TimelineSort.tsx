@@ -19,7 +19,7 @@ import { DifficultySelect } from '../timeline-sort/DifficultySelect';
 import { HandSelect } from '../timeline-sort/HandSelect';
 import { TimelineDialog } from '../timeline-sort/TimelineReplay';
 import { PoolCounts } from '../timeline-sort/PoolCounts';
-import { MODES, modeRuleLabel, read, write, timelineDraftKey, type Draft, type Game, type Hand, type Mode, type PoolSummary, type Scene } from '../timeline-sort/types';
+import { HANDS, MODES, modeRuleLabel, read, write, timelineDraftKey, type Draft, type Game, type Hand, type Mode, type PoolSummary, type Scene } from '../timeline-sort/types';
 import '../timeline-sort/timeline.css';
 
 function prepareIdentity() {
@@ -265,7 +265,7 @@ function Play({ scene, userId }: { scene: Scene; userId: number | null }) {
   const selectionKey = ['timeline:selection', identity, scene].join(':');
   const [selection, setSelection] = useState<{ mode: Mode; hand: Hand }>(() => {
     const [hand, mode] = read(selectionKey)?.split(':') ?? [];
-    return { hand: hand === '7' ? 7 : 5, mode: MODES.find((value) => value === mode) ?? 'normal' };
+    return { hand: HANDS.find((value) => String(value) === hand) ?? 5, mode: MODES.find((value) => value === mode) ?? 'normal' };
   });
   const { mode, hand } = selection;
   function choose(next: { mode: Mode; hand: Hand }) {

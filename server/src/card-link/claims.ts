@@ -27,13 +27,17 @@ export async function identityKeys(
 // The original seat identity and command receipts stay immutable after login.
 export async function matchOwner(id: string, owner: Owner): Promise<Owner> {
   if (!owner.userId) return owner;
+  return (await findMatchSeat(id, owner)) ?? owner;
+}
+
+export async function findMatchSeat(id: string, owner: Owner): Promise<Owner | null> {
   const keys = await identityKeys(owner);
   const rows = await db("card_seats")
     .where({ match_id: id })
     .whereIn("identity_key", keys)
     .select("identity_key");
   const row = rows.find((r) => r.identity_key === owner.key) ?? rows[0];
-  return row ? { ...owner, key: row.identity_key } : owner;
+  return row ? { ...owner, key: row.identity_key } : null;
 }
 
 export async function claimCardResults(

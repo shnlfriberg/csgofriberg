@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { GAME_IDS } from '@friberg/shared-core';
 import { initRedis, closeRedis, redis, redisKey } from '../../src/redis';
 import { ScheduleSource } from '../../src/rooms/kernel/schedules';
 import {
@@ -47,6 +48,10 @@ describe('room kernel schedules', () => {
 
 describe('room kernel site-wide occupancy', () => {
   it('encodes classic seats as bare room ids and other games with a prefix', () => {
+    for (const game of GAME_IDS) {
+      const ref = { game, roomId: 'ABCDE' };
+      expect(decodeOccupancy(encodeOccupancy(ref))).toEqual(ref);
+    }
     expect(encodeOccupancy({ game: 'classic', roomId: 'ABCDE' })).toBe('ABCDE');
     expect(encodeOccupancy({ game: 'location', roomId: 'ABCDE' })).toBe('location|ABCDE');
     expect(decodeOccupancy('card-link|0f0f')).toEqual({ game: 'card-link', roomId: '0f0f' });

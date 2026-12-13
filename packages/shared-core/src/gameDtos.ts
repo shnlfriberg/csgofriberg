@@ -122,3 +122,6 @@ export interface SoupDelta {
 }
 
 export type SoupResponse = SoupGame | SoupDelta;
+
+export const TIMELINE_HAND_SIZES = [5, 7] as const;
+export type TimelineHandSize = (typeof TIMELINE_HAND_SIZES)[number];

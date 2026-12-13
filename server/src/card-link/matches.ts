@@ -635,7 +635,6 @@ async function executeCommand(
   },
   options: { compact?: boolean } = {},
 ) {
-  owner = await matchOwner(id, owner);
   const g = await loadGraph(await matchGraphVersion(id));
   return transaction(async (trx) => {
     const row = await lockRow(trx, "card_matches", { id });
@@ -717,7 +716,11 @@ async function executeCommand(
     );
   });
 }
-export async function commandMatch(...args: Parameters<typeof executeCommand>) {
+export async function commandMatch(...[id, owner, input, options]: Parameters<typeof executeCommand>) {
+  return commandForSeat(id, await matchOwner(id, owner), input, options);
+}
+
+export async function commandForSeat(...args: Parameters<typeof executeCommand>) {
   return measured('command_ms', async () => {
     try { return await executeCommand(...args); }
     catch (error) {

@@ -30,6 +30,20 @@ function setDocumentHidden(hidden: boolean) {
 }
 
 describe('useRoomSession', () => {
+  it('waits for a room socket connection before the initial state read when configured', () => {
+    const fetchState = vi.fn(async () => undefined);
+    socket.connected = false;
+    persistRoomId('test-room', 'room-1');
+    const { unmount } = renderHook(() => useRoomSession({
+      storageKey: 'test-room', changeEvents: 'test:changed', fetchOnMount: 'when-connected', fetchState,
+    }));
+    expect(fetchState).not.toHaveBeenCalled();
+    socket.connected = true;
+    act(() => emitSocket('connect'));
+    expect(fetchState).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-13T00:00:00Z'));

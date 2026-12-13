@@ -2,11 +2,16 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import '../../src/i18n';
 import Board, { countdown } from '../../src/cs-chain/Board';
+import ChainPage from '../../src/cs-chain/Page';
+import { renderAtRoute } from '../render';
 import type { Game } from '../../src/cs-chain/types';
 const get = vi.hoisted(() => vi.fn(async () => ({ data: { players: [
   { id: 1, nickname: 's1mple' }, { id: 2, nickname: 'NiKo' },
 ] } })));
-vi.mock('../../src/api/client', () => ({ api: { get }, errMsg: String }));
+const post = vi.hoisted(() => vi.fn());
+vi.mock('../../src/api/client', () => ({ api: { get, post }, errMsg: String }));
+vi.mock('../../src/api/session', () => ({ hasAuthHint: () => false, ensureGuestSession: async () => undefined }));
+vi.mock('../../src/api/socket', () => ({ getSocket: () => ({ on: vi.fn(), off: vi.fn() }) }));
 
 function fixture(): Game {
   const now = Date.now();
@@ -29,6 +34,15 @@ function fixture(): Game {
   };
 }
 describe('chain board', () => {
+  it('uses the start response without immediately reading the same game again', async () => {
+    post.mockResolvedValue({ data: { ...fixture(), scene: 'solo' } });
+    renderAtRoute(<ChainPage />, { route: '/entertainment/cs-chain/solo', path: '/entertainment/cs-chain/:scene' });
+    fireEvent.click(screen.getByRole('button', { name: '开始或继续' }));
+    expect(await screen.findByRole('combobox')).toBeInTheDocument();
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(get).not.toHaveBeenCalledWith('/game/test/state');
+  });
+
   it('shows both life totals and announces the opponent win when the last heart is lost', () => {
     const g = fixture();
     const board = render(<Board game={g} />);

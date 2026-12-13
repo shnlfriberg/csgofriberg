@@ -1,9 +1,23 @@
 import { DIFFICULTY_LEVELS } from '../difficulties';
 import type { SingleGameVariant } from './gameModes';
+import type { LeaderboardMode } from './leaderboardCache';
 
 const variants: SingleGameVariant[] = ['classic', 'turtle-soup'];
 
 const difficultyKeys = DIFFICULTY_LEVELS.map((difficulty) => difficulty.key);
+
+export function rankCacheKey(identityKey: string, mode: LeaderboardMode, difficulty: string): string {
+  return `leaderboard:rank:v1:${identityKey}:${mode}:${difficulty}`;
+}
+
+export function personalRankCacheKeys(identityKey: string): string[] {
+  if (!identityKey.startsWith('u:')) return [];
+  return difficultyKeys.flatMap((difficulty) => [
+    rankCacheKey(identityKey, 'single', difficulty),
+    rankCacheKey(identityKey, 'turtle-soup', difficulty),
+    rankCacheKey(identityKey, 'multi', difficulty),
+  ]);
+}
 
 function normalizedSelection(difficulties: readonly string[]): string[] {
   const selected = new Set(difficulties);
@@ -39,13 +53,15 @@ export function allGlobalStatsCacheKeys(): string[] {
 }
 
 export function allPersonalStatsCacheKeys(identityKey: string): string[] {
-  return variants.map((variant) => personalStatsGroupedCacheKey(identityKey, variant));
+  return [...variants.map((variant) => personalStatsGroupedCacheKey(identityKey, variant)), ...personalRankCacheKeys(identityKey)];
 }
 
 export function globalStatsCacheKeysForDifficulty(_difficulty: string, variant: SingleGameVariant = 'classic'): string[] {
   return [globalStatsGroupedCacheKey(variant)];
 }
 
-export function personalStatsCacheKeysForDifficulty(identityKey: string, _difficulty: string, variant: SingleGameVariant = 'classic'): string[] {
-  return [personalStatsGroupedCacheKey(identityKey, variant)];
+export function personalStatsCacheKeysForDifficulty(identityKey: string, difficulty: string, mode: LeaderboardMode = 'single'): string[] {
+  const keys = [personalStatsGroupedCacheKey(identityKey, mode === 'turtle-soup' ? 'turtle-soup' : 'classic')];
+  if (identityKey.startsWith('u:')) keys.push(rankCacheKey(identityKey, mode, difficulty));
+  return keys;
 }

@@ -2,11 +2,26 @@ import { SummaryList } from '../timeline-sort/SummaryList';
 import { CareerSummary as ChainSummary } from '../cs-chain/CareerSummary';
 import CareerSummary from '../grid/CareerSummary';
 import { useTranslation } from 'react-i18next';
-import type { PlayerPerformanceStats } from '../types';
+import type { CareerSummaries, PlayerPerformanceStats } from '../types';
+import { GAME_MODES } from '../modes/registry';
 import { difficultyLabel } from '../utils/difficulty';
 
 function formatWinRate(value: number): string {
   return `${(value * 100).toFixed(1)}%`;
+}
+
+const summaries = {
+  timeline: ({ timeline }: CareerSummaries) => timeline && <SummaryList value={timeline} />,
+  chain: ({ chain }: CareerSummaries) => chain && <ChainSummary value={chain} />,
+  grid: ({ grid }: CareerSummaries) => grid && <CareerSummary value={grid} />,
+};
+
+export function ModeCareerSummaries({ stats }: { stats: CareerSummaries }) {
+  const { t } = useTranslation();
+  return GAME_MODES.map(({ id, careerField, presence }) => {
+    if (!careerField || !stats[careerField]) return null;
+    return <section key={id}><h3>{t(presence.familyLabelKey)}</h3>{summaries[careerField](stats)}</section>;
+  });
 }
 
 export default function PlayerStatsSummary({ stats }: { stats: PlayerPerformanceStats }) {
@@ -34,9 +49,7 @@ export default function PlayerStatsSummary({ stats }: { stats: PlayerPerformance
           <div><dt>{t('multi.recentWinningGuessAverage')}</dt><dd>{multi.recentAverageWinningGuesses?.toFixed(1) ?? '-'}</dd></div>
         </dl>
       </section>
-      {stats.timeline && <section><h3>{t('timeline.title')}</h3><SummaryList value={stats.timeline}/></section>}
-      {stats.chain && <section><h3>{t('chain.title')}</h3><ChainSummary value={stats.chain}/></section>}
-      {stats.grid && <section><h3>{t('grid.title')}</h3><CareerSummary value={stats.grid}/></section>}
+      <ModeCareerSummaries stats={stats} />
       <section className="player-stats-recent">
         <h3>{t('multi.recentMatches')}</h3>
         {multi.recentMatches.length ? (

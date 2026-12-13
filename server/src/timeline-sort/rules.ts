@@ -1,14 +1,15 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { TIMELINE_HAND_SIZES, type TimelineHandSize } from '@friberg/shared-core';
 import { HttpError } from '../middleware/common';
 import { newsImportance } from '../services/newsImportance';
 
 export const difficulties = ['easy', 'normal', 'hard', 'historian'] as const;
 export const difficulty = z.enum(difficulties);
 export type Mode = z.infer<typeof difficulty>;
-export const handSizes = [5, 7] as const;
-export const handSize = z.union([z.literal(5), z.literal(7)]);
-export type HandSize = z.infer<typeof handSize>;
+export const handSizes = TIMELINE_HAND_SIZES;
+export const handSize = z.literal(handSizes);
+export type HandSize = TimelineHandSize;
 const legacyDifficulty = z.enum(['normal', 'hard']);
 type LegacyMode = z.infer<typeof legacyDifficulty>;
 export const categories = [
@@ -56,8 +57,10 @@ export type SourceCard = z.infer<typeof cardSchema>;
 export const catalogMaxCards = 100_000;
 export const catalogImportBytes = 64 * 1024 * 1024;
 export const manifest = z.object({ format: z.literal(1), cards: z.array(cardSchema).min(7).max(catalogMaxCards) });
+export const cardOrder = z.array(z.string().uuid()).max(Math.max(...handSizes))
+  .refine((order) => handSizes.some((size) => size === order.length));
 export const submission = z
-  .object({ order: z.array(z.string().uuid()).min(5).max(7), requestId: z.string().uuid() })
+  .object({ order: cardOrder, requestId: z.string().uuid() })
   .strict();
 export const ruleVersion = 2;
 const tiers = ['historical', 'important', 'general', 'routine'] as const;

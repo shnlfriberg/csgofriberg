@@ -40,10 +40,13 @@ export interface RoomPlayer {
   team?: 'a' | 'b' | null;
 }
 
-export interface PlayerPerformanceStats {
+export interface CareerSummaries {
   chain?: import('./cs-chain/types').Career;
   grid?: import('./grid/types').Career;
   timeline?: import('./timeline-sort/types').Summary;
+}
+
+export interface PlayerPerformanceStats extends CareerSummaries {
   single: {
     games: number;
     wins: number;

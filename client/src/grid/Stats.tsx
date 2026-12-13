@@ -57,7 +57,7 @@ function HistoryList() {
       result.push([t('grid.' + m), totals.find(row => row.mode === m)?.played ?? 0]);
     result.push(
       [t('grid.perfect'), value.perfect],
-      [t('timeline.perfectRate'), value.played ? (100 * value.perfect / value.played).toFixed(1) + '%' : '—'],
+      [t('common.perfectRate'), value.played ? (100 * value.perfect / value.played).toFixed(1) + '%' : '—'],
       [t('grid.avg'), value.played ? value.average.toFixed(1) + '/9' : '—'],
       [t('grid.bestScore'), value.played ? value.best + '/9' : '—'],
     );
@@ -72,11 +72,11 @@ function HistoryList() {
       <StatsModeTabs />
       <div className="cl-toolbar">
         <label>{t('grid.difficulty')} <select value={difficulty} onChange={e => select('difficulty', e.target.value)}>
-          <option value="all">{t('timeline.all')}</option>
+          <option value="all">{t('common.allOptions')}</option>
           {['beginner', 'normal'].map(v => <option key={v} value={v}>{t('grid.' + v)}</option>)}
         </select></label>
         <label>{t('stats.mode')} <select value={mode} onChange={e => select('mode', e.target.value)}>
-          <option value="all">{t('timeline.all')}</option>
+          <option value="all">{t('common.allOptions')}</option>
           {['practice', 'daily'].map(v => <option key={v} value={v}>{t('grid.' + v)}</option>)}
         </select></label>
       </div>

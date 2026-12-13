@@ -195,7 +195,7 @@ export async function persistMatchResult(payload: MatchResultPayload): Promise<v
   if (insertedMatch) {
     await invalidateCached(
       ...payload.participants.flatMap((player) => [
-        ...personalStatsCacheKeysForDifficulty(player.key, payload.dbType),
+        ...personalStatsCacheKeysForDifficulty(player.key, payload.dbType, 'multi'),
         `room-player-performance:${player.key}`,
       ])
     );

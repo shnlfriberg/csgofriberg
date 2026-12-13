@@ -13,7 +13,8 @@ import { useRoomSession } from '../hooks/useRoomSession';
 import { FriendBoard } from './FriendBoard';
 import { DifficultySelect } from './DifficultySelect';
 import { HandSelect } from './HandSelect';
-import { BEST_OF, roomKey, modeLabel, modeRuleLabel, type BestOf, type Hand, type Mode, type Room } from './types';
+import { BEST_OF, modeLabel, modeRuleLabel, type BestOf, type Hand, type Mode, type Room } from './types';
+import { roomSessionKeys } from '../utils/sessionStorage';
 import { requestId } from '../utils/requestId';
 import { SeriesScore } from './SeriesScore';
 
@@ -41,7 +42,7 @@ export function Friend({
   userId: number | null;
 }) {
   const { t } = useTranslation(),
-    key = roomKey(userId);
+    key = roomSessionKeys.timeline(userId);
   const confirm = useConfirm();
   const [occupiedDialog, promptOccupied] = useOccupiedRoomPrompt();
   const [room, setRoom] = useState<(Room & { localDeadline: number }) | null>(null),
@@ -63,6 +64,7 @@ export function Friend({
     markSynced,
   } = useRoomSession({
     storageKey: key,
+    fetchOnMount: 'when-connected',
     changeEvents: 'timeline:changed',
     fetchState: (saved) => fetchRoomRef.current(saved),
     onUnwatch: (watchedId) => {

@@ -63,7 +63,7 @@ function HistoryList({ owner }: { owner: string | number }) {
     { key: 'mode', title: t('stats.mode'), render: describe },
     { key: 'result', title: t('stats.result'), render: result },
     { key: 'score', title: t('chain.correctCount'), render: score },
-    { key: 'time', title: t('grid.started'), render: date },
+    { key: 'time', title: t('common.startedAt'), render: date },
     { key: 'replay', title: t('stats.replay'), render: replay },
   ];
   return <>

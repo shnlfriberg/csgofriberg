@@ -5,7 +5,6 @@ export function PoolCounts({ counts }: { counts: PoolSummary }) {
   const { t } = useTranslation();
   const modes = MODES.filter((mode) => typeof counts[mode] === 'number');
   const rule = counts.rule ?? (counts.easy === undefined && counts.historian === undefined ? 1 : undefined);
-  const handAvailability = counts.availabilityByHand ?? { 5: counts.availability, 7: undefined };
   if (!modes.length) return null;
   return (
     <>
@@ -15,7 +14,8 @@ export function PoolCounts({ counts }: { counts: PoolSummary }) {
         })}
       </p>
       {HANDS.map((hand) => {
-        const unavailable = MODES.filter((mode) => handAvailability[hand]?.[mode] === false);
+        const availability = counts.availabilityByHand?.[hand] ?? (hand === 5 ? counts.availability : undefined);
+        const unavailable = MODES.filter((mode) => availability?.[mode] === false);
         return unavailable.length ? (
           <p key={hand}>{t('timeline.unavailableHandModes', {
             size: hand,

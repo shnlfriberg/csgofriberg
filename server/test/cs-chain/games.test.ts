@@ -479,14 +479,20 @@ describe('CS chain authoritative games', () => {
         const firstSide = playingView.game!.active;
         const firstPlayer = firstSide === 0 ? p1 : p2;
         const secondPlayer = firstSide === 0 ? p2 : p1;
+        let eligibilityReads = 0;
+        const countEligibility = ({ sql }: { sql: string }) => {
+          if (sql.includes('chain_eligibility')) eligibilityReads++;
+        };
+        db.on('query', countEligibility);
         const move1 = await act(firstPlayer, {
           id: roomId,
           round: playingView.round,
           action: 'guess',
           gameId: mpGameId,
           guess: { playerId: 1200, turn: 0, requestId: randomUUID() },
-        });
-        expect(move1).toEqual({ feedback: 'correct' });
+        }, true).finally(() => db.off('query', countEligibility));
+        expect(move1).toMatchObject({ feedback: 'correct', view: { id: roomId, game: { gameId: mpGameId, turn: 1, feedback: null } } });
+        expect(eligibilityReads).toBe(1);
         expect(await countSql('chain_games')).toBe(baseGames);
         expect(await countSql('chain_moves')).toBe(baseMoves);
 

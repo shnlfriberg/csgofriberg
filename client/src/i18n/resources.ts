@@ -226,6 +226,8 @@ export const resources = {
         unknown: '未知',
         skipToContent: '跳转到主要内容',
         retry: '重试',
+        pickPlayer: '搜索选手昵称', startedAt: '开局时间', perfectRate: '满分率',
+        allOptions: '全部', exitGame: '退出游戏', playOrResume: '开始或继续',
         beginner: '入门版',
         easy: '简单版',
         normal: '完整版',
@@ -510,6 +512,8 @@ export const resources = {
       common: {
         brand: '弗一把', guest: 'Guest', home: 'Home', close: 'Close', cancel: 'Cancel', confirm: 'Confirm', loading: 'Loading...', noData: 'No data', unknown: 'Unknown',
         skipToContent: 'Skip to main content', retry: 'Retry',
+        pickPlayer: 'Search player nicknames', startedAt: 'Started', perfectRate: 'Perfect-round rate',
+        allOptions: 'All', exitGame: 'Exit game', playOrResume: 'Play or resume',
         beginner: 'Beginner', easy: 'Easy', normal: 'Full', active: 'Active', retired: 'Retired', win: 'Win', loss: 'Loss', draw: 'Draw', me: 'Me',
         previousPage: 'Previous page', nextPage: 'Next page', page: 'Page {{page}}', lightTheme: 'Light', darkTheme: 'Dark',
         switchLight: 'Switch to light theme', switchDark: 'Switch to dark theme', language: 'Language',
@@ -712,6 +716,8 @@ export const resources = {
       common: {
         brand: '弗一把', guest: 'ゲスト', home: 'メインメニュー', close: '閉じる', cancel: 'キャンセル', confirm: '確認', loading: '読み込み中...', noData: 'データがありません', unknown: '不明',
         skipToContent: '本文へスキップ', retry: '再試行',
+        pickPlayer: '選手名で検索', startedAt: '開始日時', perfectRate: '満点率',
+        allOptions: 'すべて', exitGame: 'ゲームを退出', playOrResume: '開始・再開',
         beginner: '入門', easy: 'イージー', normal: 'フル', active: '現役', retired: '引退', win: '勝利', loss: '敗北', draw: '引き分け', me: '自分',
         previousPage: '前のページ', nextPage: '次のページ', page: '{{page}} ページ', lightTheme: 'ライト', darkTheme: 'ダーク',
         switchLight: 'ライトテーマに切り替え', switchDark: 'ダークテーマに切り替え', language: '言語',

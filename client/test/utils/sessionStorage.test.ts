@@ -6,6 +6,7 @@ import {
   writeSession,
 } from '../../src/utils/sessionStorage';
 import { occupiedPath } from '../../src/api/roomKernel';
+import { GAME_MODES } from '../../src/modes/registry';
 
 describe('sessionStorage isolation utilities', () => {
   beforeEach(() => {
@@ -58,5 +59,20 @@ describe('sessionStorage isolation utilities', () => {
     const pathForGuest = occupiedPath({ game: 'card-link', roomId: 'room-guest' }, null);
     expect(pathForGuest).toBe('/entertainment/card-link');
     expect(readSession('card-room:guest')).toBe('room-guest');
+  });
+
+  it('round-trips every registered room key for users and guests and clears both', () => {
+    for (const { roomKernel } of GAME_MODES) {
+      if (!roomKernel?.sessionRoomKey) continue;
+      for (const userId of [7, null]) {
+        const roomId = `${roomKernel.gameId}-${userId}`;
+        occupiedPath({ game: roomKernel.gameId, roomId }, userId);
+        expect(readSession(roomKernel.sessionRoomKey(userId))).toBe(roomId);
+      }
+      expect(roomKernel.sessionRoomKey(7)).not.toBe(roomKernel.sessionRoomKey(null));
+      clearAllGameSessionStorage();
+      expect(readSession(roomKernel.sessionRoomKey(7))).toBeNull();
+      expect(readSession(roomKernel.sessionRoomKey(null))).toBeNull();
+    }
   });
 });

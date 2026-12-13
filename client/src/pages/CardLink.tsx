@@ -1,7 +1,7 @@
 import CardLobby, { lobbySceneFrom } from '../card-link/Lobby';
 import { useCardMotion } from "../hooks/useCardMotion";
 import { requestId } from "../utils/requestId";
-import { readSession, writeSession } from "../utils/sessionStorage";
+import { readSession, roomSessionKeys, writeSession } from "../utils/sessionStorage";
 import { useCardPointerDrag } from "../card-link/useCardPointerDrag";
 import ConnectionSlot from "../card-link/ConnectionSlot";
 import SolutionRoute from "../card-link/SolutionRoute";
@@ -46,7 +46,7 @@ export default function CardLink() {
     tr = (k: string) => t(`card.${k}`);
   const [params, setParams] = useSearchParams();
   const identity = useAuth(state => state.user?.id ?? null);
-  const roomStorageKey = `card-room:${identity ?? 'guest'}`;
+  const roomStorageKey = roomSessionKeys.card(identity);
   const [multiSession, setMultiSession] = useState<{ identity: number | null; id: string | null }>(() => ({
     identity,
     id: readSession(roomStorageKey),
@@ -196,7 +196,7 @@ export default function CardLink() {
       .catch(() => undefined);
     const socket = getSocket();
     socket.on('connect', restore);
-    restore();
+    if (socket.connected) restore();
     return () => { alive = false; socket.off('connect', restore); };
   }, [id, identity]);
   useEffect(() => {

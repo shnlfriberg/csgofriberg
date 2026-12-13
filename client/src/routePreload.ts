@@ -257,7 +257,7 @@ export function getNextLevelRoutes(pathname: string): RouteKey[] {
   const normalized = normalizePathname(pathname);
   switch (normalized) {
     case '/':
-      return ['dailyLobby', 'singleLobby', 'multiLobby', 'entertainment', 'search', 'stats', 'leaderboard'];
+      return ['dailyLobby', 'singleLobby', 'entertainment'];
     case '/daily':
       return ['dailyChallenge', ...getDailyEntries().map((entry) => entry.routeKey)];
     case '/entertainment':

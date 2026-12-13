@@ -330,7 +330,17 @@ describe('leaderboard', () => {
         return res.json();
       };
 
-      const r100 = await checkRank(100);
+      let aggregateQueries = 0;
+      const trackAggregate = ({ sql }: { sql: string }) => {
+        if (/\bas [`"]lb[`"]/.test(sql)) aggregateQueries++;
+      };
+      db.on('query', trackAggregate);
+      const r100 = await checkRank(100).finally(() => db.off('query', trackAggregate));
+      expect(aggregateQueries).toBe(1);
+      db.on('query', trackAggregate);
+      const repeated = await checkRank(100).finally(() => db.off('query', trackAggregate));
+      expect(repeated.currentUser.rank).toBe(r100.currentUser.rank);
+      expect(aggregateQueries).toBe(1);
       const r101 = await checkRank(101);
       const r102 = await checkRank(102);
 

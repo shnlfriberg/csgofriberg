@@ -14,6 +14,7 @@ import { startLeasedWorker } from '../rooms/kernel/lease';
 import { GAME_SCHEMAS, type GameModuleSchema } from './schemas';
 import {
   ENTERTAINMENT_SOLO_VARIANT_DEFINITIONS,
+  type EntertainmentSoloVariant,
   type SoloGameVariantDefinition,
 } from './soloDefinitions';
 
@@ -104,7 +105,7 @@ export interface GameModule {
     stats?: Router;
   };
   solo?: {
-    variant: string;
+    variant: EntertainmentSoloVariant;
     definition: SoloGameVariantDefinition;
     adapter: SoloVariantAdapter;
   };

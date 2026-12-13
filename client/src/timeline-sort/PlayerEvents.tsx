@@ -5,6 +5,7 @@ import { useAuth } from '../store/auth';
 export default function PlayerEvents({ id }: { id: number }) {
   const { t, i18n } = useTranslation(),
     owner = useAuth((s) => s.user?.id ?? null);
+  const [requested, setRequested] = useState(false);
   const [rows, setRows] = useState<
       { source_id: string; date: string; cn: string; en: string; url: string | null }[]
     >([]),
@@ -12,24 +13,23 @@ export default function PlayerEvents({ id }: { id: number }) {
     [retry, setRetry] = useState(0),
     [error, setError] = useState('');
   useEffect(() => {
-    let active = true;
+    if (!requested) return;
+    const controller = new AbortController();
     setRows([]);
     setLoading(true);
     setError('');
     api
-      .get('/timeline-sort/career/' + id)
+      .get('/timeline-sort/career/' + id, { signal: controller.signal })
       .then((r) => {
-        if (active) setRows(r.data);
+        if (!controller.signal.aborted) setRows(r.data);
       })
       .catch((e) => {
-        if (active) setError(errMsg(e));
-      }).finally(() => { if (active) setLoading(false); });
-    return () => {
-      active = false;
-    };
-  }, [id, owner, retry]);
+        if (!controller.signal.aborted) setError(errMsg(e));
+      }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [id, owner, requested, retry]);
   return (
-    <details>
+    <details onToggle={(event) => { if (event.currentTarget.open) setRequested(true); }}>
       <summary>{t('timeline.careerEvents')}</summary>
       {error ? (
         <p role="alert">{error} <button className="btn btn-sm" onClick={() => setRetry(v => v + 1)}>{t('timeline.retry')}</button></p>

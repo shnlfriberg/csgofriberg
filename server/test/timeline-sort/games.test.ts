@@ -19,7 +19,7 @@ import {
   inspectManifest,
   mergeManifest,
 } from '../../src/timeline-sort/catalog';
-import { draw, grade, manifest, type Deck } from '../../src/timeline-sort/rules';
+import { cardOrder, draw, grade, handSizes, manifest, type Deck } from '../../src/timeline-sort/rules';
 import { expireSoloGames, dailyDeck, start, submitIn, timelineSolo } from '../../src/timeline-sort/games';
 import {
   countActiveTimelinePractice,
@@ -79,7 +79,8 @@ describe('timeline rules, catalog and durable records', () => {
     const old = cards.map(({ importance, importance_reason, ...card }) => card);
     expect(() => inspectManifest({ format: 1, cards: old })).toThrow();
   });
-  it.each([5, 7] as const)('draws %i cards from the released bank with the exact quotas and calendar gaps', (hand) => {
+  it.each(handSizes)('draws %i cards from the released bank with the exact quotas and calendar gaps', (hand) => {
+    expect(cardOrder.safeParse(Array.from({ length: hand }, () => randomUUID())).success).toBe(true);
     const cards = manifest.parse(starter).cards;
     for (const mode of ['easy', 'normal', 'hard', 'historian'] as const) {
       const gap = { easy: 6, normal: 6, hard: 3, historian: 1 }[mode];
@@ -264,7 +265,7 @@ describe('timeline rules, catalog and durable records', () => {
     const player = who();
     const gameIds = new Set<string>();
     for (const mode of ['easy', 'normal', 'hard', 'historian'] as const) {
-      for (const hand of [5, 7] as const) {
+      for (const hand of handSizes) {
         const play = await timelineSolo.start(ctx(player), mode, { hand }) as Awaited<ReturnType<typeof start>>;
         const daily = await start(player, mode, 'daily', hand);
         for (const game of [play, daily]) {

@@ -1,3 +1,12 @@
+const roomKey = (prefix: string) => (userId?: number | null) => prefix + (userId ?? 'guest');
+
+export const roomSessionKeys = {
+  location: roomKey('location:room:'),
+  timeline: roomKey('timeline:room:'),
+  chain: roomKey('chain:room:'),
+  card: roomKey('card-room:'),
+};
+
 export const GAME_SESSION_PREFIXES = [
   'friberg:session:',
   'csgofriberg_soup_session_',

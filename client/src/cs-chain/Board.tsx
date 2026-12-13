@@ -94,7 +94,7 @@ export default function Board({
       ) : (
         <section className="card chain-entry">
           {roster.loading && <p>{t('common.loading')}</p>}
-          {roster.error && <p role="alert">{roster.error} <button className="btn btn-ghost btn-sm" onClick={roster.retry}>{t('grid.retry')}</button></p>}
+          {roster.error && <p role="alert">{roster.error} <button className="btn btn-ghost btn-sm" onClick={roster.retry}>{t('common.retry')}</button></p>}
           <label htmlFor="chain-id">{t(mine ? 'chain.myTurn' : 'chain.theirTurn')}</label>
           <PlayerCombobox
             inputId="chain-id"
@@ -116,7 +116,7 @@ export default function Board({
               <button
                 className="btn"
                 disabled={!mine || busy || !activeOption}
-                aria-label={t('grid.pick')}
+                aria-label={t('common.pickPlayer')}
                 onClick={selectActive}
               >
                 <CornerDownLeft size={18} />

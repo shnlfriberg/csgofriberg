@@ -153,10 +153,14 @@ export function setupChainSocket(io: Server) {
         return {};
       });
       handle('action', actionSchema, async (a) => {
-        const result = await act(owner(), a);
+        const result = await act(owner(), a, getWatched() === a.id);
         if (!result) {
           await unwatch();
           return null;
+        }
+        if ('view' in result && result.view && getWatched() === a.id) {
+          scheduleDeadline(a.id, result.view.until);
+          return { ...result.view, feedback: result.feedback };
         }
         return { ...(await watch(a.id)), feedback: 'feedback' in result ? result.feedback : null };
       });

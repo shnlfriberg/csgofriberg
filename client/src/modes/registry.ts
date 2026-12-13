@@ -1,6 +1,8 @@
 import type { ComponentType } from 'react';
 import type { GameId, PresenceModes, PresenceStatsModes } from '@friberg/shared-core';
 import { ensureI18nBundles, type I18nBundleId } from '../i18n/lazyBundles';
+import { roomSessionKeys } from '../utils/sessionStorage';
+import type { CareerSummaries } from '../types';
 
 export type LazyComponentModule<T extends ComponentType<any> = ComponentType<any>> = {
   default: T;
@@ -57,8 +59,8 @@ export const MODE_ROUTE_LOADERS = {
   locationHistory: withI18n(['location'], () => import('../pages/LocationHistory')),
   locationSubmission: withI18n(['location'], () => import('../pages/LocationSubmission')),
   timelineSort: withI18n(['timeline'], () => import('../pages/TimelineSort')),
-  csChain: withI18n(['chain', 'grid'], () => import('../cs-chain/Page')),
-  grid: withI18n(['grid', 'timeline'], () => import('../grid/GridPage')),
+  csChain: withI18n(['chain'], () => import('../cs-chain/Page')),
+  grid: withI18n(['grid'], () => import('../grid/GridPage')),
   cardLink: withI18n(['card'], () => import('../pages/CardLink')),
   turtleSoupLobby: withI18n(['soup'], () => import('../pages/TurtleSoupLobby')),
   turtleSoupGame: withI18n(['soup'], () => import('../pages/TurtleSoupGame')),
@@ -166,6 +168,7 @@ export interface GameModeDescriptor {
   entertainmentCard?: EntertainmentCardDescriptor;
   dailyEntry?: DailyEntryDescriptor;
   statsTab?: StatsTabDescriptor;
+  careerField?: keyof CareerSummaries;
   leaderboardTab?: LeaderboardTabDescriptor | readonly LeaderboardTabDescriptor[];
   roomKernel?: RoomKernelDescriptor;
   presence: PresenceFamilyDescriptor;
@@ -297,7 +300,7 @@ export const GAME_MODES: readonly GameModeDescriptor[] = [
     roomKernel: {
       gameId: 'location',
       path: '/entertainment/location/multi',
-      sessionRoomKey: (userId) => `location:room:${userId || 'guest'}`,
+      sessionRoomKey: roomSessionKeys.location,
       canLeaveWhenPlaying: true,
       leaveStrategy: { kind: 'socket-emit', event: 'location:room:leave', includeRoomId: true },
     },
@@ -313,6 +316,7 @@ export const GAME_MODES: readonly GameModeDescriptor[] = [
   },
   {
     id: 'timeline-sort',
+    careerField: 'timeline',
     i18nBundles: ['timeline'],
     routeKeys: ['timelineSort'],
     routes: [
@@ -350,7 +354,7 @@ export const GAME_MODES: readonly GameModeDescriptor[] = [
     roomKernel: {
       gameId: 'timeline-sort',
       path: '/entertainment/timeline-sort?scene=friend',
-      sessionRoomKey: (userId) => `timeline:room:${userId ?? 'guest'}`,
+      sessionRoomKey: roomSessionKeys.timeline,
       canLeaveWhenPlaying: true,
       leaveStrategy: { kind: 'round-action', stateEvent: 'timeline:state', actionEvent: 'timeline:action' },
     },
@@ -366,7 +370,8 @@ export const GAME_MODES: readonly GameModeDescriptor[] = [
   },
   {
     id: 'cs-chain',
-    i18nBundles: ['chain', 'grid'],
+    careerField: 'chain',
+    i18nBundles: ['chain'],
     routeKeys: ['csChain'],
     routes: [
       { key: 'csChain', match: /^\/entertainment\/cs-chain(?:\/[^/]+)?$/, nextLevel: ['stats', 'entertainment'] },
@@ -384,12 +389,12 @@ export const GAME_MODES: readonly GameModeDescriptor[] = [
       order: 7,
       variant: 'cs-chain',
       labelKey: 'chain.title',
-      loadComponent: withI18n(['chain', 'grid'], () => import('../cs-chain/Stats')),
+      loadComponent: withI18n(['chain'], () => import('../cs-chain/Stats')),
     },
     roomKernel: {
       gameId: 'cs-chain',
       path: '/entertainment/cs-chain/multi',
-      sessionRoomKey: (userId) => `chain:room:${userId ?? 'guest'}`,
+      sessionRoomKey: roomSessionKeys.chain,
       canLeaveWhenPlaying: false,
       cannotLeavePlayingTitleKey: 'chain.running',
       leaveStrategy: { kind: 'round-action', stateEvent: 'chain:state', actionEvent: 'chain:action' },
@@ -406,7 +411,8 @@ export const GAME_MODES: readonly GameModeDescriptor[] = [
   },
   {
     id: 'grid',
-    i18nBundles: ['grid', 'timeline'],
+    careerField: 'grid',
+    i18nBundles: ['grid'],
     routeKeys: ['grid'],
     routes: [
       { key: 'grid', match: /^\/entertainment\/grid(?:\/[^/]+)?$/, nextLevel: ['stats', 'entertainment'] },
@@ -431,7 +437,7 @@ export const GAME_MODES: readonly GameModeDescriptor[] = [
       order: 6,
       variant: 'grid',
       labelKey: 'grid.title',
-      loadComponent: withI18n(['grid', 'timeline'], () => import('../grid/Stats')),
+      loadComponent: withI18n(['grid'], () => import('../grid/Stats')),
     },
     presence: {
       order: 6,
@@ -468,7 +474,7 @@ export const GAME_MODES: readonly GameModeDescriptor[] = [
     roomKernel: {
       gameId: 'card-link',
       path: '/entertainment/card-link',
-      sessionRoomKey: (userId) => `card-room:${userId ?? 'guest'}`,
+      sessionRoomKey: roomSessionKeys.card,
       canLeaveWhenPlaying: true,
       leaveStrategy: { kind: 'control-action', event: 'card-link:control' },
     },

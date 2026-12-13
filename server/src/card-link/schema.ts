@@ -139,6 +139,7 @@ export async function ensureCardSchema(k: Knex): Promise<void> {
     t.text("payload").notNullable();
     t.index(["status", "due_at"]);
   });
+  await k.raw('CREATE INDEX IF NOT EXISTS card_active_multiplayer_idx ON card_matches (scene, status, id)');
   await create("card_seats", (t) => {
     t.string("match_id", 36)
       .notNullable()

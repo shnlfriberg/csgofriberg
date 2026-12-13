@@ -9,6 +9,7 @@ import { Board } from '../../src/timeline-sort/Board';
 import { FriendBoard } from '../../src/timeline-sort/FriendBoard';
 import { DailyBoard } from '../../src/timeline-sort/DailyBoard';
 import { SeriesScore } from '../../src/timeline-sort/SeriesScore';
+import PlayerEvents from '../../src/timeline-sort/PlayerEvents';
 import type { Game } from '../../src/timeline-sort/types';
 
 const { get, post, roomAction, socket } = vi.hoisted(() => ({
@@ -69,6 +70,19 @@ beforeEach(() => {
 });
 
 describe('timeline sorting board', () => {
+  it('loads career events only on first expansion and cancels on unmount', async () => {
+    get.mockReturnValue(new Promise(() => {}));
+    const page = render(<PlayerEvents id={42} />);
+    expect(get).not.toHaveBeenCalled();
+    const summary = page.container.querySelector('summary')!;
+    fireEvent.click(summary);
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+    const signal = get.mock.calls[0][1].signal;
+    expect(signal.aborted).toBe(false);
+    page.unmount();
+    expect(signal.aborted).toBe(true);
+  });
+
   it('previews a whole-row drag and writes a friend draft only on a valid drop', ({ onTestFinished }) => {
     const order = cards.map(c => c.key);
     const change = vi.fn();

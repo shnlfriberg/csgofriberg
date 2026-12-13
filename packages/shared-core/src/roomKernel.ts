@@ -6,9 +6,8 @@
  * each game's module.
  */
 
-export type GameId = 'classic' | 'location' | 'card-link' | 'timeline-sort' | 'cs-chain';
-
-export const GAME_IDS: readonly GameId[] = ['classic', 'location', 'card-link', 'timeline-sort', 'cs-chain'];
+export const GAME_IDS = ['classic', 'location', 'card-link', 'timeline-sort', 'cs-chain'] as const;
+export type GameId = (typeof GAME_IDS)[number];
 
 export function isGameId(value: unknown): value is GameId {
   return typeof value === 'string' && (GAME_IDS as readonly string[]).includes(value);

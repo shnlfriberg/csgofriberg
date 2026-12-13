@@ -14,6 +14,10 @@ function byDifficulty<T>(value: (mode: Mode) => T) {
   return Object.fromEntries(difficulties.map((mode) => [mode, value(mode)])) as Record<Mode, T>;
 }
 
+function byHand<T>(value: (hand: HandSize) => T) {
+  return Object.fromEntries(handSizes.map((hand) => [hand, value(hand)])) as Record<HandSize, T>;
+}
+
 function summarize(cards: SourceCard[]) {
   const enabled = cards.filter((c) => c.enabled !== false);
   const eligible = enabled.filter((c) => playable(c, 'historian'));
@@ -23,10 +27,7 @@ function summarize(cards: SourceCard[]) {
     const tier = card.importance ?? 'ungraded';
     importance[Object.hasOwn(importance, tier) ? tier : 'ungraded']++;
   }
-  const availabilityByHand = {
-    5: byDifficulty((mode) => canDraw(enabled, mode, 5)),
-    7: byDifficulty((mode) => canDraw(enabled, mode, 7)),
-  };
+  const availabilityByHand = byHand((hand) => byDifficulty((mode) => canDraw(enabled, mode, hand)));
   return {
     rule: ruleVersion,
     categories: eligible.reduce<Record<string, number>>((totals, c) => {
@@ -52,10 +53,7 @@ function summarize(cards: SourceCard[]) {
 export type CatalogSummary = ReturnType<typeof summarize>;
 
 function requireAllModes(summary: CatalogSummary) {
-  const unavailableByHand = {
-    5: difficulties.filter((mode) => !summary.availabilityByHand[5][mode]),
-    7: difficulties.filter((mode) => !summary.availabilityByHand[7][mode]),
-  };
+  const unavailableByHand = byHand((hand) => difficulties.filter((mode) => !summary.availabilityByHand[hand][mode]));
   const unavailable = [...new Set(handSizes.flatMap((hand) => unavailableByHand[hand]))];
   if (unavailable.length)
     throw new HttpError(409, 'GAME_VARIANT_UNAVAILABLE', {

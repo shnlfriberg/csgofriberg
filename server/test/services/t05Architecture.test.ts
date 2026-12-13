@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { indexConcurrently, isPg, jsonTextExpr, withShareLock, withUpdateLock } from '../../src/db/dialect';
 import { ensureSchema } from '../../src/db/schema';
 import { GAME_MODULES } from '../../src/games/registry';
+import { ENTERTAINMENT_SOLO_VARIANT_DEFINITIONS } from '../../src/games/soloDefinitions';
 import { pruneExpiredAuthTokens } from '../../src/services/authTokenCleanup';
 import { createByteLruCache } from '../../src/services/byteLruCache';
 import { SOLO_GAME_VARIANT_DEFINITIONS } from '../../src/services/gameModes';
@@ -79,9 +80,12 @@ describe('T05 backend architecture primitives', () => {
   });
 
   it('keeps GAME_MODULES solo definitions in sync with SOLO_GAME_VARIANT_DEFINITIONS', () => {
+    const keys = GAME_MODULES.flatMap((mod) => mod.solo ? [mod.solo.variant] : []);
+    expect(keys.sort()).toEqual(Object.keys(ENTERTAINMENT_SOLO_VARIANT_DEFINITIONS).sort());
     for (const mod of GAME_MODULES) {
       if (!mod.solo) continue;
-      const key = mod.solo.variant as keyof typeof SOLO_GAME_VARIANT_DEFINITIONS;
+      const key = mod.solo.variant;
+      expect(mod.solo.definition.key).toBe(key);
       expect(SOLO_GAME_VARIANT_DEFINITIONS[key]).toEqual(mod.solo.definition);
     }
   });

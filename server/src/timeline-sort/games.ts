@@ -18,7 +18,7 @@ import {
   saveTimelinePracticeGame,
   type TimelinePracticeState,
 } from './practiceStore';
-import { difficulty, grade, handSize, submission, type Deck, type HandSize, type Mode } from './rules';
+import { cardOrder, difficulty, grade, handSize, submission, type Deck, type HandSize, type Mode } from './rules';
 import { invalidateDailyBoard, invalidateTimelineSummary } from './stats';
 
 export interface Owner {
@@ -408,7 +408,7 @@ async function abandon(id: string, owner: Owner) {
 }
 const soloCommand = z.discriminatedUnion('action', [
   z.object({ action: z.literal('restart') }).strict(),
-  z.object({ action: z.literal('draft'), revision: z.number().int().nonnegative(), order: z.array(z.string().uuid()).min(5).max(7) }).strict(),
+  z.object({ action: z.literal('draft'), revision: z.number().int().nonnegative(), order: cardOrder }).strict(),
 ]);
 async function command(owner: Owner, id: string, body: unknown) {
   const input = soloCommand.safeParse(body);

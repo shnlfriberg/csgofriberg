@@ -10,6 +10,7 @@ import { useOccupiedRoomPrompt } from '../components/OccupiedRoomDialog';
 import { api, errMsg } from '../api/client';
 import { getSocket } from '../api/socket';
 import { occupiedOf, roomAction } from '../api/roomKernel';
+import { roomSessionKeys } from '../utils/sessionStorage';
 import { ensureGuestSession, hasAuthHint } from '../api/session';
 import { useAuth } from '../store/auth';
 import { useCountdown } from '../hooks/useCountdown';
@@ -42,19 +43,24 @@ function Solo({ id, owner }: { id: string | null; owner: string | number }) {
   const current = useRef(id),
     locked = useRef(false),
     live = useRef(true);
+  const startedId = useRef<string | null>(null);
+  const readingId = useRef<string | null>(null);
   current.current = id;
   const accept = useCallback((v: Game) => {
     if (live.current && current.current === v.gameId)
       setGame((old) => (old && old.gameId === v.gameId && old.serverTime > v.serverTime ? old : v));
   }, []);
   const refresh = useCallback(async () => {
-    if (!id) return;
+    if (!id || readingId.current === id) return;
+    readingId.current = id;
     try {
       await identity();
       const { data } = await api.get<Game>('/game/' + id + '/state');
       accept(data);
     } catch (e) {
       if (live.current && current.current === id) setMsg(errMsg(e));
+    } finally {
+      if (readingId.current === id) readingId.current = null;
     }
   }, [id, accept]);
   useEffect(() => {
@@ -67,7 +73,8 @@ function Solo({ id, owner }: { id: string | null; owner: string | number }) {
     if (!id) return;
     const socket = getSocket(),
       sync = () => void refresh();
-    sync();
+    if (startedId.current !== id) sync();
+    startedId.current = null;
     socket.on('chain:roster-changed', sync);
     socket.on('connect', sync);
     window.addEventListener('focus', sync);
@@ -108,7 +115,10 @@ function Solo({ id, owner }: { id: string | null; owner: string | number }) {
       current.current = state.data.gameId;
       accept(state.data);
       setFeedback(state.data.feedback);
-      if (id !== state.data.gameId) navigate(home + '/solo', { state: { owner, play: state.data.gameId }, replace: !!id });
+      if (id !== state.data.gameId) {
+        startedId.current = state.data.gameId;
+        navigate(home + '/solo', { state: { owner, play: state.data.gameId }, replace: !!id });
+      }
     } catch (e) {
       if (live.current) {
         setMsg(codeOf(e) === 'CHAIN_NO_TOPIC' ? t('chain.noTopic') : errMsg(e));
@@ -155,9 +165,9 @@ function Solo({ id, owner }: { id: string | null; owner: string | number }) {
     </>
   );
 }
-function Multi({ identityKey }: { identityKey: string }) {
+function Multi({ userId }: { userId: number | null }) {
   const { t } = useTranslation(),
-    key = 'chain:room:' + identityKey;
+    key = roomSessionKeys.chain(userId);
   const [r, setRoom] = useState<Room | null>(null),
     [code, setCode] = useState(''),
     [msg, setMsg] = useState(''),
@@ -503,7 +513,7 @@ export default function ChainPage() {
         {scene === 'solo' ? (
           <Solo key={user} owner={user} id={state?.owner === user ? state.play ?? null : null} />
         ) : scene === 'multi' ? (
-          <Multi key={user} identityKey={String(user)} />
+          <Multi key={user} userId={user === 'guest' ? null : user} />
         ) : (
           <div className="chain-menu">
             {(['solo', 'multi'] as const).map((s) => (

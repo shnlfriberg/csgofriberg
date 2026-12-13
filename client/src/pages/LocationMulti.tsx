@@ -14,7 +14,7 @@ import { useAuth } from '../store/auth';
 import { getSocket } from '../api/socket';
 import { negotiateRoomProtocols, occupiedOf } from '../api/roomKernel';
 import { requestId } from '../utils/requestId';
-import { readSession, removeSession, writeSession } from '../utils/sessionStorage';
+import { readSession, removeSession, roomSessionKeys, writeSession } from '../utils/sessionStorage';
 import {
   DifficultySelect,
   QuestionPanel,
@@ -74,7 +74,7 @@ export default function LocationMulti() {
   /** Seat-private guesses that arrived before their public revision. */
   const privateRef = useRef(new Map<number, Guess | null>());
   const lastSync = useRef(0);
-  const key = `location:room:${user?.id || 'guest'}`;
+  const key = roomSessionKeys.location(user?.id);
   const pendingKey = `${key}:pending`;
   const identityRef = useRef(user?.id);
   identityRef.current = user?.id;
