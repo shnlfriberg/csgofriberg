@@ -13,7 +13,14 @@ import {
   requireAdmin,
   userNameFromUsername,
 } from "../middleware/auth";
-import { asyncHandler, HttpError, validateBody, validateParams, validateQuery } from "../middleware/common";
+import {
+  asyncHandler,
+  getValidatedQuery,
+  HttpError,
+  validateBody,
+  validateParams,
+  validateQuery,
+} from "../middleware/common";
 import { adminRateLimit, rateLimit, requestIdentity } from "../middleware/rateLimit";
 import { db } from "../db/knex";
 import { cached } from "../services/queryCache";
@@ -214,7 +221,7 @@ router.get(
   validateQuery(leaderboardQuery),
   asyncHandler(async (req, res) => {
     if (!config.showLeaderboard) throw new HttpError(404, "FEATURE_DISABLED");
-    const variant = variantSchema.parse(req.query.variant ?? "unlimited");
+    const { variant } = getValidatedQuery<z.infer<typeof leaderboardQuery>>(req);
     const list = await cached(`card:leaderboard:v1:${variant}`, 45, async () => {
       const rows = await db("card_ratings as r")
         .join("users as u", "u.id", "r.user_id")
@@ -236,9 +243,10 @@ router.get(
   validateQuery(dailyLeaderboardQuery),
   asyncHandler(async (req, res) => {
     if (!config.showLeaderboard) throw new HttpError(404, "FEATURE_DISABLED");
-    const variant = variantSchema.parse(req.query.variant ?? "unlimited");
+    const query = getValidatedQuery<z.infer<typeof dailyLeaderboardQuery>>(req);
+    const variant = query.variant;
     const currentDay = today();
-    const day = req.query.day ? z.iso.date().parse(req.query.day) : currentDay;
+    const day = query.day ?? currentDay;
     if (day < MIN_DAILY_LEADERBOARD_DATE || day > currentDay) {
       throw new HttpError(400, "VALIDATION_FAILED");
     }
@@ -370,21 +378,20 @@ cardStatsRouter.use((req, _res, next) => (req.query.variant === 'card-link' ? ne
 cardStatsRouter.get(
   '/me',
   rateLimit({ name: 'stats-entertainment', limit: 30, windowSeconds: 60, key: requestIdentity, failClosed: true }),
+  validateQuery(cardSummaryQuery),
   asyncHandler(async (req, res) => {
     const owner = requestOwner(req);
-    const parsed = cardSummaryQuery.safeParse(req.query);
-    if (!parsed.success) throw new HttpError(400, 'VALIDATION_FAILED');
-    res.json(await cardStats(owner, parsed.data.hand));
+    const { hand } = getValidatedQuery<z.infer<typeof cardSummaryQuery>>(req);
+    res.json(await cardStats(owner, hand));
   }),
 );
 cardStatsRouter.get(
   '/replays',
   rateLimit({ name: 'stats-entertainment-replays', limit: 60, windowSeconds: 60, key: requestIdentity, failClosed: true }),
+  validateQuery(cardReplayListQuery),
   asyncHandler(async (req, res) => {
     const owner = requestOwner(req);
-    const parsed = cardReplayListQuery.safeParse(req.query);
-    if (!parsed.success) throw new HttpError(400, 'VALIDATION_FAILED');
-    const { hand, scene, page } = parsed.data;
+    const { hand, scene, page } = getValidatedQuery<z.infer<typeof cardReplayListQuery>>(req);
     res.json(await cardReplays(owner, { variant: hand, scene, page }));
   }),
 );

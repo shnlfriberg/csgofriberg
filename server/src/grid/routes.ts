@@ -216,10 +216,22 @@ gridAdmin.post(
   '/media',
   validateBody(z.object({ content: z.base64().min(4).max(2700000) })),
   asyncHandler(async (req, res) => {
-    const bytes = await sharp(Buffer.from(req.body.content, 'base64'), { limitInputPixels: 12000000 })
-      .resize({ width: 240, height: 240, fit: 'inside', withoutEnlargement: true })
-      .webp({ quality: 85 })
-      .toBuffer();
+    const raw = Buffer.from(req.body.content, 'base64');
+    let bytes: Buffer;
+    try {
+      const image = sharp(raw, { limitInputPixels: 12000000, animated: false });
+      const meta = await image.metadata();
+      if (!meta.format || !['jpeg', 'png', 'webp'].includes(meta.format)) {
+        throw new HttpError(400, 'VALIDATION_FAILED');
+      }
+      bytes = await image
+        .resize({ width: 240, height: 240, fit: 'inside', withoutEnlargement: true })
+        .webp({ quality: 85 })
+        .toBuffer();
+    } catch (error) {
+      if (error instanceof HttpError) throw error;
+      throw new HttpError(400, 'VALIDATION_FAILED');
+    }
     const hash = createHash('sha256').update(bytes).digest('hex');
     await db('grid_media').insert({ hash, bytes }).onConflict('hash').ignore();
     res.json({ hash });

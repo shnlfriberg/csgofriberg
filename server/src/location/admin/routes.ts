@@ -17,6 +17,7 @@ import { validateQuery, validateParams } from '../../middleware/common';
 import { locationMetrics, observeMetric } from '../metrics';
 import { imageBudget, imageRequestBudget } from '../workBudget';
 import { assetInventory } from '../assetInventory';
+import { jsonTextExpr } from '../../db/dialect';
 import { db } from '../../db/knex';
 import { questionQuery, queryQuestions } from './questionQuery';
 import { listMergePoints, mergePoints, mergePointQuery, mergePointsSchema } from './pointMerge';
@@ -163,9 +164,7 @@ adminLocationRoutes.get(
 );
 adminLocationRoutes.get('/questions', validateQuery(questionQuery), asyncHandler(async (req, res) => res.json(await queryQuestions(req.query as any))));
 adminLocationRoutes.get('/questions/pending', asyncHandler(async (_req, res) => {
-  const versionExpr = db.client.config.client === 'pg'
-    ? "cast(payload::jsonb ->> 'version' as integer) as version"
-    : "json_extract(payload, '$.version') as version";
+  const versionExpr = `${jsonTextExpr(db, 'payload', 'version', 'integer')} as version`;
   const rows = await db('location_questions')
     .whereIn('status', ['draft', 'review'])
     .orderBy('id')
@@ -177,7 +176,7 @@ adminLocationRoutes.get('/questions/:id', validateParams(locationIdParams), asyn
   const row = await db('location_questions').where({ id: req.params.id }).first('payload');
   if (!row) throw new HttpError(404, 'LOCATION_QUESTION_NOT_FOUND');
   const question = JSON.parse(row.payload);
-  const world = db.client.config.client === 'pg' ? "payload::jsonb ->> 'world'" : "json_extract(payload, '$.world')";
+  const world = jsonTextExpr(db, 'payload', 'world');
   const reference = await db('location_questions').where({ map_id: question.mapId, point_id: question.capturePointId }).whereNot({ id: question.id }).whereRaw(`${world} is not null`).orderBy('id').first('payload');
   res.json({ question, reference: reference ? JSON.parse(reference.payload) : null });
 }));

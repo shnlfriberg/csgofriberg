@@ -15,6 +15,7 @@ import {
   type Scene,
   type Variant,
 } from "@friberg/card-link-core";
+import { isPg, withShareLock } from '../db/dialect';
 import { db } from "../db/knex";
 import { HttpError } from "../middleware/common";
 import { activeGraph, loadGraph, selectQuestions } from "./graphs";
@@ -308,8 +309,7 @@ export async function createMatch(
     if (daily) g = await loadGraph(JSON.parse(daily.payload)[0].graphVersion);
   }
   return transaction(async (trx) => {
-    const catQuery = trx("card_catalog").where({ id: 1 });
-    if (trx.client.config.client === "pg") catQuery.forShare();
+    const catQuery = withShareLock(trx, trx("card_catalog").where({ id: 1 }));
     const currentCatalog = await catQuery.first();
     if (!currentCatalog) throw new HttpError(503, "CARD_NOT_READY");
     const create = async () => {
@@ -385,7 +385,7 @@ export async function readSnapshot(id: string) {
       rows: await rowsFor(trx, id),
     };
   };
-  return db.client.config.client === 'pg'
+  return isPg(db)
     ? db.transaction(read, { isolationLevel: 'repeatable read' })
     : db.transaction(read);
 }
@@ -880,8 +880,7 @@ export async function rematchMatch(id: string, owner: Owner | null, wanted?: boo
       const previous = JSON.stringify(m.rematch);
       m.rematch = voteRematch(m.rematch, keys, owner?.key, wanted);
       if (rematchUnanimous(m.rematch)) {
-        const catQuery = trx('card_catalog').where({ id: 1 });
-        if (trx.client.config.client === 'pg') catQuery.forShare();
+        const catQuery = withShareLock(trx, trx('card_catalog').where({ id: 1 }));
         const catalog = await catQuery.first();
         requireScene(catalog ?? {}, 'friend');
         const g = await loadGraph(catalog.graph_version, trx);

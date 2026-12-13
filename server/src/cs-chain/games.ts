@@ -1,13 +1,14 @@
 import type { Knex } from 'knex';
 import { randomUUID, randomInt } from 'node:crypto';
 import { z } from 'zod';
+import { isPg, withShareLock } from '../db/dialect';
 import { db } from '../db/knex';
 import { HttpError } from '../middleware/common';
 import { transaction, lockRow, fingerprint, onCommit } from '../db/transaction';
 import type { SoloVariantAdapter } from '../services/soloGames';
 import { withKeyLock } from '../services/keyLock';
 import { buildCatalog, drawTopic, MIN_PEOPLE, readCatalog, type Catalog } from './catalog';
-import { LOCAL_ID_MIN } from '../grid/directory';
+import { LOCAL_ID_MIN } from '../services/gridRosterSource';
 import { onPlayerListChanged } from '../services/playerCache';
 import { invalidateChainPersonalStats } from './stats';
 import {
@@ -89,7 +90,7 @@ export async function eligibility(k: Knex, lock = false) {
       this.whereNull('a.id').orWhere('a.enabled', true);
     })
     .select('p.id', 'e.generation', 'a.generation as gridGeneration');
-  if (lock && k.client.config.client === 'pg') query.forShare('p');
+  if (lock) withShareLock(k, query, 'p');
   const rows = await query;
   const enabled = new Map<number, number>(
     rows.map((p) => [Number(p.id), Number(p.generation ?? 0) + Number(p.gridGeneration ?? 0)]),
@@ -109,12 +110,12 @@ export async function createGame(
   previous?: { family: string; first: number },
 ) {
   const ptrQuery = k('chain_catalog').where({ id: 1 });
-  if (k.isTransaction && k.client.config.client === 'pg') ptrQuery.forShare();
+  if (k.isTransaction) withShareLock(k, ptrQuery);
   const ptr = await ptrQuery.first('version');
   if (!ptr?.version) throw new HttpError(503, 'CHAIN_NO_TOPIC');
   const rules = await readCatalog(k, ptr.version);
   const gridQuery = k('grid_catalog').where({ id: 1 });
-  if (k.isTransaction && k.client.config.client === 'pg') gridQuery.forShare();
+  if (k.isTransaction) withShareLock(k, gridQuery);
   const gridPtr = await gridQuery.first('version');
   const published = new Set(rules.topics.filter((t) => t.enabled).map((t) => t.key));
   const enabled = await eligibility(k, Boolean(k.isTransaction));
@@ -292,9 +293,9 @@ async function activeGameState(
   const storedRoster = (await readActiveChainRoster(active.id)) ?? [];
   let roster: RosterItem[] = [];
   if (!p.end) {
-    if (guess && k.isTransaction && k.client.config.client === 'pg') {
-      await k('players').where({ id: guess.playerId }).forShare().first('id');
-      await k('grid_player_access').where({ id: guess.playerId }).forShare().first('id');
+    if (guess && k.isTransaction && isPg(k)) {
+      await withShareLock(k, k('players').where({ id: guess.playerId })).first('id');
+      await withShareLock(k, k('grid_player_access').where({ id: guess.playerId })).first('id');
     }
     roster = await eligibleRoster(k, storedRoster);
   }
@@ -486,9 +487,9 @@ async function sqlGameState(k: Knex, id: string, owner: string | null, guess?: G
     const p: Position = JSON.parse(g.payload);
     let roster: RosterItem[] = [];
     if (!p.end) {
-      if (guess && trx.client.config.client === 'pg') {
-        await trx('players').where({ id: guess.playerId }).forShare().first('id');
-        await trx('grid_player_access').where({ id: guess.playerId }).forShare().first('id');
+      if (guess && isPg(trx)) {
+        await withShareLock(trx, trx('players').where({ id: guess.playerId })).first('id');
+        await withShareLock(trx, trx('grid_player_access').where({ id: guess.playerId })).first('id');
       }
       roster = await eligibleRoster(trx, p.roster);
     }

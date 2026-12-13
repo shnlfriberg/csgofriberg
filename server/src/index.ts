@@ -12,7 +12,7 @@ import { createAdapter } from '@socket.io/redis-adapter';
 import { config, validateProductionConfig } from './config';
 import { assertDatabaseReady } from './db/ready';
 import { db } from './db/knex';
-import { errorHandler } from './middleware/common';
+import { errorHandler, requestContext } from './middleware/common';
 import authRoutes from './routes/auth';
 import playerRoutes, { playerPhotos } from './routes/players';
 import gameRoutes from './routes/game';
@@ -43,6 +43,7 @@ import runtimeConfigRoutes from './routes/runtimeConfig';
 import healthRoutes from './routes/health';
 import dailyChallengeRoutes from './routes/dailyChallenge';
 import { startLeasedWorker } from './rooms/kernel/lease';
+import { pruneExpiredAuthTokens } from './services/authTokenCleanup';
 import { expireLegacyCacheGenerations } from './services/queryCache';
 import { requireAllowedBrowserOrigin } from './middleware/browserOrigin';
 import { closeRejectedBody } from './middleware/rejectUnreadBody';
@@ -56,6 +57,17 @@ const GEETEST_API_ORIGIN = 'https://gcaptcha4.geetest.com';
 const GEETEST_FALLBACK_API_ORIGIN = 'https://api.geetest.com';
 const GEETEST_GEEVISIT_ORIGIN = 'https://gcaptcha4.geevisit.com';
 const GEETEST_GSENSEBOT_ORIGIN = 'https://gcaptcha4.gsensebot.com';
+
+process.once('uncaughtException', (error, origin) => {
+  console.error('[server:uncaught-exception]', {
+    origin,
+    name: error?.name ?? 'Error',
+    message: error?.message ?? String(error),
+    stack: error?.stack ?? null,
+    pid: process.pid,
+  });
+  process.exit(1);
+});
 
 process.on('unhandledRejection', (reason) => {
   if (isRedisTimeoutError(reason)) {
@@ -104,6 +116,7 @@ async function main() {
 
   const app = express();
   let shuttingDown = false;
+  app.use(requestContext);
   app.use(closeRejectedBody);
   app.use(recordHttpTraffic);
   app.set('trust proxy', config.trustProxy ? 1 : false);
@@ -292,6 +305,7 @@ async function main() {
   const moduleSocketStops = GAME_MODULES.flatMap((mod) => (mod.setupSocket ? [mod.setupSocket(io)] : []));
   const moduleWorkers = GAME_MODULES.flatMap((mod) => (mod.startWorkers ? mod.startWorkers() : []));
   const stopLegacyCacheGc = startLeasedWorker('query-cache-legacy-gc', 60_000, expireLegacyCacheGenerations);
+  const stopAuthTokenCleanup = startLeasedWorker('auth-token-cleanup', 600_000, () => pruneExpiredAuthTokens(db));
 
   server.listen(config.port, () => {
     console.log(`[server] 弗一把服务已启动: http://localhost:${config.port}`);
@@ -314,6 +328,8 @@ async function main() {
       );
       await withTimeout(stopLegacyCacheGc(), SHUTDOWN_TIMEOUT_MS, () => undefined)
         .catch((err) => console.error('[shutdown:query-cache-legacy-gc]', err));
+      await withTimeout(stopAuthTokenCleanup(), SHUTDOWN_TIMEOUT_MS, () => undefined)
+        .catch((err) => console.error('[shutdown:auth-token-cleanup]', err));
       for (const stopModuleSocket of moduleSocketStops) {
         await stopModuleSocket();
       }

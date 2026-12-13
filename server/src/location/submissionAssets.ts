@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import type { Knex } from 'knex';
+import { config } from '../config';
 import { db } from '../db/knex';
 import { HttpError } from '../middleware/common';
 import { assetDirectory, assetPath } from './assets';
@@ -11,16 +12,7 @@ import { chargeImageInput, storageLimits, assertStorageRoom, recordDirectoryByte
 import { withKeyLock } from './lock';
 import { processSubmissionImage } from './submissionImage';
 
-const positive = (name: string, fallback: number) => {
-  const value = Number(process.env[name]);
-  return Number.isSafeInteger(value) && value > 0 ? value : fallback;
-};
-export const submissionLimits = {
-  totalPending: positive('LOCATION_SUBMISSION_MAX_PENDING', 1000),
-  privateBytes: positive('LOCATION_SUBMISSION_MAX_BYTES', 512 * 1024 ** 2),
-  ownerDaily: positive('LOCATION_SUBMISSION_OWNER_DAILY', 60),
-  totalDaily: positive('LOCATION_SUBMISSION_TOTAL_DAILY', 1000),
-};
+export const submissionLimits = { ...config.storage.locationSubmissionLimits };
 // Deliberately outside express.static(assetDirectory); follows isolated test assets.
 export const submissionAssetDirectory = `${assetDirectory}.submissions`;
 const stageGrace = 60 * 60 * 1000;

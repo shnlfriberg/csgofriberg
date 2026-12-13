@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Knex } from 'knex';
 import { z } from 'zod';
+import { isPg, withUpdateLock } from '../db/dialect';
 import { db } from '../db/knex';
 import { fingerprint, lockRow, transaction } from '../db/transaction';
 import { HttpError } from '../middleware/common';
@@ -153,10 +154,16 @@ export async function beginNewsImport(actor: string, revision: number, mode: z.i
   return transaction(async (trx) => {
     checkRevision(await activePointer(trx), revision);
     const now = Date.now();
-    let expired = trx<ImportRow>('timeline_news_versions')
-      .whereIn('status', ['uploading', 'prepared', 'noop']).andWhere('expires_at', '<', now)
-      .select('version').orderBy('expires_at').limit(20);
-    if (trx.client.config.client === 'pg') expired = expired.forUpdate().skipLocked();
+    const expired = withUpdateLock(
+      trx,
+      trx<ImportRow>('timeline_news_versions')
+        .whereIn('status', ['uploading', 'prepared', 'noop'])
+        .andWhere('expires_at', '<', now)
+        .select('version')
+        .orderBy('expires_at')
+        .limit(20),
+      { skipLocked: true },
+    );
     for (const row of await expired) await clearImport(trx, row.version, true);
     await trx('timeline_news_versions').insert({
       version, actor, status: 'uploading', base_revision: revision, import_mode: mode,
@@ -368,7 +375,7 @@ export async function listNewsRows(filter: Filter) {
   const cards = filter.scope === 'playable' ? await playableNewsCards(db) : null;
   if (cards) {
     // A bound JSON array avoids the SQLite variable limit on large editions.
-    const ids = (values: number[]) => db.raw(db.client.config.client === 'pg'
+    const ids = (values: number[]) => db.raw(isPg(db)
       ? 'select cast(value as integer) from jsonb_array_elements_text(?::jsonb)'
       : 'select cast(value as integer) from json_each(?)', [JSON.stringify(values)]);
     query.whereRaw('news_id in (?)', [ids([...cards.keys()])]);

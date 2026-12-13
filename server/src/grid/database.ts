@@ -5,6 +5,7 @@ import type { Knex } from 'knex';
 import { Router } from 'express';
 import sharp from 'sharp';
 import { z } from 'zod';
+import { withShareLock } from '../db/dialect';
 import { fingerprint, lockRow, transaction } from '../db/transaction';
 import { asyncHandler, HttpError, validateBody } from '../middleware/common';
 import { activateEdition, editionSchema, readEdition, type Edition, type Fact } from './catalog';
@@ -45,8 +46,8 @@ async function current(
   if (lock === 'update') {
     ptr = await lockRow(k, 'grid_catalog', { id: 1 });
   } else {
-    let query = k('grid_catalog').where({ id: 1 });
-    if (lock === 'share' && k.client.config.client === 'pg') query = query.forShare();
+    const query = k('grid_catalog').where({ id: 1 });
+    if (lock === 'share') withShareLock(k, query);
     ptr = await query.first();
   }
   if (expected !== undefined && ptr.revision !== expected) throw new HttpError(409, 'STALE_ROUND');

@@ -1,6 +1,4 @@
-import { summary as timelineSummary } from '../timeline-sort/stats';
-import { career as chainCareer } from '../cs-chain/stats';
-import { career as gridCareer } from '../grid/stats';
+import { GAME_MODULES } from '../games/registry';
 import { db } from '../db/knex';
 import { StoredIdentity } from './roomStore';
 import { cached } from './queryCache';
@@ -157,11 +155,12 @@ async function loadPlayerPerformance(identity: StoredIdentity) {
       ? wonRoundGuesses.reduce((sum, count) => sum + count, 0) / wonRoundGuesses.length
       : null;
 
-  const [timeline, grid, chain] = await Promise.all([timelineSummary(identity.key), gridCareer(identity.key), chainCareer(identity.key)]);
+  const moduleParts = await Promise.all(
+    GAME_MODULES.flatMap((mod) => (mod.playerPerformance ? [mod.playerPerformance(db, identity.key)] : [])),
+  );
+  const moduleStats = Object.assign({}, ...moduleParts);
   return {
-    ...(timeline.completed || timeline.abandoned ? {timeline} : {}),
-    ...(Object.values(chain).some(scene=>scene.played) ? {chain} : {}),
-    ...(grid.personal.played ? { grid: grid.personal } : {}),
+    ...moduleStats,
     single: summary(single, true),
     multi: {
       ...summary(multi, false),

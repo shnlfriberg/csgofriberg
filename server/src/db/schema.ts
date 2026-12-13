@@ -1,4 +1,5 @@
 import { Knex } from 'knex';
+import { indexConcurrently, isPg } from './dialect';
 import { ensureExternalSubmissionSchema } from './externalSubmissionSchema';
 import { db } from './knex';
 import { DIFFICULTY_LEVELS } from '../difficulties';
@@ -87,7 +88,7 @@ export async function ensureSchema(instance: Knex = db): Promise<void> {
   if (await instance.schema.hasColumn('guest_accounts', 'matchmaking_restricted')) {
     await instance.schema.alterTable('guest_accounts', (t) => t.dropColumn('matchmaking_restricted'));
   }
-  const usersIndexConcurrently = instance.client.config.client === 'pg' ? ' concurrently' : '';
+  const usersIndexConcurrently = indexConcurrently(instance);
   await instance.raw(
     `create index${usersIndexConcurrently} if not exists "users_display_id_idx" on "users" ("display_id")`
   );
@@ -107,7 +108,7 @@ export async function ensureSchema(instance: Knex = db): Promise<void> {
       t.timestamp('created_at').notNullable().defaultTo(instance.fn.now());
     });
   }
-  const apiTokensIndexConcurrently = instance.client.config.client === 'pg' ? ' concurrently' : '';
+  const apiTokensIndexConcurrently = indexConcurrently(instance);
   await instance.raw(
     `create index${apiTokensIndexConcurrently} if not exists "api_tokens_owner_created_idx" on "api_tokens" ("created_by_user_id", "created_at")`
   );
@@ -139,7 +140,7 @@ export async function ensureSchema(instance: Knex = db): Promise<void> {
       t.boolean('is_enabled').notNullable().defaultTo(true);
     });
   }
-  if (instance.client.config.client === 'pg') {
+  if (isPg(instance)) {
     await instance.raw('create extension if not exists pg_trgm');
     await instance.raw(
       'create index if not exists "players_nickname_trgm_idx" on "players" using gin ("nickname" gin_trgm_ops)'
@@ -411,7 +412,7 @@ export async function ensureSchema(instance: Knex = db): Promise<void> {
   await instance.raw(
     'create index if not exists "match_reports_status_created_idx" on "match_reports" ("status", "created_at")'
   );
-  const matchReportsIndexConcurrently = instance.client.config.client === 'pg' ? ' concurrently' : '';
+  const matchReportsIndexConcurrently = indexConcurrently(instance);
   await instance.raw(
     `create index${matchReportsIndexConcurrently} if not exists "match_reports_reported_status_idx" on "match_reports" ("reported_key", "status")`
   );
@@ -442,7 +443,7 @@ export async function ensureSchema(instance: Knex = db): Promise<void> {
     'create index if not exists "report_whitelist_created_idx" on "report_whitelist" ("created_at")'
   );
 
-  if (instance.client.config.client === 'pg') {
+  if (isPg(instance)) {
     await instance.raw(
       'alter table "match_records" alter column "room_id" type varchar(64)'
     );
@@ -470,12 +471,12 @@ export async function ensureSchema(instance: Knex = db): Promise<void> {
   ] as const;
   for (const [name, columns] of firstGuessIndexes) {
     const quotedColumns = columns.map((column) => `\"${column}\"`).join(', ');
-    const concurrently = instance.client.config.client === 'pg' ? ' concurrently' : '';
+    const concurrently = indexConcurrently(instance);
     await instance.raw(
       `create index${concurrently} if not exists \"${name}\" on \"games\" (${quotedColumns})`
     );
   }
-  const statsIndexConcurrently = instance.client.config.client === 'pg' ? ' concurrently' : '';
+  const statsIndexConcurrently = indexConcurrently(instance);
   await instance.raw(
     `create index${statsIndexConcurrently} if not exists "games_stats_covering_idx" on "games" ("variant", "mode", "status", "user_id", "guess_count", "question_count")`
   );
@@ -489,9 +490,6 @@ export async function ensureSchema(instance: Knex = db): Promise<void> {
     `create index${statsIndexConcurrently} if not exists "games_guest_stats_covering_idx" on "games" ("guest_key", "variant", "mode", "status", "guess_count", "question_count", "first_guess_player_id")`
   );
 
-  await instance.raw(
-    'create unique index if not exists "match_records_room_id_unique" on "match_records" ("room_id")'
-  );
   await instance.raw(
     'create index if not exists "match_records_created_at_idx" on "match_records" ("created_at", "id")'
   );
@@ -593,7 +591,7 @@ export async function ensureSchema(instance: Knex = db): Promise<void> {
     await instance.schema.alterTable('daily_challenge_attempts', (t) => {
       t.integer('solve_order').nullable();
     });
-    if (instance.client.config.client === 'pg') {
+    if (isPg(instance)) {
       await instance.raw(`
         with ranked as (
           select

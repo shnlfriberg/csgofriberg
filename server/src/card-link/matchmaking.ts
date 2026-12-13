@@ -1,6 +1,7 @@
 import type { Knex } from "knex";
 import { identityKeys } from "./claims";
 import type { Variant } from "@friberg/card-link-core";
+import { isPg, withShareLock } from '../db/dialect';
 import { db } from "../db/knex";
 import { HttpError } from "../middleware/common";
 import { assertRankedEligible } from "../services/matchmakingRestriction";
@@ -45,11 +46,10 @@ export async function queueMatch(owner: Owner, variant: Variant) {
   await assertFreeSeat(owner);
   let g = await activeGraph();
   return transaction(async (trx) => {
-    if (trx.client.config.client === 'pg') {
+    if (isPg(trx)) {
       await trx.raw('SELECT pg_advisory_xact_lock(?)', [CARD_QUEUE_LOCK_ID]);
     }
-    const catQuery = trx('card_catalog').where({ id: 1 });
-    if (trx.client.config.client === 'pg') catQuery.forShare();
+    const catQuery = withShareLock(trx, trx('card_catalog').where({ id: 1 }));
     const catalog = await catQuery.first();
     if (!catalog) throw new HttpError(503, 'CARD_NOT_READY');
     if (g.data.version !== catalog.graph_version)

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ENTERTAINMENT_SOLO_VARIANT_DEFINITIONS } from '../games/soloDefinitions';
 
 /**
  * Server-side capability registry for room game modes.
@@ -129,21 +130,7 @@ export function listSingleGameVariants() {
  */
 export const SOLO_GAME_VARIANT_DEFINITIONS = {
   ...SINGLE_GAME_VARIANT_DEFINITIONS,
-  'cs-chain': { key:'cs-chain',engine:'player-chain',target:'topic',difficultyScoped:false },
-  grid: { key:'grid',engine:'player-grid',target:'cells',difficultyScoped:false },
-  'timeline-sort': { key: 'timeline-sort', engine: 'event-order', target: 'events', difficultyScoped: true },
-  location: {
-    key: 'location',
-    engine: 'location-guess',
-    target: 'location',
-    difficultyScoped: true,
-  },
-  'card-link': {
-    key: 'card-link',
-    engine: 'card-chain',
-    target: 'player-chain',
-    difficultyScoped: true,
-  },
+  ...ENTERTAINMENT_SOLO_VARIANT_DEFINITIONS,
 } as const;
 
 export type SoloGameVariant = keyof typeof SOLO_GAME_VARIANT_DEFINITIONS;

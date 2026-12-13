@@ -1,3 +1,4 @@
+import { config } from '../../config';
 import { instanceId, instanceStartedAt } from './instance';
 
 /**
@@ -8,7 +9,7 @@ import { instanceId, instanceStartedAt } from './instance';
 const counters = new Map<string, number>();
 const samples = new Map<string, number[]>();
 const SAMPLE_LIMIT = 256;
-const BYTE_SAMPLE_EVERY = Math.max(1, Number(process.env.ROOM_KERNEL_BYTE_SAMPLE ?? 16) || 16);
+const BYTE_SAMPLE_EVERY = config.metrics.roomKernelByteSample;
 let byteTick = 0;
 
 export function countKernel(name: string, value = 1): void {

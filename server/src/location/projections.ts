@@ -1,4 +1,5 @@
 import type { Knex } from 'knex';
+import { isPg, jsonTextExpr, type JsonCastType } from '../db/dialect';
 
 // Additive read models. JSON remains the lossless source for existing records.
 const fields: Record<string, Record<string, [string, string]>> = {
@@ -16,7 +17,7 @@ const fields: Record<string, Record<string, [string, string]>> = {
 };
 
 export async function ensureLocationProjections(db: Knex) {
-  const pg = db.client.config.client === 'pg';
+  const pg = isPg(db);
   for (const [table, columns] of Object.entries(fields)) {
     let added = false;
     for (const [name, [, type]] of Object.entries(columns)) {
@@ -24,9 +25,8 @@ export async function ensureLocationProjections(db: Knex) {
       await db.schema.alterTable(table, t => { t.specificType(name, pg && type === 'real' ? 'double precision' : type).nullable(); });
       added = true;
     }
-    const extract = (path: string, type: string, prefix = '') => pg
-      ? `cast(${prefix}payload::jsonb ->> '${path}' as ${type === 'real' ? 'double precision' : type})`
-      : `json_extract(${prefix}payload, '$.${path}')`;
+    const extract = (path: string, type: string, prefix = '') =>
+      jsonTextExpr(db, `${prefix}payload`, path, (type === 'real' ? 'double precision' : type) as JsonCastType);
     const assignments = (prefix = '') => Object.entries(columns).map(([name, [path, type]]) =>
       `${name} = ${extract(path, type, prefix)}`).join(', ');
     // Only projection columns are updated during backfill, never payload or history.

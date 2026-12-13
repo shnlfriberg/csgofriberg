@@ -4,17 +4,7 @@ import { config } from '../config';
 import { redis, redisKey } from '../redis';
 import { HttpError } from '../middleware/common';
 
-const configured = (name: string, fallback: number) => {
-  const value = Number(process.env[name]);
-  return Number.isSafeInteger(value) && value > 0 ? value : fallback;
-};
-export const storageLimits = {
-  assets: configured('LOCATION_ASSET_MAX_BYTES', 20 * 1024 ** 3),
-  stages: configured('LOCATION_STAGE_MAX_BYTES', 8 * 1024 ** 3),
-  ownerStages: configured('LOCATION_OWNER_STAGE_MAX_BYTES', 4 * 1024 ** 3),
-  hourlyInput: configured('LOCATION_UPLOAD_HOURLY_BYTES', 128 * 1024 ** 2),
-  minimumFree: configured('LOCATION_UPLOAD_MIN_FREE_BYTES', 256 * 1024 ** 2),
-};
+export const storageLimits = { ...config.storage.locationLimits };
 const local = new Map<string, { bytes: number; until: number }>();
 const DIRECTORY_BYTES_TTL_MS = 60_000;
 const MAX_DIRECTORY_CACHE = 64;

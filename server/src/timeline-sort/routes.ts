@@ -2,14 +2,20 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { config } from '../config';
 import { optionalAuth, requireAuth, requireAdmin } from '../middleware/auth';
-import { asyncHandler, HttpError, validateBody, validateParams, validateQuery } from '../middleware/common';
+import {
+  asyncHandler,
+  getValidatedQuery,
+  HttpError,
+  validateBody,
+  validateParams,
+  validateQuery,
+} from '../middleware/common';
 import { rateLimit, requestIdentity } from '../middleware/rateLimit';
 import { requestOwner } from '../middleware/identity';
 import { transaction } from '../db/transaction';
 import { db } from '../db/knex';
 import { createByteLruCache } from '../services/byteLruCache';
-import { cached, invalidateCached } from '../services/queryCache';
-import { RUNTIME_CONFIG_MODES_CACHE_KEY } from '../routes/runtimeConfig';
+import { cached, invalidateCached, RUNTIME_CONFIG_MODES_CACHE_KEY } from '../services/queryCache';
 import { storeThumbnail, checkReferences } from './media';
 import { availability } from './features';
 import { career } from './career';
@@ -139,7 +145,7 @@ timelineRoutes.get(
   validateQuery(boardQuery),
   asyncHandler(async (req, res) => {
     if (!config.showLeaderboard) throw new HttpError(404, 'FEATURE_DISABLED');
-    const { day, mode, hand } = boardQuery.parse(req.query);
+    const { day, mode, hand } = getValidatedQuery<z.infer<typeof boardQuery>>(req);
     const currentDay = today();
     const targetDay = day ?? currentDay;
     if (targetDay < MIN_DAILY_BOARD_DATE || targetDay > currentDay) {
@@ -177,14 +183,14 @@ timelineStats.get(
   '/me',
   validateQuery(filters),
   asyncHandler(async (req, res) => {
-    res.json(await statistics(requestOwner(req).key, filters.parse(req.query)));
+    res.json(await statistics(requestOwner(req).key, getValidatedQuery<z.infer<typeof filters>>(req)));
   }),
 );
 timelineStats.get(
   '/replays',
   validateQuery(replayFilters),
   asyncHandler(async (req, res) => {
-    const query = replayFilters.parse(req.query);
+    const query = getValidatedQuery<z.infer<typeof replayFilters>>(req);
     res.json(await replays(requestOwner(req).key, query, query.page));
   }),
 );

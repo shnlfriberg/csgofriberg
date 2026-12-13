@@ -1,6 +1,7 @@
 import dotenv from 'dotenv';
 import path from 'path';
 import crypto from 'crypto';
+import { z } from 'zod';
 import { resolveUmamiConfig } from './services/umami';
 
 const repoEnvPath = path.resolve(__dirname, '../../.env');
@@ -9,19 +10,68 @@ const repoEnvPath = path.resolve(__dirname, '../../.env');
 // fill their missing SMTP/API settings from a maintainer's real .env file.
 if (process.env.NODE_ENV !== 'test') dotenv.config({ path: repoEnvPath });
 
-const configuredJwtSecret = process.env.JWT_SECRET?.trim();
-const configuredGuestIdSalt = process.env.GUEST_ID_SALT?.trim();
+const dbClientSchema = z.enum(['sqlite', 'pg']);
+const trimmedNonEmpty = z.string().trim().min(1);
+const finiteNumberSchema = z.string().trim().min(1).transform(Number).pipe(z.number().finite());
+const integerSchema = z.string().trim().min(1).transform(Number).pipe(z.number().int());
+const positiveSafeIntSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .transform(Number)
+  .pipe(z.number().int().positive().max(Number.MAX_SAFE_INTEGER));
+
+function parseIntEnv(
+  raw: string | undefined,
+  fallback: number,
+  bounds?: { min?: number; max?: number; rejectOutOfRange?: boolean }
+): number {
+  const parsed = integerSchema.safeParse(raw);
+  if (!parsed.success) return fallback;
+  let value = parsed.data;
+  if (bounds?.rejectOutOfRange) {
+    if ((bounds.min !== undefined && value < bounds.min) || (bounds.max !== undefined && value > bounds.max)) {
+      return fallback;
+    }
+    return value;
+  }
+  if (bounds?.min !== undefined) value = Math.max(bounds.min, value);
+  if (bounds?.max !== undefined) value = Math.min(bounds.max, value);
+  return value;
+}
+
+function parseNumberEnv(
+  raw: string | undefined,
+  fallback: number,
+  bounds?: { min?: number; max?: number }
+): number {
+  const parsed = finiteNumberSchema.safeParse(raw);
+  if (!parsed.success) return fallback;
+  let value = parsed.data;
+  if (bounds?.min !== undefined) value = Math.max(bounds.min, value);
+  if (bounds?.max !== undefined) value = Math.min(bounds.max, value);
+  return value;
+}
+
+function parsePositiveSafeIntEnv(raw: string | undefined, fallback: number): number {
+  const parsed = positiveSafeIntSchema.safeParse(raw);
+  return parsed.success ? parsed.data : fallback;
+}
+
+function parseOptionalStringEnv(raw: string | undefined): string | undefined {
+  const parsed = trimmedNonEmpty.safeParse(raw);
+  return parsed.success ? parsed.data : undefined;
+}
+
+const configuredDbClient = dbClientSchema.parse((process.env.DB_CLIENT || 'sqlite').trim());
+const configuredJwtSecret = parseOptionalStringEnv(process.env.JWT_SECRET);
+const configuredGuestIdSalt = parseOptionalStringEnv(process.env.GUEST_ID_SALT);
 const unsafeJwtSecrets = new Set(['dev-secret', 'change-me-in-production']);
 const jwtSecret = configuredJwtSecret || crypto.randomBytes(48).toString('base64url');
-const configuredPasswordWorkers = Number(process.env.PASSWORD_WORKERS || 2);
-const configuredPasswordQueueLimit = Number(process.env.PASSWORD_QUEUE_LIMIT || 64);
-const configuredBcryptRounds = Number(process.env.BCRYPT_ROUNDS || 10);
-const configuredAdminImportBodyLimitBytes = Number(
-  process.env.ADMIN_IMPORT_BODY_LIMIT_BYTES || 16 * 1024 * 1024
-);
-const configuredPowDifficulty = Number(process.env.POW_DIFFICULTY || 17);
-const configuredPowRegisterDifficulty = Number(
-  process.env.POW_REGISTER_DIFFICULTY || Math.min(24, configuredPowDifficulty + 2)
+const configuredPowDifficulty = parseIntEnv(process.env.POW_DIFFICULTY, 17);
+const configuredPowRegisterDifficulty = parseIntEnv(
+  process.env.POW_REGISTER_DIFFICULTY,
+  Math.min(24, configuredPowDifficulty + 2)
 );
 const configuredEmailAllowedSuffixes = (process.env.EMAIL_ALLOWED_SUFFIXES || '')
   .split(',')
@@ -31,9 +81,8 @@ const configuredDisplayIdForbiddenTokens = (process.env.DISPLAY_ID_FORBIDDEN_TOK
   .split(',')
   .map((token) => token.trim().toUpperCase())
   .filter(Boolean);
-const configuredCheatAnalysisTimeoutMs = Number(process.env.CHEAT_ANALYSIS_TIMEOUT_MS || 15_000);
-const configuredGeeTestCaptchaId = process.env.GEETEST_CAPTCHA_ID?.trim() || '';
-const configuredGeeTestPrivateKey = process.env.GEETEST_PRIVATE_KEY?.trim() || '';
+const configuredGeeTestCaptchaId = parseOptionalStringEnv(process.env.GEETEST_CAPTCHA_ID) || '';
+const configuredGeeTestPrivateKey = parseOptionalStringEnv(process.env.GEETEST_PRIVATE_KEY) || '';
 const invalidDisplayIdForbiddenToken = configuredDisplayIdForbiddenTokens.find(
   (token) => !/^[0-9A-Z]{2,5}$/.test(token)
 );
@@ -42,68 +91,58 @@ if (invalidDisplayIdForbiddenToken) {
 }
 
 export const config = {
-  port: Number(process.env.PORT || 3000),
+  port: parseIntEnv(process.env.PORT, 3000, { min: 0, max: 65535 }),
   jwtSecret,
   guestIdSalt: configuredGuestIdSalt || jwtSecret,
   displayIdForbiddenTokens: [...new Set(configuredDisplayIdForbiddenTokens)],
-  dbClient: (process.env.DB_CLIENT || 'sqlite') as 'sqlite' | 'pg',
+  dbClient: configuredDbClient,
   dbUrl: process.env.DB_URL || './data/csgofriberg.sqlite3',
-  dbPoolMin: Number(process.env.DB_POOL_MIN || 2),
-  dbPoolMax: Number(process.env.DB_POOL_MAX || 20),
-  dbAcquireTimeoutMs: Math.max(500, Number(process.env.DB_ACQUIRE_TIMEOUT_MS || 3000)),
+  dbPoolMin: parseIntEnv(process.env.DB_POOL_MIN, 2, { min: 0 }),
+  dbPoolMax: parseIntEnv(process.env.DB_POOL_MAX, 20, { min: 1 }),
+  dbAcquireTimeoutMs: parseNumberEnv(process.env.DB_ACQUIRE_TIMEOUT_MS, 3000, { min: 500 }),
   trustProxy: process.env.TRUST_PROXY === 'true',
   redisUrl: process.env.REDIS_URL || 'redis://127.0.0.1:6379',
   redisPrefix: process.env.REDIS_PREFIX || 'csgofriberg:',
   redisRequired: process.env.REDIS_REQUIRED === 'true',
-  redisCommandTimeoutMs: Number(process.env.REDIS_COMMAND_TIMEOUT_MS || 1500),
-  roomLockWaitMs: Math.max(
-    100,
-    Math.min(5_000, Number(process.env.ROOM_LOCK_WAIT_MS) || 1_000)
+  redisCommandTimeoutMs: parseNumberEnv(process.env.REDIS_COMMAND_TIMEOUT_MS, 1500, { min: 100 }),
+  roomLockWaitMs: parseNumberEnv(process.env.ROOM_LOCK_WAIT_MS, 1_000, { min: 100, max: 5_000 }),
+  passwordWorkers: parseIntEnv(process.env.PASSWORD_WORKERS, 2, { min: 1, max: 4 }),
+  passwordQueueLimit: parseIntEnv(process.env.PASSWORD_QUEUE_LIMIT, 64, { min: 8 }),
+  bcryptRounds: parseIntEnv(process.env.BCRYPT_ROUNDS, 10, { min: 10, max: 12 }),
+  adminImportBodyLimitBytes: parseIntEnv(
+    process.env.ADMIN_IMPORT_BODY_LIMIT_BYTES,
+    16 * 1024 * 1024,
+    { min: 64 * 1024, rejectOutOfRange: true }
   ),
-  passwordWorkers: Number.isInteger(configuredPasswordWorkers)
-    ? Math.max(1, Math.min(4, configuredPasswordWorkers))
-    : 2,
-  passwordQueueLimit: Number.isInteger(configuredPasswordQueueLimit)
-    ? Math.max(8, configuredPasswordQueueLimit)
-    : 64,
-  bcryptRounds: Number.isInteger(configuredBcryptRounds)
-    ? Math.max(10, Math.min(12, configuredBcryptRounds))
-    : 10,
-  adminImportBodyLimitBytes:
-    Number.isInteger(configuredAdminImportBodyLimitBytes) && configuredAdminImportBodyLimitBytes >= 64 * 1024
-      ? configuredAdminImportBodyLimitBytes
-      : 16 * 1024 * 1024,
   email: {
-    host: process.env.EMAIL_SMTP_HOST?.trim() || '',
-    port: Number(process.env.EMAIL_SMTP_PORT || 587),
+    host: parseOptionalStringEnv(process.env.EMAIL_SMTP_HOST) || '',
+    port: parseIntEnv(process.env.EMAIL_SMTP_PORT, 587, { min: 1, max: 65535 }),
     secure: process.env.EMAIL_SMTP_SECURE === 'true',
     startTls: process.env.EMAIL_SMTP_STARTTLS !== 'false',
-    username: process.env.EMAIL_SMTP_USERNAME?.trim() || '',
+    username: parseOptionalStringEnv(process.env.EMAIL_SMTP_USERNAME) || '',
     password: process.env.EMAIL_SMTP_PASSWORD || '',
-    from: process.env.EMAIL_FROM?.trim() || '',
+    from: parseOptionalStringEnv(process.env.EMAIL_FROM) || '',
     allowedSuffixes: configuredEmailAllowedSuffixes,
-    verifyTtlSeconds: Math.max(300, Number(process.env.EMAIL_VERIFY_TTL_SECONDS || 1800)),
+    verifyTtlSeconds: parseNumberEnv(process.env.EMAIL_VERIFY_TTL_SECONDS, 1800, { min: 300 }),
   },
   geetest: {
     enabled: Boolean(configuredGeeTestCaptchaId && configuredGeeTestPrivateKey),
     captchaId: configuredGeeTestCaptchaId,
     privateKey: configuredGeeTestPrivateKey,
-    validateUrl: process.env.GEETEST_VALIDATE_URL?.trim() || 'https://gcaptcha4.geetest.com/validate',
-    timeoutMs: Math.max(1_000, Math.min(10_000, Number(process.env.GEETEST_TIMEOUT_MS || 3_000))),
+    validateUrl: parseOptionalStringEnv(process.env.GEETEST_VALIDATE_URL) || 'https://gcaptcha4.geetest.com/validate',
+    timeoutMs: parseNumberEnv(process.env.GEETEST_TIMEOUT_MS, 3_000, { min: 1_000, max: 10_000 }),
   },
   cheatAnalysis: {
-    apiUrl: process.env.CHEAT_ANALYSIS_API_URL?.trim() || '',
-    apiToken: process.env.CHEAT_ANALYSIS_API_TOKEN?.trim() || '',
-    timeoutMs: Number.isFinite(configuredCheatAnalysisTimeoutMs)
-      ? Math.max(1_000, Math.min(30_000, configuredCheatAnalysisTimeoutMs))
-      : 15_000,
+    apiUrl: parseOptionalStringEnv(process.env.CHEAT_ANALYSIS_API_URL) || '',
+    apiToken: parseOptionalStringEnv(process.env.CHEAT_ANALYSIS_API_TOKEN) || '',
+    timeoutMs: parseNumberEnv(process.env.CHEAT_ANALYSIS_TIMEOUT_MS, 15_000, { min: 1_000, max: 30_000 }),
   },
-  disconnectForfeitMs: Math.max(100, Number(process.env.DISCONNECT_FORFEIT_MS || 30_000)),
+  disconnectForfeitMs: parseNumberEnv(process.env.DISCONNECT_FORFEIT_MS, 30_000, { min: 100 }),
   matchReadyTimeoutMs: 30_000,
   powDifficulty: configuredPowDifficulty,
   powRegisterDifficulty: configuredPowRegisterDifficulty,
-  powChallengeTtlSeconds: Number(process.env.POW_CHALLENGE_TTL_SECONDS || 120),
-  powTokenTtlSeconds: Number(process.env.POW_TOKEN_TTL_SECONDS || 600),
+  powChallengeTtlSeconds: parseIntEnv(process.env.POW_CHALLENGE_TTL_SECONDS, 120, { min: 1 }),
+  powTokenTtlSeconds: parseIntEnv(process.env.POW_TOKEN_TTL_SECONDS, 600, { min: 1 }),
   showLeaderboard: process.env.SHOW_LEADERBOARD !== 'false',
   /** Verified accounts may contribute; operators can close new uploads immediately. */
   locationSubmissionsEnabled: process.env.LOCATION_SUBMISSIONS_ENABLED !== 'false',
@@ -115,6 +154,47 @@ export const config = {
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean),
+  /**
+   * Typed live accessors for path/storage/telemetry env overrides.
+   * Getters read `process.env` dynamically so isolated integration tests that
+   * stub environment variables between test cases remain effective.
+   */
+  storage: {
+    get locationAssetDir(): string {
+      return path.resolve(
+        parseOptionalStringEnv(process.env.LOCATION_ASSET_DIR) ||
+          path.resolve(__dirname, '../../data/location-assets')
+      );
+    },
+    get locationLimits() {
+      return {
+        assets: parsePositiveSafeIntEnv(process.env.LOCATION_ASSET_MAX_BYTES, 20 * 1024 ** 3),
+        stages: parsePositiveSafeIntEnv(process.env.LOCATION_STAGE_MAX_BYTES, 8 * 1024 ** 3),
+        ownerStages: parsePositiveSafeIntEnv(process.env.LOCATION_OWNER_STAGE_MAX_BYTES, 4 * 1024 ** 3),
+        hourlyInput: parsePositiveSafeIntEnv(process.env.LOCATION_UPLOAD_HOURLY_BYTES, 128 * 1024 ** 2),
+        minimumFree: parsePositiveSafeIntEnv(process.env.LOCATION_UPLOAD_MIN_FREE_BYTES, 256 * 1024 ** 2),
+      };
+    },
+    get locationSubmissionLimits() {
+      return {
+        totalPending: parsePositiveSafeIntEnv(process.env.LOCATION_SUBMISSION_MAX_PENDING, 1000),
+        privateBytes: parsePositiveSafeIntEnv(process.env.LOCATION_SUBMISSION_MAX_BYTES, 512 * 1024 ** 2),
+        ownerDaily: parsePositiveSafeIntEnv(process.env.LOCATION_SUBMISSION_OWNER_DAILY, 60),
+        totalDaily: parsePositiveSafeIntEnv(process.env.LOCATION_SUBMISSION_TOTAL_DAILY, 1000),
+      };
+    },
+    get timelineFactCatalogPath(): string | undefined {
+      return parseOptionalStringEnv(process.env.TIMELINE_FACT_CATALOG_PATH);
+    },
+    get timelineFactReviewPath(): string {
+      return parseOptionalStringEnv(process.env.TIMELINE_FACT_REVIEW_PATH) || 'data/timeline-fact-reviews.sqlite3';
+    },
+  },
+  metrics: {
+    get roomKernelByteSample(): number {
+      return parseIntEnv(process.env.ROOM_KERNEL_BYTE_SAMPLE, 16, { min: 1 });
+    },
+  },
 };
 
 export function validateProductionConfig(): void {

@@ -3,6 +3,7 @@ import { evalCommandScript, redis, redisKey } from '../redis';
 
 const MAX_LOCAL_ENTRIES = 10_000;
 export const CACHE_GENERATION_TTL_SECONDS = 600;
+export const RUNTIME_CONFIG_MODES_CACHE_KEY = 'runtime-config:modes:v1';
 const STALE_L1_CAP_MS = 3_000;
 const REFRESH_LOCK_TTL_SECONDS = 30;
 const local = new Map<string, { value: unknown; expiresAt: number; staleUntil?: number }>();

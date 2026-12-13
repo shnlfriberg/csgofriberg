@@ -1,6 +1,7 @@
 import type { Server } from 'socket.io';
 import { z } from 'zod';
 import { db } from '../../db/knex';
+import { GAME_MODULES } from '../../games/registry';
 import { asyncHandler, HttpError } from '../../middleware/common';
 import { cached, invalidateCached } from '../../services/queryCache';
 import { publishResourceVersion } from '../../services/resourceVersion';
@@ -17,15 +18,23 @@ export const getAdminCounts = asyncHandler(async (_req, res) => {
     'admin:counts:v1',
     15,
     async () => {
-      const [reports, changes, submissions, careers, users, players] = await Promise.all([
+      const [reports, changes, users, players, ...moduleCountParts] = await Promise.all([
         countRows(db('match_reports').where('status', 'pending').count({ count: '*' }).first()),
         countRows(db('player_change_items').where('status', 'pending').count({ count: '*' }).first()),
-        countRows(db('location_submissions').count({ count: '*' }).first()),
-        countRows(db('card_career_reviews').whereIn('status', ['pending', 'conflict']).count({ count: '*' }).first()),
         countRows(db('users').count({ count: '*' }).first()),
         countRows(db('players').count({ count: '*' }).first()),
+        ...GAME_MODULES.flatMap((mod) => (mod.adminPendingCount ? [mod.adminPendingCount(db)] : [])),
       ]);
-      return { reports, changes, submissions, careers, users, players };
+      const moduleCounts: Record<string, number> = Object.assign({}, ...moduleCountParts);
+      return {
+        reports,
+        changes,
+        submissions: moduleCounts.submissions ?? 0,
+        careers: moduleCounts.careers ?? 0,
+        ...moduleCounts,
+        users,
+        players,
+      };
     },
     { localTtlMs: 3_000 }
   );

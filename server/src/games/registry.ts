@@ -12,6 +12,10 @@ import { startDailyScheduler } from '../services/dailyScheduler';
 import { ensureLocationPresenceIndex, locationPresenceKey } from '../services/locationPresence';
 import { startLeasedWorker } from '../rooms/kernel/lease';
 import { GAME_SCHEMAS, type GameModuleSchema } from './schemas';
+import {
+  ENTERTAINMENT_SOLO_VARIANT_DEFINITIONS,
+  type SoloGameVariantDefinition,
+} from './soloDefinitions';
 
 import locationRoutes, { adminLocationRoutes, locationStats } from '../location/routes';
 import locationSubmissionRoutes from '../location/submissionRoutes';
@@ -24,6 +28,7 @@ import { setupLocationSocket } from '../location/rooms';
 import { startLocationDailyScheduler } from '../location/dailyScheduler';
 
 import cardRoutes, { adminCardRoutes, cardStatsRouter } from '../card-link/routes';
+import { cachedCardConfig } from '../card-link/operations';
 import { cardSoloAdapter } from '../card-link/soloGame';
 import { claimCardResults } from '../card-link/claims';
 import { setupCardSocket } from '../card-link/socket';
@@ -33,6 +38,7 @@ import { catalogImportBytes } from '../timeline-sort/rules';
 import { timelineSolo } from '../timeline-sort/games';
 import { claimTimeline } from '../timeline-sort/claims';
 import { setupTimelineSocket } from '../timeline-sort/socket';
+import { summary as timelineSummary } from '../timeline-sort/stats';
 import { countActiveTimelinePractice, TIMELINE_PRACTICE_PRESENCE_KEY } from '../timeline-sort/practiceStore';
 import { countActiveTimelineFriend, TIMELINE_FRIEND_PRESENCE_KEY } from '../timeline-sort/roomStore';
 
@@ -40,11 +46,13 @@ import { gridAdmin, gridMedia, gridRoutes, gridStats } from '../grid/routes';
 import { expireGridPractice, gridSolo, prepareDaily as prepareGridDaily } from '../grid/games';
 import { claimGrid } from '../grid/claim';
 import { gridPlayerList } from '../grid/playerList';
+import { career as gridCareer } from '../grid/stats';
 import { countActiveGridPractice, GRID_PRACTICE_PRESENCE_KEY } from '../grid/practiceStore';
 
 import { chainAdmin, chainStats } from '../cs-chain/routes';
 import { chainPlayerList, chainSolo, claimChain } from '../cs-chain/games';
 import { setupChainSocket } from '../cs-chain/socket';
+import { career as chainCareer } from '../cs-chain/stats';
 import {
   CHAIN_ROOMS_PRESENCE_KEY,
   CHAIN_SOLO_PRESENCE_KEY,
@@ -97,12 +105,19 @@ export interface GameModule {
   };
   solo?: {
     variant: string;
+    definition: SoloGameVariantDefinition;
     adapter: SoloVariantAdapter;
   };
   /** Scoped player list provider for `/api/players/list` (e.g. `gridRoster`, `chainGame`). */
   playerListScope?: PlayerListScope;
   /** Unified guest-to-account claim hook returning claimed record count. */
   claim?: (ctx: ClaimContext) => Promise<number>;
+  /** Public mode availability flags contributed to `GET /api/runtime-config`. */
+  runtimeAvailability?: (k: Knex) => Promise<Record<string, unknown>>;
+  /** Per-identity performance summary fields merged into `getPlayerPerformance()`. */
+  playerPerformance?: (k: Knex, identityKey: string) => Promise<Record<string, unknown>>;
+  /** Pending moderation/review counts merged into `GET /api/admin/counts`. */
+  adminPendingCount?: (k: Knex) => Promise<Record<string, number>>;
   /** Live presence ZSET keys to prune in `cleanupPresence()` + mode count reader. */
   presence?: {
     zsetKeys?: () => string[];
@@ -140,7 +155,12 @@ export const GAME_MODULES: readonly GameModule[] = [
     },
     solo: {
       variant: 'location',
+      definition: ENTERTAINMENT_SOLO_VARIANT_DEFINITIONS.location,
       adapter: locationSoloAdapter,
+    },
+    adminPendingCount: async (k) => {
+      const row = await k('location_submissions').count({ count: '*' }).first();
+      return { submissions: Number(row?.count ?? 0) };
     },
     claim: async ({ guestKey, userId, username }) => {
       const displayName = userNameFromUsername(username);
@@ -187,7 +207,38 @@ export const GAME_MODULES: readonly GameModule[] = [
     },
     solo: {
       variant: 'card-link',
+      definition: ENTERTAINMENT_SOLO_VARIANT_DEFINITIONS['card-link'],
       adapter: cardSoloAdapter,
+    },
+    runtimeAvailability: async () => {
+      try {
+        const card = await cachedCardConfig();
+        return {
+          cardLink: {
+            enabled: Boolean(card.enabled),
+            scenes: {
+              practice: Boolean(card.scenes.practice),
+              daily: Boolean(card.scenes.daily),
+              friend: Boolean(card.scenes.friend),
+              ranked: Boolean(card.scenes.ranked),
+            },
+          },
+        };
+      } catch {
+        return {
+          cardLink: {
+            enabled: false,
+            scenes: { practice: true, daily: true, friend: true, ranked: true },
+          },
+        };
+      }
+    },
+    adminPendingCount: async (k) => {
+      const row = await k('card_career_reviews')
+        .whereIn('status', ['pending', 'conflict'])
+        .count({ count: '*' })
+        .first();
+      return { careers: Number(row?.count ?? 0) };
     },
     claim: ({ guestKey, userId }) => claimCardResults(guestKey, userId),
     presence: {
@@ -232,7 +283,28 @@ export const GAME_MODULES: readonly GameModule[] = [
     },
     solo: {
       variant: 'timeline-sort',
+      definition: ENTERTAINMENT_SOLO_VARIANT_DEFINITIONS['timeline-sort'],
       adapter: timelineSolo,
+    },
+    runtimeAvailability: async (k) => {
+      try {
+        const row = await k('timeline_catalog')
+          .where({ id: 1 })
+          .first('entry_enabled', 'games_enabled');
+        if (!row) return { timeline: { entry: true, newGames: true } };
+        return {
+          timeline: {
+            entry: Boolean(row.entry_enabled),
+            newGames: Boolean(row.games_enabled),
+          },
+        };
+      } catch {
+        return { timeline: { entry: true, newGames: true } };
+      }
+    },
+    playerPerformance: async (_k, identityKey) => {
+      const timeline = await timelineSummary(identityKey);
+      return timeline.completed || timeline.abandoned ? { timeline } : {};
     },
     claim: ({ guestKey, userId, username }) => claimTimeline(guestKey, userId, userNameFromUsername(username)),
     presence: {
@@ -270,7 +342,12 @@ export const GAME_MODULES: readonly GameModule[] = [
     },
     solo: {
       variant: 'grid',
+      definition: ENTERTAINMENT_SOLO_VARIANT_DEFINITIONS.grid,
       adapter: gridSolo,
+    },
+    playerPerformance: async (_k, identityKey) => {
+      const grid = await gridCareer(identityKey);
+      return grid.personal.played ? { grid: grid.personal } : {};
     },
     playerListScope: {
       param: 'gridRoster',
@@ -308,7 +385,12 @@ export const GAME_MODULES: readonly GameModule[] = [
     },
     solo: {
       variant: 'cs-chain',
+      definition: ENTERTAINMENT_SOLO_VARIANT_DEFINITIONS['cs-chain'],
       adapter: chainSolo,
+    },
+    playerPerformance: async (_k, identityKey) => {
+      const chain = await chainCareer(identityKey);
+      return Object.values(chain).some((scene) => scene.played) ? { chain } : {};
     },
     playerListScope: {
       param: 'chainGame',

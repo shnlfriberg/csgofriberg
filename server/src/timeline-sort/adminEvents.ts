@@ -2,8 +2,15 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { lockRow, transaction } from '../db/transaction';
 import { db } from '../db/knex';
-import { asyncHandler, HttpError, validateBody, validateParams, validateQuery } from '../middleware/common';
-import { newsImportance } from '../timeline-news/importance';
+import {
+  asyncHandler,
+  getValidatedQuery,
+  HttpError,
+  validateBody,
+  validateParams,
+  validateQuery,
+} from '../middleware/common';
+import { newsImportance } from '../services/newsImportance';
 import { changeCatalogIn, inspectPlayerManifest, loadRelease } from './catalog';
 import { cardSchema, difficulties, playable, type SourceCard } from './rules';
 
@@ -109,7 +116,7 @@ adminEvents.use((_req, res, next) => {
   next();
 });
 adminEvents.get('/', validateQuery(eventQuery), asyncHandler(async (req, res) => {
-  res.json(await listEvents(eventQuery.parse(req.query)));
+  res.json(await listEvents(getValidatedQuery<z.output<typeof eventQuery>>(req)));
 }));
 adminEvents.patch('/:id', validateParams(eventId), validateBody(eventPatch), asyncHandler(async (req, res) => {
   const { revision, ...patch } = req.body as z.output<typeof eventPatch>;

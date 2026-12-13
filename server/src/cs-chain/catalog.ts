@@ -1,7 +1,7 @@
 import type { Knex } from 'knex';
 import { randomInt } from 'node:crypto';
 import { db } from '../db/knex';
-import { readEdition, readGridPlayers, type Reason } from '../grid/catalog';
+import { readEdition, readGridPlayers, type Reason } from '../services/gridRosterSource';
 import { fingerprint, lockRow, onCommit } from '../db/transaction';
 import { HttpError } from '../middleware/common';
 

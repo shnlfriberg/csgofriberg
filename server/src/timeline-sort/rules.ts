@@ -1,7 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { HttpError } from '../middleware/common';
-import { newsImportance } from '../timeline-news/importance';
+import { newsImportance } from '../services/newsImportance';
 
 export const difficulties = ['easy', 'normal', 'hard', 'historian'] as const;
 export const difficulty = z.enum(difficulties);

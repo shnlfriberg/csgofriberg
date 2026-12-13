@@ -1,4 +1,5 @@
 import type { Knex } from 'knex';
+import { isPg } from '../db/dialect';
 
 export const CHAIN_COLUMNS = {
   chain_catalog: ['id', 'revision', 'version'],
@@ -63,7 +64,7 @@ export async function ensureChainSchema(k: Knex) {
   // A disable followed by an immediate re-enable must still invalidate the old game's answer.
   const bump =
     'INSERT INTO chain_eligibility(player_id,generation) VALUES(NEW.id,1) ON CONFLICT(player_id) DO UPDATE SET generation=chain_eligibility.generation+1';
-  if (k.client.config.client === 'pg') {
+  if (isPg(k)) {
     await k.raw(
       'CREATE OR REPLACE FUNCTION chain_mark_disabled() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN ' +
         bump +

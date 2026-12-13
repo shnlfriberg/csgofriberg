@@ -2,15 +2,13 @@ import path from 'path';
 import { existsSync } from 'fs';
 import fs from 'fs/promises';
 import { randomUUID, createHash } from 'crypto';
+import { config } from '../config';
 import { HttpError } from '../middleware/common';
 import { processLocationImage, type AssetPurpose } from './imageProcessing';
 import { withKeyLock } from './lock';
 import { assertStorageRoom, chargeImageInput, recordDirectoryBytesDelta, storageLimits } from './storageQuota';
 
-export const assetDirectory = path.resolve(
-  process.env.LOCATION_ASSET_DIR ||
-    path.resolve(__dirname, '../../../data/location-assets')
-);
+export const assetDirectory = config.storage.locationAssetDir;
 export function assetPath(url: string): string {
   if (
     /^\/location-radars\/de_[a-z0-9]+_(?:main|upper|lower)\.webp$/.test(url)

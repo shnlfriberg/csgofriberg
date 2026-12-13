@@ -1,3 +1,4 @@
+import { jsonTextExpr } from '../db/dialect';
 import { db } from '../db/knex';
 import { cached, invalidateCached } from '../services/queryCache';
 import { HttpError } from '../middleware/common';
@@ -10,12 +11,7 @@ export interface Filters {
 }
 // Historical rounds retain the rule that produced their score, including seven-card games.
 function snapshotRule(column: string) {
-  return db.raw(
-    db.client.config.client === 'pg'
-      ? "cast(??::jsonb ->> 'rule' as integer) as rule"
-      : "json_extract(??, '$.rule') as rule",
-    [column],
-  );
+  return db.raw(`${jsonTextExpr(db, '??', 'rule', 'integer')} as rule`, [column]);
 }
 function history(owner: string | null, filters: Filters) {
   const q = db('timeline_games');

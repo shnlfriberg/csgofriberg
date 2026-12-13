@@ -1,6 +1,6 @@
 import { db } from '../db/knex';
 import { normalizeTeamHistory } from './teamHistory';
-import type { Career } from '../card-link/careers';
+import type { Career } from './playerCareers';
 
 export interface ExportedPlayer {
   playerId: number;

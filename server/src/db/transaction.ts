@@ -1,6 +1,7 @@
 import type { Knex } from 'knex';
 import { createHash } from 'crypto';
 import { performance } from 'node:perf_hooks';
+import { withUpdateLock } from './dialect';
 import { db } from './knex';
 
 export interface TransactionObserver {
@@ -95,7 +96,6 @@ export async function lockRow(
   table: string,
   where: Record<string, unknown>,
 ) {
-  let query = trx(table).where(where);
-  if (trx.client.config.client === 'pg') query = query.forUpdate();
+  const query = withUpdateLock(trx, trx(table).where(where));
   return query.first();
 }

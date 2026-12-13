@@ -3,7 +3,14 @@ import { pipeline } from 'node:stream/promises';
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireAdmin, requireAuth } from '../middleware/auth';
-import { asyncHandler, HttpError, validateBody, validateParams, validateQuery } from '../middleware/common';
+import {
+  asyncHandler,
+  getValidatedQuery,
+  HttpError,
+  validateBody,
+  validateParams,
+  validateQuery,
+} from '../middleware/common';
 import { parseJsonOnce, rejectOversizedBody } from '../middleware/jsonBody';
 import { rateLimit } from '../middleware/rateLimit';
 import { factPlaytest } from './factPlaytest';
@@ -77,19 +84,19 @@ const factsFilter = z.strictObject({
   manual: z.union([z.enum(factDecisions), z.literal('')]).optional(),
 });
 timelineNewsAdmin.get('/facts', validateQuery(factsFilter), asyncHandler(async (req, res) => {
-  res.json(await factCatalogPage(factsFilter.parse(req.query)));
+  res.json(await factCatalogPage(getValidatedQuery<z.infer<typeof factsFilter>>(req)));
 }));
 const reviewDecision = z.strictObject({
   factId: z.string().min(1).max(300), fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
   revision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER - 1), decision: z.enum(factDecisions),
 });
 timelineNewsAdmin.put('/facts/review', validateBody(reviewDecision), asyncHandler(async (req, res) => {
-  const result = await setFactReview(reviewDecision.parse(req.body), 'admin:' + req.user!.id);
+  const result = await setFactReview(req.body as z.infer<typeof reviewDecision>, 'admin:' + req.user!.id);
   if (!result.ok) throw new HttpError(result.status, result.status === 409 ? 'STALE_ROUND' : 'NOT_FOUND');
   res.status(204).end();
 }));
 timelineNewsAdmin.get('/entries', validateQuery(filter), asyncHandler(async (req, res) => {
-  res.json(await listNewsRows(filter.parse(req.query)));
+  res.json(await listNewsRows(getValidatedQuery<z.infer<typeof filter>>(req)));
 }));
 timelineNewsAdmin.get('/versions', validateQuery(z.strictObject({ page })), asyncHandler(async (req, res) => {
   res.json(await newsVersions(Number(req.query.page ?? 1)));

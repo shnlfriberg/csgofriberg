@@ -1,7 +1,8 @@
-export interface ByteLruCacheOptions {
+export interface ByteLruCacheOptions<T = Buffer> {
   maxEntries: number;
   maxBytes: number;
   negativeTtlMs?: number;
+  sizeOf?: (value: T) => number;
 }
 
 export interface ByteLruCacheStats {
@@ -12,49 +13,58 @@ export interface ByteLruCacheStats {
   maxBytes: number;
 }
 
-export interface ByteLruCache {
-  get(key: string): Buffer | undefined;
-  set(key: string, value: Buffer): void;
+export interface ByteLruCache<T = Buffer> {
+  get(key: string): T | undefined;
+  set(key: string, value: T, byteLength?: number): void;
   hasMissing(key: string): boolean;
   markMissing(key: string, ttlMs?: number): void;
   clear(): void;
   stats(): ByteLruCacheStats;
 }
 
-export function createByteLruCache({
+function defaultSizeOf(value: unknown): number {
+  if (Buffer.isBuffer(value)) return value.byteLength;
+  if (value instanceof Uint8Array) return value.byteLength;
+  if (typeof value === 'string') return Buffer.byteLength(value, 'utf8');
+  return 0;
+}
+
+export function createByteLruCache<T = Buffer>({
   maxEntries,
   maxBytes,
   negativeTtlMs = 0,
-}: ByteLruCacheOptions): ByteLruCache {
-  const entries = new Map<string, Buffer>();
+  sizeOf = defaultSizeOf,
+}: ByteLruCacheOptions<T>): ByteLruCache<T> {
+  const entries = new Map<string, { value: T; bytes: number }>();
   const missing = new Map<string, number>();
   let totalBytes = 0;
 
   return {
-    get(key: string): Buffer | undefined {
+    get(key: string): T | undefined {
       const hit = entries.get(key);
       if (!hit) return undefined;
       entries.delete(key);
       entries.set(key, hit);
-      return hit;
+      return hit.value;
     },
 
-    set(key: string, value: Buffer): void {
+    set(key: string, value: T, byteLength?: number): void {
       missing.delete(key);
-      if (value.byteLength > maxBytes) return;
+      const bytes = byteLength ?? sizeOf(value);
+      if (!Number.isFinite(bytes) || bytes < 0 || bytes > maxBytes) return;
       const prev = entries.get(key);
       if (prev) {
         entries.delete(key);
-        totalBytes -= prev.byteLength;
+        totalBytes -= prev.bytes;
       }
-      entries.set(key, value);
-      totalBytes += value.byteLength;
+      entries.set(key, { value, bytes });
+      totalBytes += bytes;
       while (entries.size > maxEntries || totalBytes > maxBytes) {
         const oldestKey = entries.keys().next().value;
         if (oldestKey === undefined) break;
         const oldest = entries.get(oldestKey)!;
         entries.delete(oldestKey);
-        totalBytes -= oldest.byteLength;
+        totalBytes -= oldest.bytes;
       }
     },
 

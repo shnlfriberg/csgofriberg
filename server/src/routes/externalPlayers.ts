@@ -1,4 +1,4 @@
-import { careerSubmissionSchema, submitCareer, exportCareers } from '../card-link/careers';
+import { careerSubmissionSchema, submitCareer, exportCareers } from '../services/playerCareers';
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireApiToken, requireApiScope } from '../middleware/apiToken';

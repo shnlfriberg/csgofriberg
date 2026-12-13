@@ -2,8 +2,7 @@ import { randomUUID } from 'crypto';
 import type { Knex } from 'knex';
 import { RULES, type Scene } from '@friberg/card-link-core';
 import { db } from '../db/knex';
-import { cached, invalidateCached } from '../services/queryCache';
-import { RUNTIME_CONFIG_MODES_CACHE_KEY } from '../routes/runtimeConfig';
+import { cached, invalidateCached, RUNTIME_CONFIG_MODES_CACHE_KEY } from '../services/queryCache';
 import { transaction, lockRow, onCommit } from './transaction';
 import { HttpError } from '../middleware/common';
 

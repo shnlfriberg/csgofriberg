@@ -1,4 +1,4 @@
-import type { Career } from '../card-link/careers';
+import type { Career } from './playerCareers';
 import { HttpError } from '../middleware/common';
 
 export const MAX_TEAM_HISTORY_ITEMS = 50;

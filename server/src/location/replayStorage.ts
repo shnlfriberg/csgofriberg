@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Knex } from 'knex';
 import { db } from '../db/knex';
+import { createByteLruCache } from '../services/byteLruCache';
 import type { ReplayRecord, GameState } from './types';
 
 /**
@@ -67,38 +68,18 @@ export async function decodeProgress(payload: string, connection: Knex = db): Pr
 const MAX_SNAPSHOT_CACHE_ENTRIES = 256;
 const MAX_SNAPSHOT_CACHE_BYTES = 16 * 1024 * 1024;
 const CONTENT_HASH = /^[a-f0-9]{64}$/;
-const snapshotCache = new Map<string, { value: any; bytes: number }>();
-let snapshotCacheBytes = 0;
+const snapshotCache = createByteLruCache<any>({
+  maxEntries: MAX_SNAPSHOT_CACHE_ENTRIES,
+  maxBytes: MAX_SNAPSHOT_CACHE_BYTES,
+});
 
 function getSnapshotCache(hash: string): any | undefined {
-  const entry = snapshotCache.get(hash);
-  if (!entry) return undefined;
-  snapshotCache.delete(hash);
-  snapshotCache.set(hash, entry);
-  return entry.value;
+  return snapshotCache.get(hash);
 }
 
 function setSnapshotCache(hash: string, val: any, rawPayload: string): void {
   if (!CONTENT_HASH.test(hash)) return;
-  const bytes = Buffer.byteLength(rawPayload, 'utf8');
-  if (bytes > MAX_SNAPSHOT_CACHE_BYTES) return;
-  const existing = snapshotCache.get(hash);
-  if (existing) {
-    snapshotCacheBytes -= existing.bytes;
-    snapshotCache.delete(hash);
-  }
-  snapshotCache.set(hash, { value: val, bytes });
-  snapshotCacheBytes += bytes;
-  while (
-    snapshotCache.size > MAX_SNAPSHOT_CACHE_ENTRIES ||
-    snapshotCacheBytes > MAX_SNAPSHOT_CACHE_BYTES
-  ) {
-    const oldestKey = snapshotCache.keys().next().value;
-    if (oldestKey === undefined) break;
-    const oldest = snapshotCache.get(oldestKey);
-    snapshotCache.delete(oldestKey);
-    if (oldest) snapshotCacheBytes -= oldest.bytes;
-  }
+  snapshotCache.set(hash, val, Buffer.byteLength(rawPayload, 'utf8'));
 }
 
 export async function decodeReplay(payload: string, connection: Knex = db): Promise<ReplayRecord> {

@@ -3,7 +3,14 @@ import { z } from 'zod';
 import { db } from '../db/knex';
 import { transaction } from '../db/transaction';
 import { requireAuth, requireAdmin } from '../middleware/auth';
-import { asyncHandler, HttpError, validateBody, validateParams, validateQuery } from '../middleware/common';
+import {
+  asyncHandler,
+  getValidatedQuery,
+  HttpError,
+  validateBody,
+  validateParams,
+  validateQuery,
+} from '../middleware/common';
 import { requestOwner } from '../middleware/identity';
 import { adminRateLimit, rateLimit, requestIdentity } from '../middleware/rateLimit';
 import { buildCatalog, defaults, publish, readCatalog, type Options } from './catalog';
@@ -29,7 +36,7 @@ chainStats.get(
   '/me',
   validateQuery(filters),
   asyncHandler(async (req, res) => {
-    const f = filters.parse(req.query);
+    const f = getValidatedQuery<z.infer<typeof filters>>(req);
     res.json(await statistics(requestOwner(req).key, f.scene));
   }),
 );
@@ -37,7 +44,7 @@ chainStats.get(
   '/replays',
   validateQuery(filters),
   asyncHandler(async (req, res) => {
-    const f = filters.parse(req.query);
+    const f = getValidatedQuery<z.infer<typeof filters>>(req);
     res.json(await history(requestOwner(req).key, f.scene, f.page));
   }),
 );
