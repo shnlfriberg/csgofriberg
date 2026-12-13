@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import http from 'http';
 import express from 'express';
 import { AddressInfo } from 'net';
@@ -17,7 +18,10 @@ let server: http.Server;
 let baseUrl: string;
 
 describe('leaderboard', () => {
+  const originalPrefix = config.redisPrefix;
+
   beforeAll(async () => {
+    config.redisPrefix = `${originalPrefix}leaderboard-${randomUUID()}:`;
     await initDb();
     await initRedis();
     await initPlayerCache();
@@ -30,8 +34,11 @@ describe('leaderboard', () => {
   });
 
   afterAll(async () => {
-    if (!server) return;
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    try {
+      if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
+    } finally {
+      config.redisPrefix = originalPrefix;
+    }
   });
 
   it('returns at most 50 users with anonymous display IDs', async () => {
