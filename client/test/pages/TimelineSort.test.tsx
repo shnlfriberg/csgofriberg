@@ -18,7 +18,7 @@ const { get, post, roomAction, socket } = vi.hoisted(() => ({
   socket: { on: vi.fn(), off: vi.fn(), emit: vi.fn(), connected: false },
 }));
 vi.mock('../../src/api/client', () => ({ api: { get, post }, errMsg: String }));
-vi.mock('../../src/api/roomKernel', () => ({ roomAction, occupiedOf: vi.fn(), occupiedPath: vi.fn() }));
+vi.mock('../../src/api/roomKernel', () => ({ roomAction, occupiedOf: vi.fn(), occupiedPath: vi.fn(), leaveOccupied: vi.fn() }));
 vi.mock('../../src/api/socket', () => ({ getSocket: () => socket }));
 vi.mock('../../src/api/session', () => ({ hasAuthHint: () => false, ensureGuestSession: () => Promise.resolve() }));
 

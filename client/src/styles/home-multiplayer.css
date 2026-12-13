@@ -920,6 +920,16 @@
   border: 1px dashed var(--border-strong);
   user-select: all;
 }
+.room-code-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.room-code-inline-value {
+  font-family: Consolas, 'JetBrains Mono', monospace;
+  letter-spacing: 0.1em;
+  user-select: all;
+}
 .multi-lobby-message-card,
 .multi-lobby-created-card {
   display: flex;

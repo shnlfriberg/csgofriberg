@@ -19,6 +19,7 @@ import type { CardPlayer, Difficulty, Variant } from "@friberg/card-link-core";
 import { RULES } from "@friberg/card-link-core";
 import Page from "../components/Page";
 import CardLinkIcon from "../components/CardLinkIcon";
+import RoomCodeShare from "../components/RoomCodeShare";
 import { api, errMsg } from "../api/client";
 import { getSocket } from "../api/socket";
 import { occupiedOf, roomAction } from "../api/roomKernel";
@@ -561,7 +562,7 @@ export default function CardLink() {
                 {tr(view.variant)} · {tr("round")} {view.round + 1}/
                 {view.rounds} · {tr(view.status)}
               </span>
-              {view.code && <strong>{view.code}</strong>}
+              {view.code && <RoomCodeShare key={view.code} code={view.code} variant="inline" showLabel />}
               <MatchClock view={view} />
               <button
                 className="btn btn-ghost"

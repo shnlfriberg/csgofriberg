@@ -1,7 +1,8 @@
-import { randomInt, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { db } from '../db/knex';
 import { HttpError } from '../middleware/common';
 import { withKeyLock } from '../services/keyLock';
+import { NUMERIC_ROOM_CODE_PATTERN, randomNumericRoomCode } from '../rooms/kernel/codes';
 import { claimOnce, lookupOccupancy, releaseOccupancy, resolveOccupancy } from '../rooms/kernel/occupancy';
 import { onlineIdentities, watchScope } from '../rooms/kernel/presence';
 import { assertRankedEligible } from '../services/matchmakingRestriction';
@@ -104,7 +105,7 @@ async function insertRoom(
   owners: Owner[],
   scene: 'match' | 'friend',
   id: string,
-  codeFactory = () => String(randomInt(100000)).padStart(5, '0'),
+  codeFactory = () => randomNumericRoomCode(),
 ) {
   const now = Date.now();
   const r: Room = {
@@ -206,7 +207,7 @@ export async function checkDeadline(id: string) {
 }
 
 export async function joinRoom(o: Owner, code: string) {
-  if (!/^\d{5}$/.test(code)) throw new HttpError(400, 'VALIDATION_FAILED');
+  if (!NUMERIC_ROOM_CODE_PATTERN.test(code)) throw new HttpError(400, 'VALIDATION_FAILED');
   await resolveOccupancy(o.key);
   let roomId = await findChainRoomIdByCode(code);
   if (!roomId) {

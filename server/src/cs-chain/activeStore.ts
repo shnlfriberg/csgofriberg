@@ -1,5 +1,12 @@
-import { config } from '../config';
-import { evalCommandScript, redis, redisKey } from '../redis';
+import { evalCommandScript, redisKey } from '../redis';
+import {
+  deleteStateWithOptionalSlot,
+  releaseRedisCode,
+  requireStateClient,
+  reserveRedisCode,
+  setBoundedEntry,
+  type FallbackValueEntry,
+} from '../services/activeStore';
 import type { Owner, Scene } from './games';
 
 export interface ChainRosterItem {
@@ -97,7 +104,6 @@ const roomKey = (id: string) => redisKey(`chain:room:${id}`);
 const roomCodeKey = (code: string) => redisKey(`chain:room:code:${code}`);
 const queueEntryKey = (ownerKey: string) => redisKey(`chain:queue:entry:${ownerKey}`);
 
-const FALLBACK_MAX_ENTRIES = 10_000;
 const GAME_TTL_BUFFER_SECONDS = 7_200;
 const ROOM_TTL_BUFFER_SECONDS = 600;
 const ROOM_PRESENCE_MIN_MS = 600_000;
@@ -106,43 +112,17 @@ const fallbackGames = new Map<
   string,
   { value: string; expiresAt: number; deadline: number; scene: Scene }
 >();
-const fallbackRosters = new Map<string, { value: string; expiresAt: number }>();
-const fallbackSoloSlots = new Map<string, { value: string; expiresAt: number }>();
+const fallbackRosters = new Map<string, FallbackValueEntry>();
+const fallbackSoloSlots = new Map<string, FallbackValueEntry>();
 const fallbackRooms = new Map<
   string,
   { value: string; expiresAt: number; dueAt: number; presenceExpiresAt: number; phase: ChainRoomPhase }
 >();
-const fallbackRoomCodes = new Map<string, { value: string; expiresAt: number }>();
+const fallbackRoomCodes = new Map<string, FallbackValueEntry>();
 const fallbackQueue = new Map<
   string,
   { value: string; expiresAt: number; joinedAt: number; entryExpiresAt: number }
 >();
-
-function stateClient() {
-  const client = redis();
-  if (!client && config.redisRequired) throw new Error('REDIS_UNAVAILABLE');
-  return client;
-}
-
-function setBounded<T extends { expiresAt: number }>(
-  store: Map<string, T>,
-  key: string,
-  entry: T,
-  now: number,
-): void {
-  store.delete(key);
-  if (store.size >= FALLBACK_MAX_ENTRIES) {
-    for (const [id, item] of store) {
-      if (item.expiresAt <= now) store.delete(id);
-    }
-    while (store.size >= FALLBACK_MAX_ENTRIES) {
-      const oldest = store.keys().next().value;
-      if (oldest === undefined) break;
-      store.delete(oldest);
-    }
-  }
-  store.set(key, entry);
-}
 
 function gameTtlSeconds(deadline: number, now: number): number {
   return Math.max(GAME_TTL_BUFFER_SECONDS, Math.ceil((deadline - now) / 1000) + GAME_TTL_BUFFER_SECONDS);
@@ -179,7 +159,7 @@ export async function createActiveChainGame(
   const rawGame = JSON.stringify(game);
   const rawRoster = JSON.stringify(roster);
   const soloOwner = game.scene === 'solo' ? game.seats[0]?.careerOwner : null;
-  const client = stateClient();
+  const client = requireStateClient();
   if (client) {
     const batch = client
       .multi()
@@ -195,15 +175,15 @@ export async function createActiveChainGame(
     return;
   }
   const fallbackExpiresAt = now + ttl * 1000;
-  setBounded(
+  setBoundedEntry(
     fallbackGames,
     game.id,
     { value: rawGame, expiresAt: fallbackExpiresAt, deadline: game.deadline, scene: game.scene },
     now,
   );
-  setBounded(fallbackRosters, game.id, { value: rawRoster, expiresAt: fallbackExpiresAt }, now);
+  setBoundedEntry(fallbackRosters, game.id, { value: rawRoster, expiresAt: fallbackExpiresAt }, now);
   if (soloOwner) {
-    setBounded(fallbackSoloSlots, soloOwner, { value: game.id, expiresAt: fallbackExpiresAt }, now);
+    setBoundedEntry(fallbackSoloSlots, soloOwner, { value: game.id, expiresAt: fallbackExpiresAt }, now);
   }
 }
 
@@ -211,7 +191,7 @@ export async function saveActiveChainGame(game: ActiveChainGame): Promise<void> 
   const now = Date.now();
   const ttl = gameTtlSeconds(game.deadline, now);
   const rawGame = JSON.stringify(game);
-  const client = stateClient();
+  const client = requireStateClient();
   if (client) {
     const batch = client
       .multi()
@@ -224,7 +204,7 @@ export async function saveActiveChainGame(game: ActiveChainGame): Promise<void> 
     return;
   }
   const fallbackExpiresAt = now + ttl * 1000;
-  setBounded(
+  setBoundedEntry(
     fallbackGames,
     game.id,
     { value: rawGame, expiresAt: fallbackExpiresAt, deadline: game.deadline, scene: game.scene },
@@ -240,16 +220,16 @@ export async function saveActiveChainRoster(
   const now = Date.now();
   const ttl = gameTtlSeconds(deadline, now);
   const rawRoster = JSON.stringify(roster);
-  const client = stateClient();
+  const client = requireStateClient();
   if (client) {
     await client.set(rosterKey(id), rawRoster, { EX: ttl });
     return;
   }
-  setBounded(fallbackRosters, id, { value: rawRoster, expiresAt: now + ttl * 1000 }, now);
+  setBoundedEntry(fallbackRosters, id, { value: rawRoster, expiresAt: now + ttl * 1000 }, now);
 }
 
 export async function readActiveChainGame(id: string): Promise<ActiveChainGame | null> {
-  const client = stateClient();
+  const client = requireStateClient();
   if (client) {
     const raw = await client.get(gameKey(id));
     return raw ? (JSON.parse(raw) as ActiveChainGame) : null;
@@ -260,7 +240,7 @@ export async function readActiveChainGame(id: string): Promise<ActiveChainGame |
 }
 
 export async function readActiveChainRoster(id: string): Promise<ChainRosterItem[] | null> {
-  const client = stateClient();
+  const client = requireStateClient();
   if (client) {
     const raw = await client.get(rosterKey(id));
     return raw ? (JSON.parse(raw) as ChainRosterItem[]) : null;
@@ -271,7 +251,7 @@ export async function readActiveChainRoster(id: string): Promise<ChainRosterItem
 }
 
 export async function readActiveChainSoloSlot(ownerKey: string): Promise<string | null> {
-  const client = stateClient();
+  const client = requireStateClient();
   if (client) {
     return await client.get(soloSlotKey(ownerKey));
   }
@@ -288,7 +268,7 @@ export async function transferActiveChainSoloSlot(
 ): Promise<void> {
   const now = Date.now();
   const ttl = gameTtlSeconds(deadline, now);
-  const client = stateClient();
+  const client = requireStateClient();
   if (client) {
     await evalCommandScript(
       'chain-solo-slot-transfer-v1',
@@ -307,7 +287,7 @@ export async function transferActiveChainSoloSlot(
   }
   const existing = fallbackSoloSlots.get(nextOwnerKey);
   if (!existing || existing.expiresAt <= now) {
-    setBounded(fallbackSoloSlots, nextOwnerKey, { value: gameId, expiresAt: now + ttl * 1000 }, now);
+    setBoundedEntry(fallbackSoloSlots, nextOwnerKey, { value: gameId, expiresAt: now + ttl * 1000 }, now);
   }
 }
 
@@ -315,22 +295,16 @@ export async function deleteActiveChainGame(
   game: Pick<ActiveChainGame, 'id' | 'scene' | 'seats'>,
 ): Promise<void> {
   const slotOwner = game.scene === 'solo' ? game.seats[0]?.careerOwner : null;
-  const client = stateClient();
+  const client = requireStateClient();
   if (client) {
-    const keys = [gameKey(game.id), rosterKey(game.id), ACTIVE_GAMES_KEY(), CHAIN_SOLO_PRESENCE_KEY()];
-    if (slotOwner) keys.push(soloSlotKey(slotOwner));
-    await evalCommandScript(
-      'chain-active-game-delete-v1',
-      `redis.call('DEL', KEYS[1], KEYS[2])
-       redis.call('ZREM', KEYS[3], ARGV[1])
-       redis.call('ZREM', KEYS[4], ARGV[1])
-       if #KEYS >= 5 and redis.call('GET', KEYS[5]) == ARGV[1] then
-         redis.call('DEL', KEYS[5])
-       end
-       return 1`,
-      keys,
-      [game.id],
-    );
+    await deleteStateWithOptionalSlot({
+      gameKey: gameKey(game.id),
+      extraDelKeys: [rosterKey(game.id)],
+      member: game.id,
+      presenceZsetKey: CHAIN_SOLO_PRESENCE_KEY(),
+      extraZsetKeys: [ACTIVE_GAMES_KEY()],
+      slotKey: slotOwner ? soloSlotKey(slotOwner) : null,
+    });
     return;
   }
   fallbackGames.delete(game.id);
@@ -341,7 +315,7 @@ export async function deleteActiveChainGame(
 }
 
 export async function listActiveChainGameIds(limit = 500): Promise<string[]> {
-  const client = stateClient();
+  const client = requireStateClient();
   if (client) {
     return await client.zRange(ACTIVE_GAMES_KEY(), 0, limit - 1);
   }
@@ -356,7 +330,7 @@ export async function listActiveChainGameIds(limit = 500): Promise<string[]> {
 }
 
 export async function listOverdueChainGameIds(now = Date.now(), limit = 80): Promise<string[]> {
-  const client = stateClient();
+  const client = requireStateClient();
   if (client) {
     return await client.zRangeByScore(ACTIVE_GAMES_KEY(), '-inf', now, {
       LIMIT: { offset: 0, count: limit },
@@ -372,7 +346,7 @@ export async function listOverdueChainGameIds(now = Date.now(), limit = 80): Pro
 }
 
 export async function listOverdueChainSoloGameIds(now = Date.now(), limit = 80): Promise<string[]> {
-  const client = stateClient();
+  const client = requireStateClient();
   if (client) {
     return await client.zRangeByScore(CHAIN_SOLO_PRESENCE_KEY(), '-inf', now, {
       LIMIT: { offset: 0, count: limit },
@@ -388,7 +362,7 @@ export async function listOverdueChainSoloGameIds(now = Date.now(), limit = 80):
 }
 
 export async function countActiveChainSolo(now = Date.now()): Promise<number> {
-  const client = stateClient();
+  const client = requireStateClient();
   if (client) return client.zCount(CHAIN_SOLO_PRESENCE_KEY(), now + 1, '+inf');
   let count = 0;
   for (const item of fallbackGames.values()) {
@@ -400,7 +374,7 @@ export async function countActiveChainSolo(now = Date.now()): Promise<number> {
 export async function countActiveChainGameStats(
   now = Date.now(),
 ): Promise<{ solo: number; overdue: number }> {
-  const client = stateClient();
+  const client = requireStateClient();
   if (client) {
     const [solo, overdue] = await Promise.all([
       client.zCard(CHAIN_SOLO_PRESENCE_KEY()),
@@ -427,41 +401,15 @@ export async function reserveChainRoomCode(
   roomId: string,
   ttlSeconds: number,
 ): Promise<boolean> {
-  const ttl = Math.max(60, Math.ceil(ttlSeconds));
-  const client = stateClient();
-  if (client) {
-    const ok = await client.set(roomCodeKey(code), roomId, { NX: true, EX: ttl });
-    return Boolean(ok);
-  }
-  const now = Date.now();
-  const existing = fallbackRoomCodes.get(code);
-  if (existing && existing.expiresAt > now) return false;
-  setBounded(fallbackRoomCodes, code, { value: roomId, expiresAt: now + ttl * 1000 }, now);
-  return true;
+  return reserveRedisCode(roomCodeKey(code), roomId, ttlSeconds, fallbackRoomCodes, code);
 }
 
 export async function releaseChainRoomCode(code: string, roomId: string): Promise<void> {
-  const client = stateClient();
-  if (client) {
-    await evalCommandScript(
-      'chain-room-code-release-v1',
-      `if redis.call('GET', KEYS[1]) == ARGV[1] then
-         return redis.call('DEL', KEYS[1])
-       else
-         return 0
-       end`,
-      [roomCodeKey(code)],
-      [roomId],
-    );
-    return;
-  }
-  if (fallbackRoomCodes.get(code)?.value === roomId) {
-    fallbackRoomCodes.delete(code);
-  }
+  return releaseRedisCode(roomCodeKey(code), roomId, fallbackRoomCodes, code);
 }
 
 export async function findChainRoomIdByCode(code: string): Promise<string | null> {
-  const client = stateClient();
+  const client = requireStateClient();
   if (client) {
     return await client.get(roomCodeKey(code));
   }
@@ -471,7 +419,7 @@ export async function findChainRoomIdByCode(code: string): Promise<string | null
 }
 
 export async function readActiveChainRoom(id: string): Promise<ActiveChainRoom | null> {
-  const client = stateClient();
+  const client = requireStateClient();
   if (client) {
     const raw = await client.get(roomKey(id));
     return raw ? (JSON.parse(raw) as ActiveChainRoom) : null;
@@ -487,7 +435,7 @@ export async function saveActiveChainRoom(room: ActiveChainRoom): Promise<void> 
   const ttl = roomTtlSeconds(room.until, now);
   const presenceExpiresAt = roomPresenceExpiresAt(room, now);
   const raw = JSON.stringify(room);
-  const client = stateClient();
+  const client = requireStateClient();
   if (client) {
     const batch = client
       .multi()
@@ -505,41 +453,27 @@ export async function saveActiveChainRoom(room: ActiveChainRoom): Promise<void> 
     return;
   }
   const fallbackExpiresAt = now + ttl * 1000;
-  setBounded(
+  setBoundedEntry(
     fallbackRooms,
     room.id,
     { value: raw, expiresAt: fallbackExpiresAt, dueAt, presenceExpiresAt, phase: room.phase },
     now,
   );
   if (room.code && fallbackRoomCodes.get(room.code)?.value === room.id) {
-    setBounded(fallbackRoomCodes, room.code, { value: room.id, expiresAt: fallbackExpiresAt }, now);
+    setBoundedEntry(fallbackRoomCodes, room.code, { value: room.id, expiresAt: fallbackExpiresAt }, now);
   }
 }
 
 export async function deleteActiveChainRoom(id: string, code?: string | null): Promise<void> {
-  const client = stateClient();
+  const client = requireStateClient();
   if (client) {
-    if (code) {
-      await evalCommandScript(
-        'chain-room-delete-v1',
-        `redis.call('DEL', KEYS[1])
-         redis.call('ZREM', KEYS[2], ARGV[1])
-         redis.call('ZREM', KEYS[3], ARGV[1])
-         if redis.call('GET', KEYS[4]) == ARGV[1] then
-           redis.call('DEL', KEYS[4])
-         end
-         return 1`,
-        [roomKey(id), ROOMS_DUE_KEY(), CHAIN_ROOMS_PRESENCE_KEY(), roomCodeKey(code)],
-        [id],
-      );
-      return;
-    }
-    await client
-      .multi()
-      .del(roomKey(id))
-      .zRem(ROOMS_DUE_KEY(), id)
-      .zRem(CHAIN_ROOMS_PRESENCE_KEY(), id)
-      .exec();
+    await deleteStateWithOptionalSlot({
+      gameKey: roomKey(id),
+      member: id,
+      presenceZsetKey: CHAIN_ROOMS_PRESENCE_KEY(),
+      extraZsetKeys: [ROOMS_DUE_KEY()],
+      slotKey: code ? roomCodeKey(code) : null,
+    });
     return;
   }
   fallbackRooms.delete(id);
@@ -549,7 +483,7 @@ export async function deleteActiveChainRoom(id: string, code?: string | null): P
 }
 
 export async function listDueChainRoomIds(now = Date.now(), limit = 80): Promise<string[]> {
-  const client = stateClient();
+  const client = requireStateClient();
   if (client) {
     return await client.zRangeByScore(ROOMS_DUE_KEY(), '-inf', now, {
       LIMIT: { offset: 0, count: limit },
@@ -565,7 +499,7 @@ export async function listDueChainRoomIds(now = Date.now(), limit = 80): Promise
 }
 
 export async function countActiveChainRooms(now = Date.now()): Promise<number> {
-  const client = stateClient();
+  const client = requireStateClient();
   if (client) return client.zCount(CHAIN_ROOMS_PRESENCE_KEY(), now + 1, '+inf');
   let count = 0;
   for (const item of fallbackRooms.values()) {
@@ -577,7 +511,7 @@ export async function countActiveChainRooms(now = Date.now()): Promise<number> {
 export async function countActiveChainRoomStats(
   now = Date.now(),
 ): Promise<{ waiting: number; playing: number }> {
-  const client = stateClient();
+  const client = requireStateClient();
   if (client) {
     const ids = await client.zRange(ROOMS_DUE_KEY(), 0, 999);
     if (!ids.length) return { waiting: 0, playing: 0 };
@@ -626,7 +560,7 @@ export async function getQueueEntry(
   ownerKey: string,
   now = Date.now(),
 ): Promise<ActiveChainQueueEntry | null> {
-  const client = stateClient();
+  const client = requireStateClient();
   if (client) {
     const raw = await client.get(queueEntryKey(ownerKey));
     if (!raw) return null;
@@ -642,7 +576,7 @@ export async function setQueueEntry(entry: ActiveChainQueueEntry): Promise<void>
   const now = Date.now();
   const ttl = Math.max(30, Math.ceil((entry.expiresAt - now) / 1000) + 30);
   const raw = JSON.stringify(entry);
-  const client = stateClient();
+  const client = requireStateClient();
   if (client) {
     await client
       .multi()
@@ -651,7 +585,7 @@ export async function setQueueEntry(entry: ActiveChainQueueEntry): Promise<void>
       .exec();
     return;
   }
-  setBounded(
+  setBoundedEntry(
     fallbackQueue,
     entry.owner,
     {
@@ -667,7 +601,7 @@ export async function setQueueEntry(entry: ActiveChainQueueEntry): Promise<void>
 export async function removeQueueEntries(ownerKeys: string[]): Promise<void> {
   const unique = [...new Set(ownerKeys.filter(Boolean))];
   if (!unique.length) return;
-  const client = stateClient();
+  const client = requireStateClient();
   if (client) {
     await client
       .multi()
@@ -683,7 +617,7 @@ export async function listQueueEntries(
   now = Date.now(),
   limit = 64,
 ): Promise<ActiveChainQueueEntry[]> {
-  const client = stateClient();
+  const client = requireStateClient();
   if (client) {
     const owners = await client.zRange(QUEUE_ORDER_KEY(), 0, Math.max(limit * 2, 128) - 1);
     if (!owners.length) return [];

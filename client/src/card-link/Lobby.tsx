@@ -2,6 +2,7 @@ import type { Difficulty, Variant } from '@friberg/card-link-core';
 import { useState } from 'react';
 import { ArrowUpRight, CalendarDays, Dices, DoorOpen, Gamepad2, House, Play, Users, XCircle, Zap } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import OptionGroup from '../components/OptionGroup';
 
 /**
  * Lobby entries mirror 图寻: single player, daily and one multiplayer page that
@@ -43,15 +44,6 @@ type Props = {
   /** Scenes an administrator paused for new games (`false` = paused). */
   sceneAccess?: Partial<Record<'practice' | 'daily' | 'friend' | 'ranked', boolean>>;
 };
-function OptionRow<T extends string | number>({ label, options, value, onChange, format, disabled }: {
-  label: string; options: readonly T[]; value: T; onChange: (value: T) => void; format: (value: T) => string; disabled?: boolean;
-}) {
-  return <div className="option-row" role="group" aria-label={label}>
-    <span className="opt-label">{label}</span>
-    {options.map(option => <button type="button" key={String(option)} className={`opt-btn ${option === value ? 'active' : ''}`}
-      aria-pressed={option === value} disabled={disabled} onClick={() => onChange(option)}>{format(option)}</button>)}
-  </div>;
-}
 const HAND_MODES = ['unlimited', 'limited'] as const;
 
 export default function CardLobby({
@@ -87,11 +79,11 @@ export default function CardLobby({
         <div className="card multi-lobby-create-card">
           <h3><House size={16} aria-hidden="true" />{tr('create')}</h3>
           {friendPaused && <p role="status" className="muted">{tr('scenePaused')}</p>}
-          <OptionRow label={tr('handMode')} options={HAND_MODES} value={variant} onChange={setVariant}
+          <OptionGroup label={tr('handMode')} options={HAND_MODES} value={variant} onChange={setVariant}
             disabled={loading || queued} format={value => tr(value)} />
-          <OptionRow label={tr('difficulty')} options={['easy', 'normal', 'hard'] as const} value={difficulty}
+          <OptionGroup label={tr('difficulty')} options={['easy', 'normal', 'hard'] as const} value={difficulty}
             onChange={setDifficulty} disabled={loading || queued} format={value => tr(value)} />
-          <OptionRow label={tr('time')} options={[120, 180, 300]} value={roomDuration}
+          <OptionGroup label={tr('time')} options={[120, 180, 300]} value={roomDuration}
             onChange={setRoomDuration} disabled={loading || queued} format={value => `${value} ${tr('seconds')}`} />
           <div className="cl-setup-action">
             <button className="btn btn-lg" disabled={disabled || queued || friendPaused}
@@ -105,7 +97,7 @@ export default function CardLobby({
           <p className="muted">{tr('rankedSettings')}</p>
           {authReady && !matchAllowed && <p className="muted matchmaking-requirement">{t('multi.matchVerifiedRequired')}</p>}
           {rankedPaused && <p role="status" className="muted">{tr('scenePaused')}</p>}
-          <OptionRow label={tr('handMode')} options={HAND_MODES} value={matchVariant} onChange={setMatchVariant}
+          <OptionGroup label={tr('handMode')} options={HAND_MODES} value={matchVariant} onChange={setMatchVariant}
             disabled={loading || queued} format={value => tr(value)} />
           <div className="cl-setup-action cl-match-action">
             {queued && <p role="status" className="cl-searching">
@@ -132,12 +124,12 @@ export default function CardLobby({
   return <section className="cl-setup" aria-label={tr('setup')}>
     <div className="card cl-setup-card">
       {paused && <p role="status" className="muted">{tr('scenePaused')}</p>}
-      <OptionRow label={tr('handMode')} options={HAND_MODES} value={variant} onChange={setVariant}
+      <OptionGroup label={tr('handMode')} options={HAND_MODES} value={variant} onChange={setVariant}
         disabled={loading || queued} format={value => tr(solo ? `solo_${value}` : value)} />
       {solo ? <>
-        <OptionRow label={tr('difficulty')} options={['easy', 'normal', 'hard'] as const} value={difficulty}
+        <OptionGroup label={tr('difficulty')} options={['easy', 'normal', 'hard'] as const} value={difficulty}
           onChange={setDifficulty} disabled={loading || queued} format={value => tr(value)} />
-        <OptionRow label={tr('time')} options={[0, 120, 180, 300]} value={soloDuration}
+        <OptionGroup label={tr('time')} options={[0, 120, 180, 300]} value={soloDuration}
           onChange={setSoloDuration} disabled={loading || queued}
           format={value => value ? `${value} ${tr('seconds')}` : tr('untimed')} />
         <p className="muted">{tr('soloExpiry')}</p>

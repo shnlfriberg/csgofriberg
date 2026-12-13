@@ -7,6 +7,7 @@ import { kernelKey, kernelRedis } from './state';
  */
 export const ROOM_ID_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const ROOM_CODE_PATTERN = new RegExp('^[' + ROOM_ID_CHARS + ']{5}$');
+export const NUMERIC_ROOM_CODE_PATTERN = /^\d{5}$/;
 const CODE_RESERVATION_SECONDS = 60;
 
 export interface CodeNamespace {
@@ -27,6 +28,12 @@ export function registerCodeNamespace(name: string, namespace: CodeNamespace): (
 
 export function randomRoomCode(): string {
   return Array.from({ length: 5 }, () => ROOM_ID_CHARS[randomInt(ROOM_ID_CHARS.length)]).join('');
+}
+
+export function randomNumericRoomCode(length = 5): string {
+  if (length <= 0) return '';
+  if (length <= 14) return String(randomInt(10 ** length)).padStart(length, '0');
+  return Array.from({ length }, () => String(randomInt(10))).join('');
 }
 
 /**

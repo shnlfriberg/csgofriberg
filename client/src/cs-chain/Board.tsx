@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Check, Clock3, CornerDownLeft, Flag, Heart } from 'lucide-react';
-import { searchPlayerList } from '../api/playerList';
+import PlayerCombobox from '../components/PlayerCombobox';
 import { useGamePlayerList } from '../api/useGamePlayerList';
 import { useCountdown } from '../hooks/useCountdown';
 import { topicLabel, type Game } from './types';
@@ -30,16 +30,14 @@ export default function Board({
   onRefresh?: () => void;
 }) {
   const { t } = useTranslation(),
-    [query, setQuery] = useState(''),
-    [index, setIndex] = useState(0);
+    [query, setQuery] = useState('');
   const baseline = useMemo(
     () => ({ local: performance.now(), wall: Date.now(), server: g.serverTime }),
     [g.serverTime, g.gameId],
   );
   const offset = baseline.server - baseline.wall;
   const mine = g.active === g.me,
-    input = useRef<HTMLInputElement>(null),
-    list = useRef<HTMLDivElement>(null);
+    input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (g.finished || !onRefresh) return;
     const id = setTimeout(
@@ -50,17 +48,9 @@ export default function Board({
   }, [g.finished, g.deadline, baseline, onRefresh]);
   useEffect(() => {
     setQuery('');
-    setIndex(0);
     if (mine && !g.finished) input.current?.focus({ preventScroll: true });
   }, [g.gameId, g.turn, mine, g.finished]);
   const roster = useGamePlayerList('chainGame', g.finished ? undefined : g.gameId, g.eligibleCount);
-  const matches = useMemo(
-    () => searchPlayerList(roster.players, query, { limit: 12, ignoreSeparators: true }),
-    [roster.players, query],
-  );
-  useEffect(() => {
-    list.current?.children[index]?.scrollIntoView?.({ block: 'nearest' });
-  }, [index]);
   const submit = (id?: number) => {
     const serverNow = baseline.server + Math.max(0, performance.now() - baseline.local);
     if (id && mine && !busy && !g.finished && serverNow < g.deadline) onPick?.(id);
@@ -106,69 +96,38 @@ export default function Board({
           {roster.loading && <p>{t('common.loading')}</p>}
           {roster.error && <p role="alert">{roster.error} <button className="btn btn-ghost btn-sm" onClick={roster.retry}>{t('grid.retry')}</button></p>}
           <label htmlFor="chain-id">{t(mine ? 'chain.myTurn' : 'chain.theirTurn')}</label>
-          <div className="chain-input">
-            <input
-              id="chain-id"
-              ref={input}
-              role="combobox"
-              aria-autocomplete="list"
-              aria-expanded={!!matches.length && mine}
-              aria-controls="chain-options"
-              aria-activedescendant={matches[index] ? 'chain-option-' + matches[index].id : undefined}
-              disabled={!mine}
-              autoComplete="off"
-              spellCheck={false}
-              autoCapitalize="none"
-              placeholder={t('chain.pick')}
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setIndex(0);
-              }}
-              onKeyDown={(e) => {
-                if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
-                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                  e.preventDefault();
-                  setIndex((n) =>
-                    Math.max(0, Math.min(matches.length - 1, n + (e.key === 'ArrowDown' ? 1 : -1))),
-                  );
-                }
-                if (e.key === 'Enter' && !e.repeat) {
-                  e.preventDefault();
-                  submit(matches[index]?.id);
-                }
-                if (e.key === 'Escape') setQuery('');
-              }}
-            />
-            <button
-              className="btn"
-              disabled={!mine || busy || !matches[index]}
-              aria-label={t('grid.pick')}
-              onClick={() => submit(matches[index]?.id)}
-            >
-              <CornerDownLeft size={18} />
-            </button>
-          </div>
-          <div ref={list} role="listbox" id="chain-options">
-            {mine &&
-              matches.map((p, i) => (
-                <button
-                  role="option"
-                  aria-selected={index === i}
-                  type="button"
-                  key={p.id}
-                  id={'chain-option-' + p.id}
-                  disabled={busy}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => submit(p.id)}
-                >
-                  {p.nickname}
-                </button>
-              ))}
-          </div>
-          <small role="status">
-            {feedback ? t('chain.' + feedback) : mine && query && !matches.length ? t('chain.noMatch') : ''}
-          </small>
+          <PlayerCombobox
+            inputId="chain-id"
+            inputRef={input}
+            listId="chain-options"
+            optionIdPrefix="chain-option-"
+            inputWrapperClassName="chain-input"
+            placeholder={t('chain.pick')}
+            players={roster.players}
+            maxResults={12}
+            ignoreSeparators
+            query={query}
+            onQueryChange={setQuery}
+            disabled={!mine}
+            busy={busy}
+            loop={false}
+            onSelect={(player) => submit(player.id)}
+            inputSuffix={({ activeOption, selectActive }) => (
+              <button
+                className="btn"
+                disabled={!mine || busy || !activeOption}
+                aria-label={t('grid.pick')}
+                onClick={selectActive}
+              >
+                <CornerDownLeft size={18} />
+              </button>
+            )}
+            renderFooter={({ matches }) => (
+              <small role="status">
+                {feedback ? t('chain.' + feedback) : mine && query && !matches.length ? t('chain.noMatch') : ''}
+              </small>
+            )}
+          />
         </section>
       )}
       <section className="card chain-history">

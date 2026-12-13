@@ -1,21 +1,31 @@
 import RoomCodeShare from '../components/RoomCodeShare';
 import OptionGroup from '../components/OptionGroup';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Check, DoorOpen, House, LogOut, RotateCcw } from 'lucide-react';
 import { useConfirm } from '../components/ConfirmDialog';
-import { roomAction, occupiedOf, occupiedPath } from '../api/roomKernel';
+import { useOccupiedRoomPrompt } from '../components/OccupiedRoomDialog';
+import { roomAction, occupiedOf } from '../api/roomKernel';
 import { getSocket } from '../api/socket';
 import { errMsg } from '../api/client';
+import { useCountdown } from '../hooks/useCountdown';
+import { useRoomSession } from '../hooks/useRoomSession';
 import { FriendBoard } from './FriendBoard';
 import { DifficultySelect } from './DifficultySelect';
 import { HandSelect } from './HandSelect';
-import { BEST_OF, read, write, roomKey, modeLabel, modeRuleLabel, type BestOf, type Hand, type Mode, type Room } from './types';
+import { BEST_OF, roomKey, modeLabel, modeRuleLabel, type BestOf, type Hand, type Mode, type Room } from './types';
 import { requestId } from './requestId';
 import { SeriesScore } from './SeriesScore';
 
-const RESYNC_THROTTLE_MS = 1_500;
-const FALLBACK_POLL_MS = 60_000;
+function RoomRemainingClock({ deadlineMs }: { deadlineMs: number }) {
+  const { t } = useTranslation();
+  const wallDeadline = useMemo(
+    () => Date.now() + (deadlineMs - performance.now()),
+    [deadlineMs],
+  );
+  const seconds = useCountdown(wallDeadline);
+  return <>{t('timeline.remaining', { n: seconds })}</>;
+}
 
 export function Friend({
   mode,
@@ -33,65 +43,61 @@ export function Friend({
   const { t } = useTranslation(),
     key = roomKey(userId);
   const confirm = useConfirm();
-  const [id, setId] = useState(read(key)),
-    [room, setRoom] = useState<(Room & { localDeadline: number }) | null>(null),
+  const [occupiedDialog, promptOccupied] = useOccupiedRoomPrompt();
+  const [room, setRoom] = useState<(Room & { localDeadline: number }) | null>(null),
     [code, setCode] = useState('');
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
-    [occupied, setOccupied] = useState('');
-  const [now, setNow] = useState(() => performance.now()),
-    current = useRef(id),
-    locked = useRef(false);
+    [expired, setExpired] = useState(false);
+  const locked = useRef(false);
   const [bestOf, setBestOf] = useState<BestOf>(1);
   const createId = useRef<string | null>(null),
-    mounted = useRef(true),
-    lastSync = useRef(0);
+    mounted = useRef(true);
+  const fetchRoomRef = useRef<(saved: string) => Promise<void>>(async () => {});
+
+  const {
+    roomId: id,
+    roomIdRef: current,
+    setRoomId,
+    refresh: recover,
+    markSynced,
+  } = useRoomSession({
+    storageKey: key,
+    changeEvents: 'timeline:changed',
+    fetchState: (saved) => fetchRoomRef.current(saved),
+    onUnwatch: (watchedId) => {
+      if (getSocket().connected) void roomAction('timeline:unwatch', { id: watchedId }).catch(() => {});
+    },
+  });
+
   const remember = useCallback(
     (value: string | null) => {
-      current.current = value;
-      write(key, value);
-      setId(value);
+      setRoomId(value);
       if (!value) setRoom(null);
     },
-    [key],
+    [setRoomId],
   );
   const accept = useCallback((v: Room) => {
     if (mounted.current && current.current === v.id) {
-      lastSync.current = Date.now();
+      markSynced();
       const localDeadline = performance.now() + (v.deadline - (v.serverTime ?? Date.now()));
       setRoom((old) => old?.id === v.id && old.revision > v.revision ? old : {
         ...v,
         localDeadline: old && old.round === v.round && old.deadline === v.deadline ? Math.min(old.localDeadline, localDeadline) : localDeadline,
       });
     }
-  }, []);
-  const reading = useRef<{ id: string; again: boolean; done: Promise<void> } | null>(null);
-  const recover = useCallback(async () => {
-    const saved = current.current;
-    if (!saved) return;
-    if (reading.current?.id === saved) {
-      reading.current.again = true;
-      return reading.current.done;
+  }, [current, markSynced]);
+  fetchRoomRef.current = async (saved: string) => {
+    try {
+      const view = await roomAction<Room>('timeline:state', { id: saved });
+      accept(view);
+      if (mounted.current && current.current === saved) setError('');
+    } catch (e) {
+      if (!mounted.current || current.current !== saved) return;
+      if ((e as { code?: string })?.code === 'GAME_NOT_FOUND') remember(null);
+      setError(errMsg(e));
     }
-    const request = { id: saved, again: false, done: Promise.resolve() };
-    reading.current = request;
-    request.done = (async () => {
-      do {
-        request.again = false;
-        try {
-          lastSync.current = Date.now();
-          const view = await roomAction<Room>('timeline:state', { id: saved });
-          accept(view);
-          if (mounted.current && current.current === saved) setError('');
-        } catch (e) {
-          if (!mounted.current || current.current !== saved) return;
-          if ((e as { code?: string })?.code === 'GAME_NOT_FOUND') remember(null);
-          setError(errMsg(e));
-        }
-      } while (request.again && mounted.current && current.current === saved);
-    })().finally(() => { if (reading.current === request) reading.current = null; });
-    return request.done;
-  }, [accept, remember]);
+  };
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -99,51 +105,42 @@ export function Friend({
     };
   }, []);
   useEffect(() => {
-    if (!id) return;
-    const socket = getSocket();
-    const changed = (p: { id: string }) => {
-      if (p.id === id) void recover();
-    };
-    const onVisible = () => {
-      if (document.hidden || !socket.connected) return;
-      if (Date.now() - lastSync.current < RESYNC_THROTTLE_MS) return;
+    if (room?.phase !== 'playing') {
+      setExpired(false);
+      return;
+    }
+    const remaining = room.localDeadline - performance.now();
+    if (remaining <= 0) {
+      setExpired(true);
       void recover();
-    };
-    socket.on('timeline:changed', changed);
-    socket.on('connect', recover);
-    document.addEventListener('visibilitychange', onVisible);
-    void recover();
-    const poll = window.setInterval(() => {
-      if (!document.hidden && socket.connected) void recover();
-    }, FALLBACK_POLL_MS);
-    return () => {
-      window.clearInterval(poll);
-      document.removeEventListener('visibilitychange', onVisible);
-      socket.off('timeline:changed', changed);
-      socket.off('connect', recover);
-      if (socket.connected) void roomAction('timeline:unwatch', { id }).catch(() => {});
-    };
-  }, [id, recover]);
-  useEffect(() => {
-    if (room?.phase !== 'playing') return;
-    setNow(performance.now());
-    const timer = window.setInterval(() => setNow(performance.now()), 1000);
-    const atDeadline = window.setTimeout(() => { setNow(performance.now()); void recover(); }, Math.max(0, room.localDeadline - performance.now()));
-    return () => { window.clearInterval(timer); window.clearTimeout(atDeadline); };
+      return;
+    }
+    setExpired(false);
+    const atDeadline = window.setTimeout(() => {
+      setExpired(true);
+      void recover();
+    }, remaining);
+    return () => window.clearTimeout(atDeadline);
   }, [room?.phase, room?.round, room?.localDeadline, recover]);
-  async function run(action: () => Promise<void>) {
+  async function run(action: () => Promise<void>, retryAfterLeaving = false) {
     if (locked.current) return;
     locked.current = true;
     setBusy(true);
     setError('');
-    setOccupied('');
     try {
       await action();
     } catch (e) {
       if (mounted.current) {
-        setError(errMsg(e));
         const ref = occupiedOf(e);
-        if (ref) setOccupied(occupiedPath(ref, userId));
+        if (ref) {
+          locked.current = false;
+          setBusy(false);
+          if ((await promptOccupied(ref)) === 'left' && retryAfterLeaving && mounted.current) {
+            await run(action, false);
+          }
+          return;
+        }
+        setError(errMsg(e));
       }
     } finally {
       locked.current = false;
@@ -161,7 +158,7 @@ export function Friend({
         accept(v);
         createId.current = null;
       }
-    });
+    }, true);
   const act = (action: string, data: Record<string, unknown> = {}) =>
     run(async () => {
       if (!room) return;
@@ -185,7 +182,7 @@ export function Friend({
   }
   const phase = room && <>
     {t('timeline.' + room.phase)}{' '}
-    {room.phase === 'playing' && t('timeline.remaining', { n: Math.max(0, Math.ceil((room.localDeadline - now) / 1000)) })}
+    {room.phase === 'playing' && <RoomRemainingClock deadlineMs={room.localDeadline} />}
   </>;
   const roomPanel = room && (
     <div className="ts-room-info">
@@ -238,11 +235,8 @@ export function Friend({
   );
   return (
     <section>
-      {error && (
-        <p role="alert">
-          {error} {occupied && <a href={occupied}>{t('timeline.start')}</a>}
-        </p>
-      )}
+      {occupiedDialog}
+      {error && <p role="alert">{error}</p>}
       {!id ? (
         <div className="ts-friend-lobby">
           <section className="card ts-setup">
@@ -286,7 +280,7 @@ export function Friend({
               key={room.game.gameId}
               game={room.game}
               identity={String(userId ?? 'guest')}
-              busy={busy || (room.phase === 'playing' && now >= room.localDeadline)}
+              busy={busy || (room.phase === 'playing' && expired)}
               roomId={room.id} round={room.round} deadline={room.localDeadline} recover={recover}
               onSubmit={(order, requestId) =>
                 act('submit', { gameId: room.game!.gameId, order, requestId })

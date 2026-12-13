@@ -1,5 +1,12 @@
-import { config } from '../config';
-import { evalCommandScript, redis, redisKey } from '../redis';
+import { redisKey } from '../redis';
+import {
+  deleteStateWithOptionalSlot,
+  releaseRedisCode,
+  requireStateClient,
+  reserveRedisCode,
+  setBoundedEntry,
+  type FallbackValueEntry,
+} from '../services/activeStore';
 import type { Owner } from './games';
 import type { Deck, HandSize, Mode } from './rules';
 import type { Series } from './series';
@@ -58,19 +65,12 @@ export interface TimelineRoomRecord {
 
 export const TIMELINE_FRIEND_PRESENCE_KEY = () => redisKey('presence:timeline:friend');
 
-const FALLBACK_MAX_ENTRIES = 10_000;
 const fallbackRooms = new Map<
   string,
   { value: string; expiresAt: number; deadline: number; phase: TimelineRoomPhase; code: string }
 >();
-const fallbackCodes = new Map<string, { roomId: string; expiresAt: number }>();
-const fallbackDrafts = new Map<string, { value: string; expiresAt: number }>();
-
-function stateClient() {
-  const client = redis();
-  if (!client && config.redisRequired) throw new Error('REDIS_UNAVAILABLE');
-  return client;
-}
+const fallbackCodes = new Map<string, FallbackValueEntry>();
+const fallbackDrafts = new Map<string, FallbackValueEntry>();
 
 function roomKey(id: string): string {
   return redisKey(`timeline:room:${id}`);
@@ -88,65 +88,20 @@ function draftKey(roomId: string, gameId: string): string {
   return redisKey(`timeline:draft:${roomId}:${gameId}`);
 }
 
-function setBounded<T extends { expiresAt: number }>(
-  store: Map<string, T>,
-  key: string,
-  entry: T,
-  now: number,
-): void {
-  store.delete(key);
-  if (store.size >= FALLBACK_MAX_ENTRIES) {
-    for (const [id, item] of store) {
-      if (item.expiresAt <= now) store.delete(id);
-    }
-    while (store.size >= FALLBACK_MAX_ENTRIES) {
-      const oldest = store.keys().next().value;
-      if (oldest === undefined) break;
-      store.delete(oldest);
-    }
-  }
-  store.set(key, entry);
-}
-
 export async function reserveTimelineRoomCode(
   code: string,
   roomId: string,
   ttlSeconds: number,
 ): Promise<boolean> {
-  const ttl = Math.max(60, Math.ceil(ttlSeconds));
-  const client = stateClient();
-  if (client) {
-    const res = await client.set(codeKey(code), roomId, { NX: true, EX: ttl });
-    return res === 'OK';
-  }
-  const now = Date.now();
-  const existing = fallbackCodes.get(code);
-  if (existing && existing.expiresAt > now) return false;
-  setBounded(fallbackCodes, code, { roomId, expiresAt: now + ttl * 1000 }, now);
-  return true;
+  return reserveRedisCode(codeKey(code), roomId, ttlSeconds, fallbackCodes, code);
 }
 
 export async function releaseTimelineRoomCode(code: string, roomId: string): Promise<void> {
-  const client = stateClient();
-  if (client) {
-    await evalCommandScript(
-      'timeline-room-code-release-v1',
-      `if redis.call('GET', KEYS[1]) == ARGV[1] then
-         return redis.call('DEL', KEYS[1])
-       end
-       return 0`,
-      [codeKey(code)],
-      [roomId],
-    );
-    return;
-  }
-  if (fallbackCodes.get(code)?.roomId === roomId) {
-    fallbackCodes.delete(code);
-  }
+  return releaseRedisCode(codeKey(code), roomId, fallbackCodes, code);
 }
 
 export async function findTimelineRoomIdByCode(code: string): Promise<string | null> {
-  const client = stateClient();
+  const client = requireStateClient();
   if (client) {
     return await client.get(codeKey(code));
   }
@@ -155,11 +110,11 @@ export async function findTimelineRoomIdByCode(code: string): Promise<string | n
     fallbackCodes.delete(code);
     return null;
   }
-  return item.roomId;
+  return item.value;
 }
 
 export async function readTimelineRoom(id: string): Promise<TimelineRoomRecord | null> {
-  const client = stateClient();
+  const client = requireStateClient();
   if (client) {
     const raw = await client.get(roomKey(id));
     return raw ? (JSON.parse(raw) as TimelineRoomRecord) : null;
@@ -181,7 +136,7 @@ export async function saveTimelineRoom(room: TimelineRoomRecord): Promise<void> 
   const ttl = Math.max(300, Math.ceil((room.deadline - now) / 1000) + 300);
   const raw = JSON.stringify(room);
   const isActivePresence = room.phase === 'waiting' || room.phase === 'playing';
-  const client = stateClient();
+  const client = requireStateClient();
   if (client) {
     const batch = client
       .multi()
@@ -197,51 +152,37 @@ export async function saveTimelineRoom(room: TimelineRoomRecord): Promise<void> 
     return;
   }
   const fallbackExpiresAt = Math.max(room.deadline, now) + ttl * 1000;
-  setBounded(
+  setBoundedEntry(
     fallbackRooms,
     room.id,
     { value: raw, expiresAt: fallbackExpiresAt, deadline: room.deadline, phase: room.phase, code: room.code },
     now,
   );
-  setBounded(fallbackCodes, room.code, { roomId: room.id, expiresAt: fallbackExpiresAt }, now);
+  setBoundedEntry(fallbackCodes, room.code, { value: room.id, expiresAt: fallbackExpiresAt }, now);
 }
 
 export async function deleteTimelineRoom(id: string, code?: string): Promise<void> {
-  const client = stateClient();
+  const client = requireStateClient();
   if (client) {
-    if (code) {
-      await evalCommandScript(
-        'timeline-room-delete-v1',
-        `redis.call('DEL', KEYS[1])
-         redis.call('ZREM', KEYS[2], ARGV[1])
-         redis.call('ZREM', KEYS[3], ARGV[1])
-         if redis.call('GET', KEYS[4]) == ARGV[1] then
-           redis.call('DEL', KEYS[4])
-         end
-         return 1`,
-        [roomKey(id), dueKey(), TIMELINE_FRIEND_PRESENCE_KEY(), codeKey(code)],
-        [id],
-      );
-      return;
-    }
-    await client
-      .multi()
-      .del(roomKey(id))
-      .zRem(dueKey(), id)
-      .zRem(TIMELINE_FRIEND_PRESENCE_KEY(), id)
-      .exec();
+    await deleteStateWithOptionalSlot({
+      gameKey: roomKey(id),
+      member: id,
+      presenceZsetKey: TIMELINE_FRIEND_PRESENCE_KEY(),
+      extraZsetKeys: [dueKey()],
+      slotKey: code ? codeKey(code) : null,
+    });
     return;
   }
   const existing = fallbackRooms.get(id);
   fallbackRooms.delete(id);
   const targetCode = code ?? existing?.code;
-  if (targetCode && fallbackCodes.get(targetCode)?.roomId === id) {
+  if (targetCode && fallbackCodes.get(targetCode)?.value === id) {
     fallbackCodes.delete(targetCode);
   }
 }
 
 export async function listDueTimelineRoomIds(now = Date.now(), limit = 64): Promise<string[]> {
-  const client = stateClient();
+  const client = requireStateClient();
   if (client) {
     return await client.zRangeByScore(dueKey(), '-inf', now, { LIMIT: { offset: 0, count: limit } });
   }
@@ -256,7 +197,7 @@ export async function listDueTimelineRoomIds(now = Date.now(), limit = 64): Prom
 }
 
 export async function countActiveTimelineFriend(now = Date.now()): Promise<number> {
-  const client = stateClient();
+  const client = requireStateClient();
   if (client) {
     return client.zCount(TIMELINE_FRIEND_PRESENCE_KEY(), now + 1, '+inf');
   }
@@ -277,7 +218,7 @@ export async function readTimelineRoomDraft(
   roomId: string,
   gameId: string,
 ): Promise<{ revision: number; order: string[] } | undefined> {
-  const client = stateClient();
+  const client = requireStateClient();
   if (client) {
     const raw = await client.get(draftKey(roomId, gameId));
     return raw ? (JSON.parse(raw) as { revision: number; order: string[] }) : undefined;
@@ -300,17 +241,17 @@ export async function writeTimelineRoomDraft(
   const now = Date.now();
   const ttl = Math.max(60, Math.ceil((deadline - now) / 1000) + 60);
   const raw = JSON.stringify(draft);
-  const client = stateClient();
+  const client = requireStateClient();
   if (client) {
     await client.set(draftKey(roomId, gameId), raw, { EX: ttl });
     return;
   }
-  setBounded(fallbackDrafts, `${roomId}:${gameId}`, { value: raw, expiresAt: now + ttl * 1000 }, now);
+  setBoundedEntry(fallbackDrafts, `${roomId}:${gameId}`, { value: raw, expiresAt: now + ttl * 1000 }, now);
 }
 
 export async function clearTimelineRoomDrafts(roomId: string, gameIds: string[]): Promise<void> {
   if (!gameIds.length) return;
-  const client = stateClient();
+  const client = requireStateClient();
   if (client) {
     await client.del(gameIds.map((gid) => draftKey(roomId, gid)));
     return;

@@ -2,10 +2,12 @@ import RoomCountdown from '../location/RoomCountdown';
 import RematchVote from '../components/RematchVote';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Users, ArrowLeft, Copy, Check, LogOut, House, Dices, DoorOpen, XCircle, Zap, RotateCcw } from 'lucide-react';
+import { Users, ArrowLeft, LogOut, House, Dices, DoorOpen, XCircle, Zap, RotateCcw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import Page from '../components/Page';
 import GameRules from '../components/GameRules';
+import OptionGroup from '../components/OptionGroup';
+import RoomCodeShare from '../components/RoomCodeShare';
 import { useConfirm } from '../components/ConfirmDialog';
 import { useOccupiedRoomPrompt } from '../components/OccupiedRoomDialog';
 import { useAuth } from '../store/auth';
@@ -37,6 +39,7 @@ import '../styles/location.css';
 
 const RESYNC_THROTTLE_MS = 15_000;
 const QUEUE_TIMEOUT_MS = 300_000;
+const ROOM_DURATIONS = [60, 120, 180] as const;
 
 export default function LocationMulti() {
   const { t } = useTranslation();
@@ -57,7 +60,6 @@ export default function LocationMulti() {
   const [queued, setQueued] = useState(false);
   const [pending, setPending] = useState<(AnswerInput & { gameId?: string }) | null>(null);
   const [selectedPlayer, setSelectedPlayer] = useState('');
-  const [codeCopied, setCodeCopied] = useState(false);
   const [offset, setOffset] = useState(0);
   const generation = useRef(0);
   const searching = useRef(false);
@@ -260,12 +262,6 @@ export default function LocationMulti() {
     }
   }, [room, pending, pendingKey]);
 
-  useEffect(() => {
-    if (!codeCopied) return;
-    const timer = setTimeout(() => setCodeCopied(false), 1500);
-    return () => clearTimeout(timer);
-  }, [codeCopied]);
-
   const run = async (action: () => Promise<void>, retryAfterLeaving = false): Promise<void> => {
     if (busy) return;
     const current = generation.current;
@@ -442,22 +438,14 @@ export default function LocationMulti() {
   const statusBar = room ? (
     <>
       <Users size={14} aria-hidden="true" />
-      <strong className="location-room-code">
-        {room.id}
-        <button
-          className="btn btn-ghost btn-sm"
-          aria-label={t(codeCopied ? 'location.roomCodeCopied' : 'location.copyRoomCode')}
-          onClick={() =>
-            void navigator.clipboard
-              .writeText(room.id)
-              .then(() => setCodeCopied(true))
-              .catch(() => undefined)
-          }
-        >
-          {codeCopied ? <Check size={14} /> : <Copy size={14} />}
-        </button>
-        <span className="sr-only" aria-live="polite">{codeCopied ? t('location.roomCodeCopied') : ''}</span>
-      </strong>
+      <RoomCodeShare
+        key={room.id}
+        code={room.id}
+        variant="inline"
+        className="location-room-code"
+        copyLabelKey="location.copyRoomCode"
+        copiedLabelKey="location.roomCodeCopied"
+      />
       <span>
         {room.round ? t('location.round', { round: room.round }) : t('location.waiting')}
       </span>
@@ -507,21 +495,14 @@ export default function LocationMulti() {
                 {t('location.createRoom')}
               </h3>
               <DifficultySelect variant="pills" value={difficulty} onChange={setDifficulty} disabled={busy || queued} />
-              <div className="option-row" role="group" aria-label={t('location.duration')}>
-                <span className="opt-label">{t('location.duration')}</span>
-                {[60, 120, 180].map((seconds) => (
-                  <button
-                    type="button"
-                    key={seconds}
-                    className={`opt-btn ${duration === seconds ? 'active' : ''}`}
-                    aria-pressed={duration === seconds}
-                    disabled={busy || queued}
-                    onClick={() => setDuration(seconds)}
-                  >
-                    {t('location.seconds', { count: seconds })}
-                  </button>
-                ))}
-              </div>
+              <OptionGroup
+                label={t('location.duration')}
+                options={ROOM_DURATIONS}
+                value={duration}
+                onChange={setDuration}
+                disabled={busy || queued}
+                format={(seconds) => t('location.seconds', { count: seconds })}
+              />
               <div className="location-card-action">
                 <button
                   className="btn btn-lg location-start"

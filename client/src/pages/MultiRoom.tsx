@@ -1,4 +1,4 @@
-import { Ref, useCallback, useEffect, useRef, useState } from 'react';
+import { Ref, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Globe,
@@ -28,6 +28,7 @@ import GuessBoard from '../components/GuessBoard';
 import GuessInputBar from '../components/GuessInputBar';
 import AnswerOverlay, { AnswerInfo } from '../components/AnswerOverlay';
 import { getSocket } from '../api/socket';
+import { useCountdown } from '../hooks/useCountdown';
 import { translate } from '../i18n/messages';
 import {
   GuessFeedback,
@@ -178,26 +179,33 @@ const ROUND_OVER_REASON: Record<string, string> = {
 
 /** 使用浏览器单调时钟显示服务端校准后的截止时间。 */
 function Countdown({ deadline, onExpire }: { deadline: number | null; onExpire?: () => void }) {
-  const [left, setLeft] = useState(0);
-  const expired = useRef(false);
+  const wallDeadline = useMemo(
+    () => (deadline ? Date.now() + (deadline - performance.now()) : null),
+    [deadline],
+  );
+  const left = useCountdown(wallDeadline);
+  const onExpireRef = useRef(onExpire);
+  onExpireRef.current = onExpire;
+  const expiredRef = useRef(false);
+
   useEffect(() => {
-    expired.current = false;
-    if (!deadline) {
-      setLeft(0);
+    expiredRef.current = false;
+    if (!deadline) return;
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) {
+      expiredRef.current = true;
+      onExpireRef.current?.();
       return;
     }
-    const tick = () => {
-      const next = Math.max(0, Math.ceil((deadline - performance.now()) / 1000));
-      setLeft(next);
-      if (next === 0 && !expired.current) {
-        expired.current = true;
-        onExpire?.();
+    const timer = window.setTimeout(() => {
+      if (!expiredRef.current) {
+        expiredRef.current = true;
+        onExpireRef.current?.();
       }
-    };
-    tick();
-    const t = setInterval(tick, 500);
-    return () => clearInterval(t);
-  }, [deadline, onExpire]);
+    }, remaining);
+    return () => window.clearTimeout(timer);
+  }, [deadline]);
+
   if (!deadline) return null;
   const m = Math.floor(left / 60);
   const s = left % 60;
@@ -213,15 +221,22 @@ function GuessCooldownStatus({ until }: { until: number }) {
   const { t } = useTranslation();
   const [remaining, setRemaining] = useState(() => Math.max(0, until - performance.now()));
   useEffect(() => {
-    const initial = Math.max(0, until - performance.now());
-    setRemaining(initial);
-    if (initial <= 0) return;
-    const timer = window.setInterval(() => {
+    let timer: number | undefined;
+    const schedule = () => {
+      window.clearTimeout(timer);
       const next = Math.max(0, until - performance.now());
       setRemaining(next);
-      if (next <= 0) window.clearInterval(timer);
-    }, 100);
-    return () => window.clearInterval(timer);
+      if (next <= 0) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      timer = window.setTimeout(schedule, Math.min(100, next));
+    };
+    const onVisibility = () => schedule();
+    schedule();
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [until]);
   if (remaining <= 0) return null;
   return <>{t('multi.cooldown', { seconds: (remaining / 1000).toFixed(1) })}</>;

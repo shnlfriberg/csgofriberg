@@ -12,13 +12,13 @@ import { occupiedOf, roomAction } from '../api/roomKernel';
 import { ensureGuestSession, hasAuthHint } from '../api/session';
 import { useAuth } from '../store/auth';
 import { useCountdown } from '../hooks/useCountdown';
+import { useMatchmakingQueue } from '../hooks/useMatchmakingQueue';
+import { useRoomSession } from '../hooks/useRoomSession';
 import { requestId } from '../utils/requestId';
 import Board from './Board';
 import type { Game, Room } from './types';
 
 const home = '/entertainment/cs-chain';
-const RESYNC_THROTTLE_MS = 1_500;
-const SAFETY_FALLBACK_MS = 60_000;
 const identity = () => (hasAuthHint() ? Promise.resolve() : ensureGuestSession());
 function codeOf(e: unknown) {
   const error = e as { code?: string; response?: { data?: { code?: string } } };
@@ -162,31 +162,46 @@ function Multi({ identityKey }: { identityKey: string }) {
     [msg, setMsg] = useState(''),
     [feedback, setFeedback] = useState<string | null>(null),
     [busy, setBusy] = useState(false),
-    [queued, setQueued] = useState(false),
-    [connected, setConnected] = useState(false);
-  const roomId = useRef<string | null>(sessionStorage.getItem(key)),
-    ticket = useRef<string | null>(null),
+    [queued, setQueued] = useState(false);
+  const ticket = useRef<string | null>(null),
     live = useRef(true),
-    locked = useRef(false),
-    syncing = useRef(false);
-  const refreshPending = useRef(false);
-  const lastSync = useRef(0);
+    locked = useRef(false);
   const pendingGuess = useRef<{ game: string; turn: number; playerId: number; requestId: string } | null>(
     null,
   );
   const [dialog, prompt] = useOccupiedRoomPrompt();
+  const fetchRoomRef = useRef<(id: string) => Promise<void>>(async () => {});
+
+  const {
+    roomIdRef: roomId,
+    setRoomId,
+    refresh,
+    markSynced,
+    connected,
+  } = useRoomSession({
+    storageKey: key,
+    changeEvents: ['chain:changed', 'chain:roster-changed'],
+    fetchOnMount: 'when-connected',
+    fetchState: (id) => fetchRoomRef.current(id),
+    onConnectWithoutRoom: async () => {
+      const v = await roomAction<{ id?: string }>('chain:resume', {});
+      return v.id ?? null;
+    },
+    onUnwatch: (watchedId) => {
+      if (getSocket().connected) void roomAction('chain:unwatch', { id: watchedId }).catch(() => {});
+    },
+  });
+
   const forget = useCallback(() => {
-    roomId.current = null;
-    sessionStorage.removeItem(key);
+    setRoomId(null);
     setRoom(null);
     setFeedback(null);
-  }, [key]);
+  }, [setRoomId]);
   const adopt = useCallback(
     (v: Room) => {
       if (!live.current) return;
-      lastSync.current = Date.now();
-      roomId.current = v.id;
-      sessionStorage.setItem(key, v.id);
+      markSynced();
+      setRoomId(v.id);
       ticket.current = null;
       setQueued(false);
       setRoom((old) =>
@@ -196,33 +211,20 @@ function Multi({ identityKey }: { identityKey: string }) {
           : v,
       );
     },
-    [key],
+    [markSynced, setRoomId],
   );
-  const refresh = useCallback(async () => {
-    const id = roomId.current;
-    if (!id) return;
-    if (syncing.current) {
-      refreshPending.current = true;
-      return;
-    }
-    syncing.current = true;
+  fetchRoomRef.current = async (id: string) => {
     try {
-      do {
-        refreshPending.current = false;
-        lastSync.current = Date.now();
-        const v = await roomAction<Room>('chain:state', { id });
-        if (!live.current || roomId.current !== id) return;
-        adopt(v);
-      } while (refreshPending.current);
+      const v = await roomAction<Room>('chain:state', { id });
+      if (!live.current || roomId.current !== id) return;
+      adopt(v);
     } catch (e) {
       if (live.current && roomId.current === id) {
         if (codeOf(e) === 'GAME_NOT_FOUND') forget();
         else setMsg(errMsg(e));
       }
-    } finally {
-      syncing.current = false;
     }
-  }, [adopt, forget]);
+  };
   const handleError = async (e: unknown) => {
     const ref = occupiedOf(e);
     if (ref) {
@@ -239,94 +241,42 @@ function Multi({ identityKey }: { identityKey: string }) {
   };
   useEffect(() => {
     live.current = true;
-    const socket = getSocket();
-    const resume = async () => {
-      setConnected(true);
-      if (roomId.current) {
-        void refresh();
-        return;
-      }
-      try {
-        const v = await roomAction<{ id?: string }>('chain:resume', {});
-        if (live.current && v.id && !roomId.current) {
-          roomId.current = v.id;
-          void refresh();
-        }
-      } catch {
-        /* next connection retries */
-      }
-    };
-    const off = () => setConnected(false);
-    const changed = (v: { id: string }) => {
-      if (roomId.current === v.id) void refresh();
-    };
-    const found = (v: { game: string; roomId: string }) => {
-      if (v.game === 'cs-chain' && live.current) {
-        roomId.current = v.roomId;
-        void refresh();
-      }
-    };
-    const onVisible = () => {
-      if (document.hidden || !socket.connected || !roomId.current) return;
-      if (Date.now() - lastSync.current < RESYNC_THROTTLE_MS) return;
-      void refresh();
-    };
-    socket.on('connect', resume);
-    socket.on('disconnect', off);
-    socket.on('chain:changed', changed);
-    socket.on('chain:roster-changed', refresh);
-    socket.on('room-kernel:found', found);
-    document.addEventListener('visibilitychange', onVisible);
-    if (socket.connected) void resume();
-    const timer = setInterval(() => {
-      if (!document.hidden && socket.connected && roomId.current) void refresh();
-    }, SAFETY_FALLBACK_MS);
     return () => {
       live.current = false;
-      clearInterval(timer);
-      document.removeEventListener('visibilitychange', onVisible);
-      socket.off('connect', resume);
-      socket.off('disconnect', off);
-      socket.off('chain:changed', changed);
-      socket.off('chain:roster-changed', refresh);
-      socket.off('room-kernel:found', found);
-      if (roomId.current) void roomAction('chain:unwatch', { id: roomId.current }).catch(() => {});
-      if (ticket.current) void roomAction('chain:cancel', { ticket: ticket.current }).catch(() => {});
     };
-  }, [refresh]);
+  }, []);
   async function pair(id: string, renew: boolean) {
     const v = await roomAction<{ id?: string; queued?: boolean }>('chain:queue', { ticket: id, renew });
     if (!live.current || ticket.current !== id) return;
     if (v.id) {
-      roomId.current = v.id;
+      setRoomId(v.id, { persist: false });
       await refresh();
     } else setQueued(true);
   }
-  useEffect(() => {
-    if (!queued) return;
-    let active = true,
-      inFlight = false;
-    const timer = setInterval(() => {
+  useMatchmakingQueue({
+    gameId: 'cs-chain',
+    queued,
+    heartbeatIntervalMs: 4_000,
+    onFound: (foundRoomId) => {
+      if (!live.current) return;
+      setRoomId(foundRoomId, { persist: false });
+      void refresh();
+    },
+    onHeartbeat: async () => {
       const id = ticket.current;
-      if (!id || inFlight) return;
-      inFlight = true;
-      pair(id, true)
-        .catch((e) => {
-          if (active && ticket.current === id) {
-            setMsg(errMsg(e));
-            ticket.current = null;
-            setQueued(false);
-          }
-        })
-        .finally(() => {
-          inFlight = false;
-        });
-    }, 4000);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
-  }, [queued, refresh]);
+      if (!id) return;
+      await pair(id, true);
+    },
+    onHeartbeatError: (e) => {
+      if (!live.current) return;
+      setMsg(errMsg(e));
+      ticket.current = null;
+      setQueued(false);
+    },
+    onUnmountCancel: () => {
+      if (ticket.current) void roomAction('chain:cancel', { ticket: ticket.current }).catch(() => {});
+    },
+  });
   async function run(work: () => Promise<void>) {
     if (locked.current) return;
     locked.current = true;
