@@ -177,7 +177,7 @@ export function useBatchCapture(maps: MapDefinition[], revision: number, visible
     const current = imageRef.current;
     if (added.some(file => !validCaptureFile(file)) || current.length + added.length > 100 ||
       [...current.map(row => row.file), ...added].reduce((sum, file) => sum + file.size, 0) > 256 * 1024 * 1024) {
-      setError(t('location.captureQueueLimit', { defaultValue: '待上传图片最多 100 张、合计 256 MiB；请先上传或移除部分图片。' }));
+      setError(t('location.captureQueueLimit'));
       return;
     }
     const fresh: CaptureImageRow[] = Array.from(files)

@@ -48,7 +48,7 @@ function Popup({ title, close, children }: { title: string; close: () => void; c
       <div>
         <header>
           <h2>{title}</h2>
-          <button className="btn btn-ghost" aria-label={t('common.close')} onClick={close}>
+          <button type="button" className="btn btn-ghost" aria-label={t('common.close')} onClick={close}>
             <X size={18} />
           </button>
         </header>
@@ -301,7 +301,7 @@ export default function Board({
   }
   const roster = useGamePlayerList('gridRoster', g?.rosterVersion);
   const rosterError = roster.error && (
-    <p role="alert">{roster.error} <button className="btn btn-ghost btn-sm" onClick={roster.retry}>{t('grid.retry')}</button></p>
+    <p role="alert">{roster.error} <button type="button" className="btn btn-ghost btn-sm" onClick={roster.retry}>{t('grid.retry')}</button></p>
   );
   const name = (id: number) => roster.players.find(p => p.id === id)?.nickname ?? String(id);
   const activeHeader = cell !== null && g ? [g.headers[3 + Math.floor(cell / 3)], g.headers[cell % 3]] : [];
@@ -309,13 +309,13 @@ export default function Board({
     <Page title={t('grid.title') + ' · ' + t('grid.' + (day || replay ? 'replay' : scene))} className="ent-page grid-page" icon={<Grid3X3 />}
       showHome={!gameId}
       actions={gameId ? <>
-        {scene === 'practice' && g && <button className="btn btn-ghost btn-sm" aria-label={t('game.restart')} disabled={busy}
+        {scene === 'practice' && g && <button type="button" className="btn btn-ghost btn-sm" aria-label={t('game.restart')} disabled={busy}
           onClick={() => void act('restart')}><RotateCcw size={15} /><span className="btn-text">{t('game.restart')}</span></button>}
-        {g && !g.finished && <button className="btn btn-warning btn-sm" aria-label={t('grid.giveup')} disabled={busy}
+        {g && !g.finished && <button type="button" className="btn btn-warning btn-sm" aria-label={t('grid.giveup')} disabled={busy}
           onClick={() => void act('giveup')}><Lightbulb size={15} /><span className="btn-text">{t('grid.giveup')}</span></button>}
-        <button className="btn btn-ghost btn-sm" aria-label={t('timeline.exit')} disabled={busy}
+        <button type="button" className="btn btn-ghost btn-sm" aria-label={t('timeline.exit')} disabled={busy}
           onClick={() => void act('exit')}><LogOut size={15} /><span className="btn-text">{t('timeline.exit')}</span></button>
-        <button className="btn btn-ghost btn-sm" aria-label={t('common.home')} disabled={busy}
+        <button type="button" className="btn btn-ghost btn-sm" aria-label={t('common.home')} disabled={busy}
           onClick={() => void act('exit', undefined, '/')}><Home size={15} /><span className="btn-text">{t('common.home')}</span></button>
       </> : <Link className="btn btn-ghost btn-sm" aria-label={t(replay ? 'grid.career' : 'card.back')}
         to={backTo ?? (replay ? '/stats?variant=grid&difficulty=' + difficulty : setup)}
@@ -327,7 +327,7 @@ export default function Board({
           <p role="alert">
             {err}{' '}
             {closed ? <Link className="btn" to={setup} state={{ difficulty }} replace>{t('card.back')}</Link>
-              : <button className="btn" onClick={() => setRequest((v) => v + 1)}>{t('grid.retry')}</button>}
+              : <button type="button" className="btn" onClick={() => setRequest((v) => v + 1)}>{t('grid.retry')}</button>}
           </p>
         )}
         {!g && !err && <p>{t('grid.loading')}</p>}
@@ -372,6 +372,7 @@ export default function Board({
                     const p = roster.players.find(p => p.id === showId);
                     return (
                       <button
+                        type="button"
                         key={col}
                         className={'grid-cell ' + (m?.correct ? 'right' : m ? 'wrong' : '')}
                         disabled={busy || (!g.finished && m?.correct) || (g.finished && hide)}
@@ -418,13 +419,13 @@ export default function Board({
               <strong>
                 {g.finished ? t('grid.score', { n: g.score }) : t('grid.guessCount', { n: g.guessCount })}
               </strong>
-              {g.finished && <button className="btn" onClick={share}>
+              {g.finished && <button type="button" className="btn" onClick={share}>
                 <Share2 size={15} />{t(copied ? 'grid.copied' : 'grid.share')}
               </button>}
             </div>
             <p className="muted">{t(g.finished ? 'grid.hint' : 'grid.rules')}</p>
             {g.finished && gameId && g.mode === 'practice' && (
-              <button className="btn btn-green" disabled={busy} onClick={() => void act('restart')}>
+              <button type="button" className="btn btn-green" disabled={busy} onClick={() => void act('restart')}>
                 <RotateCcw size={15} />{t('grid.next')}
               </button>
             )}
@@ -460,7 +461,7 @@ export default function Board({
               <h3>{t('grid.answers')}</h3>
               {detailErr && (
                 <p role="alert">
-                  {detailErr} <button onClick={() => retryDetails((v) => v + 1)}>{t('grid.retry')}</button>
+                  {detailErr} <button type="button" onClick={() => retryDetails((v) => v + 1)}>{t('grid.retry')}</button>
                 </p>
               )}
               {detail?.total ? (

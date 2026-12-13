@@ -194,7 +194,7 @@ export default function PlayerEditForm({ initial, difficultyKeys, difficultyName
           {children}
           <div className="admin-player-dialog-actions">
             <button type="button" className="btn btn-ghost" onClick={onCancel} disabled={saving}>{t('common.cancel')}</button>
-            <button className="btn btn-green" disabled={saving || form.difficulties.length === 0}>{saving ? t('admin.saving') : form.id ? t('admin.saveChanges') : t('admin.addPlayer')}</button>
+            <button type="submit" className="btn btn-green" disabled={saving || form.difficulties.length === 0}>{saving ? t('admin.saving') : form.id ? t('admin.saveChanges') : t('admin.addPlayer')}</button>
           </div>
           </form>
         </div>

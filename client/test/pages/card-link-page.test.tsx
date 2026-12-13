@@ -14,7 +14,7 @@ vi.mock('../../src/api/socket', () => ({ getSocket: () => ({
   on: (event: string, fn: (...args: any[]) => void) => socketMock.handlers.set(event, fn),
   off: (event: string) => socketMock.handlers.delete(event),
 }) }));
-vi.mock('../../src/card-link/useCardMotion', () => ({ useCardMotion: () => ({ current: null }) }));
+vi.mock('../../src/hooks/useCardMotion', () => ({ useCardMotion: () => ({ current: null }) }));
 const Address = () => <output data-testid="address">{useLocation().search}</output>;
 const route = (suffix = '') => renderAtRoute(<><CardLink /><Address /></>, { route: `/entertainment/card-link${suffix}`, path: '/entertainment/card-link' });
 let game: View;

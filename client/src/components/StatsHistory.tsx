@@ -6,7 +6,7 @@ import DataTable, { type Column } from './DataTable';
 export function StatsError({ error, retry }: { error?: string; retry: () => void }) {
   const { t } = useTranslation();
   return error ? <div role="alert" className="stats-error">{error}{' '}
-    <button className="btn" onClick={retry}>{t('common.retry')}</button>
+    <button type="button" className="btn" onClick={retry}>{t('common.retry')}</button>
   </div> : null;
 }
 
@@ -35,10 +35,10 @@ export default function StatsHistory<T extends { id: string }>({ columns, items,
       </div>
     </>}
     <div className="stats-pagination">
-      <button className="btn btn-ghost" aria-label={t('common.previousPage')} disabled={page === 1 || loading}
+      <button type="button" className="btn btn-ghost" aria-label={t('common.previousPage')} disabled={page === 1 || loading}
         onClick={() => onPage(page - 1)}><ChevronLeft size={17} /></button>
       <span>{t('common.page', { page })}</span>
-      <button className="btn btn-ghost" aria-label={t('common.nextPage')} disabled={!hasNext || page >= 10000 || loading}
+      <button type="button" className="btn btn-ghost" aria-label={t('common.nextPage')} disabled={!hasNext || page >= 10000 || loading}
         onClick={() => onPage(page + 1)}><ChevronRight size={17} /></button>
     </div>
   </section>;

@@ -252,6 +252,7 @@ export default function GuessInputBar({
           }}
         />
         <button
+          type="submit"
           className="btn"
           disabled={disabled || submitting || !items.length}
           onMouseDown={(event) => event.preventDefault()}

@@ -118,7 +118,7 @@ export default function PasswordReset() {
             </label>
           </div>
           {error && <p role="alert" className="auth-field-error">{error}</p>}
-          <button className="btn" disabled={busy}>{busy ? t('common.loading') : t('recovery.submit')}</button>
+          <button type="submit" className="btn" disabled={busy}>{busy ? t('common.loading') : t('recovery.submit')}</button>
         </form>
         <Link className="auth-text-link recovery-back" to="/login">{t('recovery.back')}</Link>
       </>}

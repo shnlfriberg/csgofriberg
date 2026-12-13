@@ -4,6 +4,7 @@ import {
   COUNTRY_OPTIONS,
   REGION_OPTIONS,
   canonicalRegionValue,
+  countryFlagCode,
   countryLabel,
   geographySearchText,
   regionLabel,
@@ -46,5 +47,13 @@ describe('player geography labels', () => {
     expect(geographySearchText('欧洲')).toContain('ou zhou ouzhou oz');
     expect(COUNTRY_OPTIONS.every((option) => /[a-z]/.test(geographySearchText(option.value)))).toBe(true);
     expect(geographySearchText('未知国家')).toBe('未知国家');
+  });
+
+  it('maps every known country and normalized nationality alias to an ISO flag code', () => {
+    for (const option of COUNTRY_OPTIONS) {
+      expect(countryFlagCode(option.value)).toMatch(/^[a-z]{2}$/);
+    }
+    expect(countryFlagCode('Hong Kong SAR China')).toBe('cn');
+    expect(countryFlagCode('未知国家')).toBeUndefined();
   });
 });

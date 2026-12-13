@@ -203,7 +203,7 @@ export default function Login() {
               )}
             </div>
           )}
-          <button className="btn" disabled={loading} aria-busy={loading}>
+          <button type="submit" className="btn" disabled={loading} aria-busy={loading}>
             {mode === 'register' && loading && powProgress.active ? (
               <span className="auth-pow-status">
                 <span

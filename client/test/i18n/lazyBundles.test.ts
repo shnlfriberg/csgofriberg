@@ -109,4 +109,41 @@ describe('lazy i18n bundles', () => {
       expect(freshI18n.exists('card.homeRules.objective', { lng: lang })).toBe(true);
     }
   });
+
+  it('has zero key drift and no empty leaf strings across zh, en and ja for all static and lazy bundles', async () => {
+    await ensureI18nBundles(...ALL_I18N_BUNDLES);
+
+    const collectLeaves = (node: unknown, prefix = ''): Map<string, string> => {
+      const out = new Map<string, string>();
+      if (node && typeof node === 'object' && !Array.isArray(node)) {
+        for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
+          const path = prefix ? `${prefix}.${k}` : k;
+          if (v && typeof v === 'object' && !Array.isArray(v)) {
+            for (const [ck, cv] of collectLeaves(v, path)) out.set(ck, cv);
+          } else {
+            out.set(path, typeof v === 'string' ? v : '');
+          }
+        }
+      }
+      return out;
+    };
+
+    const byLang = Object.fromEntries(
+      supportedLanguages.map((lang) => [lang, collectLeaves(i18n.getResourceBundle(lang, 'translation'))])
+    ) as Record<(typeof supportedLanguages)[number], Map<string, string>>;
+
+    const zhKeys = [...byLang.zh.keys()].sort();
+    expect(zhKeys.length).toBeGreaterThan(500);
+
+    for (const lang of supportedLanguages) {
+      const keys = [...byLang[lang].keys()].sort();
+      expect(keys, `key mismatch between zh and ${lang}`).toEqual(zhKeys);
+
+      const emptyKeys = keys.filter((k) => !byLang[lang].get(k)?.trim());
+      expect(emptyKeys, `empty translation values in ${lang}`).toEqual([]);
+
+      expect(byLang[lang].get('location.loadFailed')).toBeTruthy();
+      expect(byLang[lang].get('location.captureQueueLimit')).toBeTruthy();
+    }
+  });
 });

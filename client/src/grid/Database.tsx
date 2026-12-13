@@ -41,10 +41,8 @@ export default function Database({
   reload: () => Promise<void>;
   inspect: (id: number) => void;
 }) {
-  const { t, i18n } = useTranslation(),
+  const { t } = useTranslation(),
     confirm = useConfirm();
-  const say = (zh: string, en: string, ja: string) =>
-    i18n.language.startsWith('zh') ? zh : i18n.language.startsWith('ja') ? ja : en;
   const [search, setSearch] = useState(''),
     [page, setPage] = useState(1),
     [size, setSize] = useState(50);
@@ -164,11 +162,7 @@ export default function Database({
       kind !== 'enable' &&
       !(await confirm({
         title: t(kind === 'delete' ? 'admin.deleteTitle' : 'admin.disableTitle', { player: p.nickname }),
-        message: say(
-          '此操作作用于九宫格和 CS 接龙。',
-          'This applies to Player Grid and CS Chain.',
-          '選手グリッドと CS チェーンに適用します。',
-        ),
+        message: t('adminUi.gridDbScopeNotice'),
         confirmLabel: t(kind === 'delete' ? 'admin.deleteConfirm' : 'admin.disableConfirm'),
         tone: kind === 'delete' ? 'danger' : 'warning',
       }))
@@ -198,8 +192,7 @@ export default function Database({
       if (axios.isAxiosError(e) && e.response?.data?.code === 'STALE_ROUND') {
         setPreview(null);
         await reload();
-        setError(say('数据库已有新版本，请重新预览这份文件。', 'The database has changed. Preview this file again.',
-          'データベースが更新されました。このファイルをもう一度確認してください。'));
+        setError(t('adminUi.gridDbStaleVersion'));
         return;
       }
       throw e;
@@ -264,10 +257,11 @@ export default function Database({
       title: t('admin.actions'),
       render: (p) => (
         <span className="admin-row-actions">
-          <button className="admin-action" disabled={busy} onClick={() => open(p)}>
+          <button type="button" className="admin-action" disabled={busy} onClick={() => open(p)}>
             {t('admin.edit')}
           </button>
           <button
+            type="button"
             className="admin-action"
             disabled={busy || blocked.includes(p.id)}
             onClick={() => void action(p, p.is_enabled ? 'disable' : 'enable')}
@@ -275,6 +269,7 @@ export default function Database({
             {t(p.is_enabled ? 'admin.disable' : 'admin.enable')}
           </button>
           <button
+            type="button"
             className="admin-action is-danger"
             disabled={busy || p.is_enabled}
             onClick={() => void action(p, 'delete')}
@@ -294,6 +289,7 @@ export default function Database({
           end={
             <>
               <button
+                type="button"
                 className="btn btn-ghost btn-sm"
                 disabled={busy}
                 onClick={() => {
@@ -307,11 +303,11 @@ export default function Database({
                 <Upload size={15} />
                 {t('adminUi.importJson')}
               </button>
-              <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => void run(download)}>
+              <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => void run(download)}>
                 <Download size={15} />
                 {t('admin.exportAction')}
               </button>
-              <button className="btn btn-sm" disabled={busy} onClick={() => open({ ...emptyPlayer })}>
+              <button type="button" className="btn btn-sm" disabled={busy} onClick={() => open({ ...emptyPlayer })}>
                 <Plus size={15} />
                 {t('admin.addPlayer')}
               </button>
@@ -326,7 +322,7 @@ export default function Database({
             }}
             placeholder={t('admin.searchPlayers')}
           />
-          <span>{say('共 ' + rows.length + ' 名选手', rows.length + ' players', rows.length + ' 人')}</span>
+          <span>{t('adminUi.gridDbPlayerCount', { count: rows.length })}</span>
         </Toolbar>
         {error && !importing && <p role="alert">{error}</p>}
         <DataTable
@@ -359,7 +355,7 @@ export default function Database({
           onSubmit={save}
         >
           <fieldset className="grid-role-editor">
-            <legend>{say('历史职位', 'Role history', '役割の履歴')}</legend>
+            <legend>{t('adminUi.gridDbRoleHistory')}</legend>
             <div className="grid-role-options">
               {GRID_ROLES.map((r) => (
                 <label key={r}>
@@ -387,7 +383,7 @@ export default function Database({
                   />
                 </label>
                 <label>
-                  {say('任职依据', 'Evidence', '根拠')}
+                  {t('adminUi.gridDbRoleEvidence')}
                   <input
                     className="input"
                     required
@@ -408,7 +404,7 @@ export default function Database({
                 setEditing(null);
               }}
             >
-              {say('管理选手资料与头像', 'Manage profile and portrait', '資料・写真の管理')}
+              {t('adminUi.gridDbManageProfile')}
             </button>
           )}
         </PlayerEditForm>
@@ -422,28 +418,21 @@ export default function Database({
           size="lg"
           footer={
             <>
-              <button className="btn btn-ghost" disabled={busy} onClick={() => setImporting(false)}>
+              <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setImporting(false)}>
                 {t('common.cancel')}
               </button>
               <button
+                type="button"
                 className="btn"
                 disabled={busy || !input.trim()}
                 onClick={() => void run(() => loadFile(!!preview))}
               >
-                {preview
-                  ? say('确认替换并发布', 'Replace and publish', '置き換えて公開')
-                  : say('预览整库变更', 'Preview replacement', '変更を確認')}
+                {t(preview ? 'adminUi.gridDbReplaceAndPublish' : 'adminUi.gridDbPreviewReplacement')}
               </button>
             </>
           }
         >
-          <p>
-            {say(
-              '导入完整九宫格 JSON。文件中的选手、职位履历、别名和图片将组成新版本。',
-              'Import a complete Grid JSON with its players, roles, aliases and images.',
-              '選手・役割・別名・画像を含むグリッドの完全版 JSON を読み込みます。',
-            )}
-          </p>
+          <p>{t('adminUi.gridDbImportDesc')}</p>
           <input
             type="file"
             accept=".json,application/json"
@@ -473,10 +462,10 @@ export default function Database({
           />
           {preview && (
             <p role="status">
-              {say('新增 / 修改 / 移除', 'Added / changed / removed', '追加 / 変更 / 削除')} · {preview.added}{' '}
+              {t('adminUi.gridDbDiffSummary')} · {preview.added}{' '}
               / {preview.changed} / {preview.removed}
-              {preview.aliasesChanged && ' · ' + say('别名有变更', 'Aliases changed', '別名の変更あり')}
-              {preview.teamImagesChanged && ' · ' + say('队标有变更', 'Team logos changed', 'チームロゴの変更あり')}
+              {preview.aliasesChanged && ' · ' + t('adminUi.gridDbAliasesChanged')}
+              {preview.teamImagesChanged && ' · ' + t('adminUi.gridDbTeamImagesChanged')}
             </p>
           )}
           {error && <p role="alert">{error}</p>}

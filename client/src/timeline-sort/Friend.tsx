@@ -14,7 +14,7 @@ import { FriendBoard } from './FriendBoard';
 import { DifficultySelect } from './DifficultySelect';
 import { HandSelect } from './HandSelect';
 import { BEST_OF, roomKey, modeLabel, modeRuleLabel, type BestOf, type Hand, type Mode, type Room } from './types';
-import { requestId } from './requestId';
+import { requestId } from '../utils/requestId';
 import { SeriesScore } from './SeriesScore';
 
 function RoomRemainingClock({ deadlineMs }: { deadlineMs: number }) {

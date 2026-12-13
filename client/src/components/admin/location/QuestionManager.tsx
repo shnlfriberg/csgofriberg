@@ -55,7 +55,7 @@ export default function QuestionManager({
     const timer = setTimeout(() => {
       void locationAdmin.questions({ ...JSON.parse(queryKey), page, pageSize: 40 }, controller.signal)
         .then(data => { if (!controller.signal.aborted) setRemote(data); })
-        .catch(() => { if (!controller.signal.aborted) setQueryError(t('location.loadFailed', { defaultValue: '加载失败，请切换筛选重试' })); })
+        .catch(() => { if (!controller.signal.aborted) setQueryError(t('location.loadFailed')); })
         .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     }, 150);
     return () => { clearTimeout(timer); controller.abort(); };

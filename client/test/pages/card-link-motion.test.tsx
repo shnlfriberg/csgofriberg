@@ -1,6 +1,6 @@
 import { act, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { useCardMotion } from "../../src/card-link/useCardMotion";
+import { useCardMotion } from "../../src/hooks/useCardMotion";
 import { setMotionEnabled } from "../../src/store/motion";
 
 function Cards({ hand, board = [] }: { hand: number[]; board?: number[] }) {

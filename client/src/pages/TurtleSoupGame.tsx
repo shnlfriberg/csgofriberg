@@ -82,14 +82,14 @@ function SoupGamePage({ mode }: { mode: string }) {
 
   return <Page title={`${t('soup.title')} · ${difficultyLabel(t, mode)}`} icon={<Soup size={18} />} className={`soup-page ent-page game-page${inputFocused ? ' keyboard-active' : ''}`} showHome={false}
     actions={<>
-      <button className="btn btn-ghost btn-sm" disabled={busy || Boolean(pending)} onClick={() => void leaveOrRestart(true)} aria-label={t('game.restart')}><RotateCcw size={15} /><span className="btn-text">{t('game.restart')}</span></button>
-      <button className="btn btn-ghost btn-sm" disabled={busy || Boolean(pending)} onClick={() => void leaveOrRestart(false)} aria-label={t('soup.title')}><ArrowLeft size={15} aria-hidden="true" /><span className="btn-text">{t('soup.title')}</span></button>
+      <button type="button" className="btn btn-ghost btn-sm" disabled={busy || Boolean(pending)} onClick={() => void leaveOrRestart(true)} aria-label={t('game.restart')}><RotateCcw size={15} /><span className="btn-text">{t('game.restart')}</span></button>
+      <button type="button" className="btn btn-ghost btn-sm" disabled={busy || Boolean(pending)} onClick={() => void leaveOrRestart(false)} aria-label={t('soup.title')}><ArrowLeft size={15} aria-hidden="true" /><span className="btn-text">{t('soup.title')}</span></button>
     </>}
     statusBar={<><span>{t('soup.remaining')}</span><strong className="soup-counter" aria-live="polite">{game?.remainingQuestions ?? SOUP_MAX_ATTEMPTS}<small> / {game?.maxQuestions ?? SOUP_MAX_ATTEMPTS}</small></strong></>}
     dock={game?.status === 'playing' && <GuessInputBar key={game.gameId} disabled={disabled || game.remainingQuestions <= 0}
       onPick={(player) => submit('guess', { playerId: player.id })} buttonText={t('soup.guess')} onFocusChange={setInputFocused} />}>
-    {error && !pending && <div className="card" role="alert"><p>{expired ? t('soup.expired') : error}</p><button className="btn" onClick={() => void load()} disabled={busy}>{t(expired ? 'game.restart' : 'common.retry')}</button></div>}
-    {pending && !busy && <div className="card soup-pending" role="alert"><p>{t('soup.pending')}</p><button className="btn" disabled={busy} onClick={() => void load()}>{t('soup.retry')}</button></div>}
+    {error && !pending && <div className="card" role="alert"><p>{expired ? t('soup.expired') : error}</p><button type="button" className="btn" onClick={() => void load()} disabled={busy}>{t(expired ? 'game.restart' : 'common.retry')}</button></div>}
+    {pending && !busy && <div className="card soup-pending" role="alert"><p>{t('soup.pending')}</p><button type="button" className="btn" disabled={busy} onClick={() => void load()}>{t('soup.retry')}</button></div>}
     {!game && busy && <p role="status">{t('common.loading')}</p>}
     {game && <div className="soup-layout">
       <section className="card soup-history"><div className="soup-section-heading"><h2 id="soup-history-heading">{t('soup.log')}</h2><span className="muted">{game.questionCount + game.guessCount} / {game.maxQuestions}</span></div>
@@ -99,7 +99,7 @@ function SoupGamePage({ mode }: { mode: string }) {
           <p>{t('soup.result', { questions: game.questionCount, guesses: game.guessCount })}</p>
           <PlayerInfoTable answer={game.answer} /><p>{t('soup.age')}: {game.answer.age} · {t(game.answer.isActive ? 'soup.active' : 'soup.retired')}</p>
           {game.recorded === false && <p className="muted">{t('soup.unrecorded')}</p>}
-          <div className="btns"><button className="btn btn-green" disabled={busy} onClick={() => void leaveOrRestart(true)}>{t('game.restart')}</button><Link className="btn" to="/stats?variant=turtle-soup">{t('soup.stats')}</Link><Link className="btn" to="/leaderboard?mode=turtle-soup">{t('soup.leaderboard')}</Link></div>
+          <div className="btns"><button type="button" className="btn btn-green" disabled={busy} onClick={() => void leaveOrRestart(true)}>{t('game.restart')}</button><Link className="btn" to="/stats?variant=turtle-soup">{t('soup.stats')}</Link><Link className="btn" to="/leaderboard?mode=turtle-soup">{t('soup.leaderboard')}</Link></div>
         </section>}
           <SoupLog events={game.events} newestFirst />
         </div>
@@ -127,11 +127,11 @@ function SoupGamePage({ mode }: { mode: string }) {
               onChange={(e) => {
                 setValues((v) => ({ ...v, [field]: e.target.value }));
               }} />}
-            <button className="btn" disabled={Boolean(questionDisabled) || values[field] === undefined} aria-label={`${t('soup.ask')} · ${t(`soup.${field}`)}`}>{t('soup.ask')}</button>
+            <button type="submit" className="btn" disabled={Boolean(questionDisabled) || values[field] === undefined} aria-label={`${t('soup.ask')} · ${t(`soup.${field}`)}`}>{t('soup.ask')}</button>
           </div>
           {field === 'team' && options?.teams.includes('') && <button className="soup-no-team" type="button" disabled={Boolean(questionDisabled)} onClick={() => setValues((v) => ({ ...v, team: '' }))}>{t('soup.noTeam')}</button>}
         </form>)}
-        <button className="btn btn-warning soup-giveup" disabled={disabled} onClick={() => void giveup()}><Flag size={15} />{t('soup.giveup')}</button>
+        <button type="button" className="btn btn-warning soup-giveup" disabled={disabled} onClick={() => void giveup()}><Flag size={15} />{t('soup.giveup')}</button>
         <div className="soup-rules-entry"><GameRules variant="turtle-soup" /></div>
       </aside>
     </div>}

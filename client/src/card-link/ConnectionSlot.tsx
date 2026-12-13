@@ -42,7 +42,7 @@ export default function ConnectionSlot({ first, second, evidence, ...props }: Pr
     };
   }, [shown, first, second, evidence]);
   return <>
-    <button {...props} ref={anchor} aria-describedby={shown ? id : undefined}
+    <button type="button" {...props} ref={anchor} aria-describedby={shown ? id : undefined}
       onMouseEnter={e => { props.onMouseEnter?.(e); show(); }}
       onMouseLeave={e => { props.onMouseLeave?.(e); hide(); }}
       onFocus={e => { props.onFocus?.(e); show(); }}

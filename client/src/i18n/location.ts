@@ -353,6 +353,8 @@ const words = {
   backToLobby: ['返回多人大厅', 'Back to multiplayer lobby', 'マルチロビーに戻る'],
   matchTimedOut: ['暂未匹配到同难度玩家，已取消匹配。', 'No opponent found yet. Search cancelled.', '相手が見つからないため検索を終了しました。'],
   pendingAnswer: ['答案尚未确认送达，可重试提交同一答案。', 'Your answer was not confirmed. Retry sending the same answer.', '回答の送信を確認できません。同じ回答を再送できます。'],
+  loadFailed: ['加载失败，请切换筛选重试', 'Failed to load. Change filters and try again.', '読み込みに失敗しました。絞り込みを変更して再試行してください。'],
+  captureQueueLimit: ['待上传图片最多 100 张、合计 256 MiB；请先上传或移除部分图片。', 'Queue up to 100 images / 256 MiB total. Upload or remove some images first.', 'アップロード待ち画像は最大100枚・合計256 MiBです。先に一部を送信または削除してください。'],
 } as const;
 const errors = {
   LOCATION_UPLOAD_TIMEOUT: ['图片上传超时，文件仍在队列中，请检查网络后重试。', 'Image upload timed out. The file remains queued; check your connection and retry.', '画像の送信がタイムアウトしました。画像は一覧に残っています。接続を確認して再試行してください。'],

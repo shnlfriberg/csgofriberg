@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { NewsLibraryAdmin } from '../../src/timeline-sort/NewsLibraryAdmin';
+import { renderWithProviders } from '../render';
 
 const api = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), post: vi.fn(), delete: vi.fn() }));
 vi.mock('../../src/api/client', () => ({ api, errMsg: () => '请求失败' }));
@@ -36,7 +37,7 @@ it('opens the admin library, filters reports, previews a UTF-8 file and publishe
     throw new Error('Unexpected API request');
   });
 
-  render(<NewsLibraryAdmin />);
+  renderWithProviders(<NewsLibraryAdmin />);
   const article = await screen.findByRole('link', { name: '#46 中文标题' });
   expect(article).toHaveAttribute('href', row.url);
   fireEvent.click(screen.getByText('报道详情'));
@@ -71,4 +72,46 @@ it('opens the admin library, filters reports, previews a UTF-8 file and publishe
   fireEvent.click(publish);
   expect(await screen.findByText('新闻事件库已发布。')).toBeInTheDocument();
   expect(api.post).toHaveBeenLastCalledWith(path + '/imports/staged-version/publish', undefined, { timeout: 120_000 });
+});
+
+it('confirms activating a previous version via ConfirmDialog instead of window.confirm', async () => {
+  const nativeConfirm = vi.spyOn(window, 'confirm');
+  api.get.mockImplementation(async (url: string) => {
+    switch (url) {
+      case path: return { data: { version: 'active-version', revision: 2, total: 1, tiers } };
+      case path + '/entries': return { data: { items: [row], hasMore: false } };
+      case path + '/versions': return {
+        data: {
+          versions: [
+            { version: 'active-version', total: 1, tiers, added: 1, changed: 0, removed: 0, actor: 'admin', publishedAt: 2000 },
+            { version: 'older-version', total: 1, tiers, added: 1, changed: 0, removed: 0, actor: 'admin', publishedAt: 1000 },
+          ],
+          hasMore: false,
+        },
+      };
+      default: throw new Error('Unexpected API request');
+    }
+  });
+  api.post.mockResolvedValue({ data: {} });
+
+  renderWithProviders(<NewsLibraryAdmin />);
+  await screen.findByRole('link', { name: '#46 中文标题' });
+  fireEvent.click(screen.getByRole('button', { name: '新闻库版本' }));
+  fireEvent.click(await screen.findByRole('button', { name: '启用此版本' }));
+
+  const dialog = await screen.findByRole('alertdialog');
+  expect(dialog).toBeInTheDocument();
+  expect(nativeConfirm).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole('button', { name: '取消' }));
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  expect(api.post).not.toHaveBeenCalledWith(path + '/activate', expect.anything());
+
+  fireEvent.click(screen.getByRole('button', { name: '启用此版本' }));
+  const secondDialog = await screen.findByRole('alertdialog');
+  const confirmButtons = secondDialog.querySelectorAll('button');
+  fireEvent.click(confirmButtons[confirmButtons.length - 1]);
+
+  expect(await screen.findByText('已启用历史版本。')).toBeInTheDocument();
+  expect(api.post).toHaveBeenCalledWith(path + '/activate', { version: 'older-version', revision: 2 });
 });
