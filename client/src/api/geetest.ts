@@ -1,3 +1,5 @@
+import { fetchRuntimeConfig } from './runtimeConfig';
+
 export interface GeeTestProof {
   lot_number: string;
   captcha_output: string;
@@ -35,18 +37,16 @@ let captchaIdPromise: Promise<string | null> | null = null;
 
 async function getCaptchaId(): Promise<string | null> {
   if (captchaIdPromise) return captchaIdPromise;
-  captchaIdPromise = fetch('/api/runtime-config', { credentials: 'include', headers: { Accept: 'application/json' } })
-    .then(async (response) => {
-      if (!response.ok) throw new Error('GEETEST_CONFIG_FAILED');
-      const payload = await response.json() as { geetest?: { enabled?: unknown; captchaId?: unknown } };
+  captchaIdPromise = fetchRuntimeConfig()
+    .then((payload) => {
       if (!payload.geetest?.enabled) return null;
       const value = typeof payload.geetest.captchaId === 'string' ? payload.geetest.captchaId.trim() : '';
       if (!value) throw new Error('GEETEST_CONFIG_FAILED');
       return value;
     })
-    .catch((error) => {
+    .catch(() => {
       captchaIdPromise = null;
-      throw error;
+      throw new Error('GEETEST_CONFIG_FAILED');
     });
   return captchaIdPromise;
 }

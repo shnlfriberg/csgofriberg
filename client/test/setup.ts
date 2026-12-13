@@ -84,6 +84,8 @@ function installViewportMocks(mobile = false) {
 
 beforeAll(async () => {
   i18n = (await import('../src/i18n')).default;
+  const { preloadAllI18nBundles } = await import('../src/i18n/lazyBundles');
+  await preloadAllI18nBundles();
   await i18n.changeLanguage('zh');
 });
 

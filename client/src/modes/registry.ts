@@ -1,11 +1,19 @@
 import type { ComponentType } from 'react';
 import type { GameId, PresenceModes, PresenceStatsModes } from '@friberg/shared-core';
+import { ensureI18nBundles, type I18nBundleId } from '../i18n/lazyBundles';
 
 export type LazyComponentModule<T extends ComponentType<any> = ComponentType<any>> = {
   default: T;
 };
 
 export type LazyComponentLoader<T extends ComponentType<any> = ComponentType<any>> = () => Promise<LazyComponentModule<T>>;
+
+function withI18n<T extends ComponentType<any>>(
+  bundles: readonly I18nBundleId[],
+  loader: LazyComponentLoader<T>
+): LazyComponentLoader<T> {
+  return () => Promise.all([loader(), ensureI18nBundles(...bundles)]).then(([mod]) => mod);
+}
 
 export type ModeId =
   | 'classic'
@@ -42,17 +50,17 @@ export const MODE_ROUTE_LOADERS = {
   singleGame: () => import('../pages/SingleGame'),
   dailyChallenge: () => import('../pages/DailyChallenge'),
   multiRoom: () => import('../pages/MultiRoom'),
-  locationMenu: () => import('../pages/LocationMenu'),
-  locationGame: () => import('../pages/LocationGame'),
-  locationMulti: () => import('../pages/LocationMulti'),
-  locationHistory: () => import('../pages/LocationHistory'),
-  locationSubmission: () => import('../pages/LocationSubmission'),
-  timelineSort: () => import('../pages/TimelineSort'),
-  csChain: () => import('../cs-chain/Page'),
-  grid: () => import('../grid/GridPage'),
-  cardLink: () => import('../pages/CardLink'),
-  turtleSoupLobby: () => import('../pages/TurtleSoupLobby'),
-  turtleSoupGame: () => import('../pages/TurtleSoupGame'),
+  locationMenu: withI18n(['location'], () => import('../pages/LocationMenu')),
+  locationGame: withI18n(['location'], () => import('../pages/LocationGame')),
+  locationMulti: withI18n(['location'], () => import('../pages/LocationMulti')),
+  locationHistory: withI18n(['location'], () => import('../pages/LocationHistory')),
+  locationSubmission: withI18n(['location'], () => import('../pages/LocationSubmission')),
+  timelineSort: withI18n(['timeline'], () => import('../pages/TimelineSort')),
+  csChain: withI18n(['chain', 'grid'], () => import('../cs-chain/Page')),
+  grid: withI18n(['grid', 'timeline'], () => import('../grid/GridPage')),
+  cardLink: withI18n(['card'], () => import('../pages/CardLink')),
+  turtleSoupLobby: withI18n(['soup'], () => import('../pages/TurtleSoupLobby')),
+  turtleSoupGame: withI18n(['soup'], () => import('../pages/TurtleSoupGame')),
 } as const satisfies Record<string, LazyComponentLoader>;
 
 export type ModeRouteKey = keyof typeof MODE_ROUTE_LOADERS;
@@ -138,6 +146,7 @@ export interface PresenceFamilyDescriptor {
 
 export interface GameModeDescriptor {
   id: ModeId;
+  i18nBundles?: readonly I18nBundleId[];
   routeKeys: readonly ModeRouteKey[];
   routes: readonly ModeRouteDescriptor[];
   hubPreloadHints?: readonly ModeHubPreloadHint[];
@@ -197,6 +206,7 @@ export const GAME_MODES: readonly GameModeDescriptor[] = [
   },
   {
     id: 'turtle-soup',
+    i18nBundles: ['soup'],
     routeKeys: ['turtleSoupLobby', 'turtleSoupGame'],
     routes: [
       { key: 'turtleSoupLobby', match: '/turtle-soup', nextLevel: ['turtleSoupGame'] },
@@ -233,6 +243,7 @@ export const GAME_MODES: readonly GameModeDescriptor[] = [
   },
   {
     id: 'location',
+    i18nBundles: ['location'],
     routeKeys: ['locationMenu', 'locationGame', 'locationMulti', 'locationHistory', 'locationSubmission'],
     routes: [
       { key: 'locationMenu', match: '/entertainment/location', nextLevel: ['locationGame', 'locationMulti'] },
@@ -262,13 +273,13 @@ export const GAME_MODES: readonly GameModeDescriptor[] = [
       order: 3,
       variant: 'location',
       labelKey: 'location.title',
-      loadComponent: () => import('../location/LocationStats'),
+      loadComponent: withI18n(['location'], () => import('../location/LocationStats')),
     },
     leaderboardTab: {
       order: 4,
       mode: 'location-contributions',
       labelKey: 'location.contributorBoard',
-      loadComponent: () => import('../location/ContributorLeaderboard'),
+      loadComponent: withI18n(['location'], () => import('../location/ContributorLeaderboard')),
     },
     roomKernel: {
       gameId: 'location',
@@ -289,6 +300,7 @@ export const GAME_MODES: readonly GameModeDescriptor[] = [
   },
   {
     id: 'timeline-sort',
+    i18nBundles: ['timeline'],
     routeKeys: ['timelineSort'],
     routes: [
       { key: 'timelineSort', match: '/entertainment/timeline-sort', nextLevel: ['stats', 'entertainment'] },
@@ -314,13 +326,13 @@ export const GAME_MODES: readonly GameModeDescriptor[] = [
       order: 5,
       variant: 'timeline-sort',
       labelKey: 'timeline.title',
-      loadComponent: () => import('../timeline-sort/Stats'),
+      loadComponent: withI18n(['timeline'], () => import('../timeline-sort/Stats')),
     },
     leaderboardTab: {
       order: 5,
       mode: 'timeline-sort',
       labelKey: 'timeline.title',
-      loadComponent: () => import('../timeline-sort/Leaderboard'),
+      loadComponent: withI18n(['timeline'], () => import('../timeline-sort/Leaderboard')),
     },
     roomKernel: {
       gameId: 'timeline-sort',
@@ -341,6 +353,7 @@ export const GAME_MODES: readonly GameModeDescriptor[] = [
   },
   {
     id: 'cs-chain',
+    i18nBundles: ['chain', 'grid'],
     routeKeys: ['csChain'],
     routes: [
       { key: 'csChain', match: /^\/entertainment\/cs-chain(?:\/[^/]+)?$/, nextLevel: ['stats', 'entertainment'] },
@@ -358,7 +371,7 @@ export const GAME_MODES: readonly GameModeDescriptor[] = [
       order: 7,
       variant: 'cs-chain',
       labelKey: 'chain.title',
-      loadComponent: () => import('../cs-chain/Stats'),
+      loadComponent: withI18n(['chain', 'grid'], () => import('../cs-chain/Stats')),
     },
     roomKernel: {
       gameId: 'cs-chain',
@@ -380,6 +393,7 @@ export const GAME_MODES: readonly GameModeDescriptor[] = [
   },
   {
     id: 'grid',
+    i18nBundles: ['grid', 'timeline'],
     routeKeys: ['grid'],
     routes: [
       { key: 'grid', match: /^\/entertainment\/grid(?:\/[^/]+)?$/, nextLevel: ['stats', 'entertainment'] },
@@ -404,7 +418,7 @@ export const GAME_MODES: readonly GameModeDescriptor[] = [
       order: 6,
       variant: 'grid',
       labelKey: 'grid.title',
-      loadComponent: () => import('../grid/Stats'),
+      loadComponent: withI18n(['grid', 'timeline'], () => import('../grid/Stats')),
     },
     presence: {
       order: 6,
@@ -418,6 +432,7 @@ export const GAME_MODES: readonly GameModeDescriptor[] = [
   },
   {
     id: 'card-link',
+    i18nBundles: ['card'],
     routeKeys: ['cardLink'],
     routes: [
       { key: 'cardLink', match: '/entertainment/card-link', nextLevel: ['stats', 'entertainment'] },
@@ -435,7 +450,7 @@ export const GAME_MODES: readonly GameModeDescriptor[] = [
       order: 4,
       variant: 'card-link',
       labelKey: 'card.title',
-      loadComponent: () => import('../card-link/Stats'),
+      loadComponent: withI18n(['card'], () => import('../card-link/Stats')),
     },
     roomKernel: {
       gameId: 'card-link',

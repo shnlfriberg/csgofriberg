@@ -1,27 +1,219 @@
-import { timelineMessages } from '../timeline-sort/messages';
-import { chainMessages } from '../cs-chain/messages';
-import { gridMessages } from '../grid/messages';
 import { cardErrors } from '../card-link/errors';
-import { cardTranslations } from '../card-link/messages';
-import { turtleSoupTranslations, turtleSoupErrors } from './turtleSoup';
-import { locationTranslations } from './location';
 import { presenceTranslations } from './presence';
 import { roomKernelTranslations } from './roomKernel';
 import { recoveryTranslations } from './recovery';
-import { adminUiTranslations } from './adminUi';
+
+// Tiny entry/lobby/tab/career-summary stubs kept in the main bundle so Home,
+// Entertainment, DailyLobby, StatsModeTabs, Leaderboard, OccupiedRoomDialog,
+// and PlayerStatsSummary render immediately without pulling ~212 KB of
+// mode/admin translations. Full bundles merge on demand via lazyBundles.ts.
+const coreModeStubs = {
+  location: {
+    zh: {
+      entertainment: '娱乐模式',
+      entertainmentDescription: '包含海龟汤和图寻模式等小游戏',
+      entertainmentHeroSubtitle: '这里是弗一把相关的娱乐模式，都很有意思',
+      title: '图寻',
+      subtitle: '根据截图猜测其所在的正确的地图和位置',
+      contributorBoard: '图寻圣人榜',
+      retired: '已退赛',
+      rank: '名次',
+      completedGame: '已完成',
+    },
+    en: {
+      entertainment: 'Entertainment',
+      entertainmentDescription: 'Mini-games including Turtle Soup and Tuxun modes',
+      entertainmentHeroSubtitle: 'Explore Friberg mini-games, each with its own twist',
+      title: 'Tuxun',
+      subtitle: 'One screenshot. Find your spot in CS2.',
+      contributorBoard: 'Tuxun contributor board',
+      retired: 'Retired',
+      rank: 'Rank',
+      completedGame: 'Completed',
+    },
+    ja: {
+      entertainment: 'エンタメモード',
+      entertainmentDescription: 'ウミガメのスープや图寻などのミニゲーム',
+      entertainmentHeroSubtitle: '弗一把の楽しいエンタメゲームを遊ぼう',
+      title: '图寻',
+      subtitle: '一枚の画像から、CS2 の撮影場所を探そう。',
+      contributorBoard: '图寻貢献ランキング',
+      retired: '棄権',
+      rank: '順位',
+      completedGame: '完了',
+    },
+  },
+  card: {
+    zh: {
+      title: '卡牌连接',
+      description: '用同期队友连接选手，寻找最短路线',
+      back: '返回大厅',
+    },
+    en: {
+      title: 'Card Link',
+      description: 'Connect teammates through time. Find a shorter route.',
+      back: 'Back to lobby',
+    },
+    ja: {
+      title: 'カードリンク',
+      description: '同時期のチームメイトをつなぎ、最短経路を探す',
+      back: 'ロビーへ',
+    },
+  },
+  timeline: {
+    zh: {
+      title: '时间线排序',
+      intro: '把 CS 事件从最早排到最晚，每张放对位置得 1 分。',
+      daily: '每日同题',
+      completed: '完成局数',
+      perfect: '满分局数',
+      abandoned: '已放弃',
+      hitRate: '位置命中率',
+      perfectRate: '满分率',
+      pairRate: '先后判断正确率',
+    },
+    en: {
+      title: 'Timeline Sort',
+      intro: 'Order CS events from earliest to latest. Each exact position earns one point.',
+      daily: 'Daily challenge',
+      completed: 'Completed',
+      perfect: 'Perfect rounds',
+      abandoned: 'Abandoned',
+      hitRate: 'Exact-position rate',
+      perfectRate: 'Perfect-round rate',
+      pairRate: 'Correct-pair rate',
+    },
+    ja: {
+      title: 'タイムライン並べ替え',
+      intro: 'CS の出来事を古い順に並べます。正しい位置は各1点。',
+      daily: 'デイリー',
+      completed: '完了した局',
+      perfect: '満点の局',
+      abandoned: '中断',
+      hitRate: '位置正解率',
+      perfectRate: '満点率',
+      pairRate: '前後関係の正解率',
+    },
+  },
+  chain: {
+    zh: {
+      title: 'CS 接龙',
+      intro: '根据题目，接力说出职业选手 ID',
+      running: '对局仍在计时，可返回原局继续',
+      solo: '单人挑战',
+      match: '快速匹配',
+      friend: '好友约战',
+      played: '已完成',
+      best: '最高答对',
+      average: '平均答对',
+      full: '满答',
+      win: '胜利',
+      loss: '负',
+      draw: '平局',
+      winRate: '胜率',
+    },
+    en: {
+      title: 'CS Chain',
+      intro: 'Name pros who fit the prompt',
+      running: 'This game is still on the clock. Return to continue.',
+      solo: 'Solo challenge',
+      match: 'Quick match',
+      friend: 'Friend match',
+      played: 'Games played',
+      best: 'Personal best',
+      average: 'Average correct',
+      full: 'Complete list',
+      win: 'Win',
+      loss: 'Loss',
+      draw: 'Draw',
+      winRate: 'Win rate',
+    },
+    ja: {
+      title: 'CS しりとり',
+      intro: 'お題に合うプロ選手の ID をつなぐ',
+      running: '対局の時計は進んでいます。戻って再開できます',
+      solo: 'ソロチャレンジ',
+      match: 'クイックマッチ',
+      friend: 'フレンド対戦',
+      played: '対局数',
+      best: '最高正解数',
+      average: '平均正解数',
+      full: '完答',
+      win: '勝利',
+      loss: '敗北',
+      draw: '引き分け',
+      winRate: '勝率',
+    },
+  },
+  grid: {
+    zh: {
+      title: '选手九宫格',
+      intro: '用合适的选手填满信息九宫格',
+      daily: '每日挑战',
+      played: '已完成',
+      perfect: '满分场次',
+      avg: '平均分',
+      bestScore: '最高得分',
+    },
+    en: {
+      title: 'Player Grid',
+      intro: 'Fill the grid with players who match the clues',
+      daily: 'Daily challenge',
+      played: 'Played',
+      perfect: 'Perfect boards',
+      avg: 'Average',
+      bestScore: 'Best score',
+    },
+    ja: {
+      title: '選手グリッド',
+      intro: '条件に合う選手で9マスを埋めよう',
+      daily: 'デイリー',
+      played: 'プレイ数',
+      perfect: '満点の対局数',
+      avg: '平均点',
+      bestScore: '最高得点',
+    },
+  },
+  soup: {
+    zh: {
+      title: '弗一把海龟汤',
+      shortTitle: '海龟汤',
+      description: '逐项提问，收集线索，推理出隐藏的 CS 选手。',
+      classic: '普通模式',
+    },
+    en: {
+      title: 'Friberg Turtle Soup',
+      shortTitle: 'Turtle Soup',
+      description: 'Ask about attributes, gather clues and identify the CS player.',
+      classic: 'Classic',
+    },
+    ja: {
+      title: '弗一把 ウミガメのスープ',
+      shortTitle: 'ウミガメのスープ',
+      description: '属性を質問して手がかりを集め、CS 選手を推理しよう。',
+      classic: '通常モード',
+    },
+  },
+} as const;
+
+const turtleSoupCoreErrors = {
+  zh: { SOUP_ATTEMPT_LIMIT: '猜测次数已用完，本局已结束。', SOUP_INVALID_OPTION: '请选择列表中的有效选项。', SOUP_STALE_STATE: '对局已在其他页面更新，已为你同步。', SOUP_REQUEST_CONFLICT: '操作标识冲突，请刷新页面。', GAME_VARIANT_UNAVAILABLE: '该玩法暂不可用。' },
+  en: { SOUP_ATTEMPT_LIMIT: 'No attempts left. This game is over.', SOUP_INVALID_OPTION: 'Choose a valid option from the list.', SOUP_STALE_STATE: 'The game changed in another tab. Your state has been synced.', SOUP_REQUEST_CONFLICT: 'Action ID conflict. Refresh the page.', GAME_VARIANT_UNAVAILABLE: 'This game variant is unavailable.' },
+  ja: { SOUP_ATTEMPT_LIMIT: '残り回数がありません。対局は終了しました。', SOUP_INVALID_OPTION: '一覧から有効な項目を選んでください。', SOUP_STALE_STATE: '別の画面で対局が更新されたため、同期しました。', SOUP_REQUEST_CONFLICT: '操作 ID が重複しています。再読み込みしてください。', GAME_VARIANT_UNAVAILABLE: 'このモードは現在利用できません。' },
+} as const;
+
 export const resources = {
   zh: {
     translation: {
       recovery: recoveryTranslations.zh,
-      adminUi: adminUiTranslations.zh,
-      soup: turtleSoupTranslations.zh,
+      soup: coreModeStubs.soup.zh,
       presence: presenceTranslations.zh,
       roomKernel: roomKernelTranslations.zh,
-      location: locationTranslations.zh,
-      timeline: timelineMessages.zh,
-      chain: chainMessages.zh,
-      grid: gridMessages.zh,
-      card: cardTranslations.zh,
+      location: coreModeStubs.location.zh,
+      timeline: coreModeStubs.timeline.zh,
+      chain: coreModeStubs.chain.zh,
+      grid: coreModeStubs.grid.zh,
+      card: coreModeStubs.card.zh,
       common: {
         brand: '弗一把',
         guest: '访客',
@@ -286,7 +478,7 @@ export const resources = {
       },
       errors: {
         PASSWORD_RESET_CODE_INVALID: '验证码无效、已过期或尝试次数过多，请重新获取验证码',
-        ...turtleSoupErrors.zh,
+        ...turtleSoupCoreErrors.zh,
         ...cardErrors.zh,
         GEETEST_REQUIRED: '请完成人机验证', GEETEST_FAILED: '人机验证失败，请重试', EMAIL_VERIFICATION_CODE_INVALID: '验证码无效或已过期',
         EMAIL_ALREADY_VERIFIED: '邮箱验证完成后不能再次修改', VALIDATION_FAILED: '输入格式不正确', REGISTER_USERNAME_REQUIRED: '请输入用户名', REGISTER_USERNAME_LENGTH: '用户名长度必须为 2-20 个字符', REGISTER_USERNAME_CHARACTERS: '用户名只能包含字母、数字、下划线、连字符和中文', REGISTER_PASSWORD_REQUIRED: '请输入密码', REGISTER_PASSWORD_LENGTH: '密码至少 10 个字符，且不超过 72 字节（中文通常每字 3 字节）', INVALID_REQUEST_BODY: '请求数据不完整，请重试', PAYLOAD_TOO_LARGE: '导入数据过大，请拆分后重试',
@@ -314,15 +506,14 @@ export const resources = {
   en: {
     translation: {
       recovery: recoveryTranslations.en,
-      adminUi: adminUiTranslations.en,
-      soup: turtleSoupTranslations.en,
+      soup: coreModeStubs.soup.en,
       presence: presenceTranslations.en,
       roomKernel: roomKernelTranslations.en,
-      location: locationTranslations.en,
-      timeline: timelineMessages.en,
-      chain: chainMessages.en,
-      grid: gridMessages.en,
-      card: cardTranslations.en,
+      location: coreModeStubs.location.en,
+      timeline: coreModeStubs.timeline.en,
+      chain: coreModeStubs.chain.en,
+      grid: coreModeStubs.grid.en,
+      card: coreModeStubs.card.en,
       difficulty: {
         beginner: 'Beginner',
         easy: 'Easy',
@@ -509,7 +700,7 @@ export const resources = {
         apiTokensTitle: 'External API Tokens', apiTokensCount: '{{count}} active tokens', apiTokenName: 'Token name', apiTokenNamePlaceholder: 'For example: player data sync', apiTokenExpiresIn: 'Valid days (1-365)', createApiToken: 'Generate token', creatingApiToken: 'Generating...', apiTokenCreated: 'API token generated', newApiToken: 'New API token', apiTokenShownOnce: 'The secret is shown only once. Store it securely.', copyApiToken: 'Copy token', apiTokenCopied: 'Copied', apiTokenCopyFailed: 'Copy failed. Select and copy the token manually.', noApiTokens: 'No active API tokens', apiTokenCreatedAt: 'Created: {{date}}', apiTokenExpiresAt: 'Expires: {{date}}', revokeApiToken: 'Revoke', revokeApiTokenTitle: 'Revoke {{name}}?', revokeApiTokenMessage: 'External calls using this token will stop working immediately.', apiTokenRevoked: 'API token revoked',
       },
       errors: {
-        ...turtleSoupErrors.en,
+        ...turtleSoupCoreErrors.en,
         PASSWORD_RESET_CODE_INVALID: 'The code is invalid, expired, or has too many attempts. Request a new code.',
         ...cardErrors.en,
         GEETEST_REQUIRED: 'Please complete the human verification.', GEETEST_FAILED: 'Human verification failed. Try again.', EMAIL_VERIFICATION_CODE_INVALID: 'The verification code is invalid or expired.',
@@ -538,15 +729,14 @@ export const resources = {
   ja: {
     translation: {
       recovery: recoveryTranslations.ja,
-      adminUi: adminUiTranslations.ja,
-      soup: turtleSoupTranslations.ja,
+      soup: coreModeStubs.soup.ja,
       presence: presenceTranslations.ja,
       roomKernel: roomKernelTranslations.ja,
-      location: locationTranslations.ja,
-      timeline: timelineMessages.ja,
-      chain: chainMessages.ja,
-      grid: gridMessages.ja,
-      card: cardTranslations.ja,
+      location: coreModeStubs.location.ja,
+      timeline: coreModeStubs.timeline.ja,
+      chain: coreModeStubs.chain.ja,
+      grid: coreModeStubs.grid.ja,
+      card: coreModeStubs.card.ja,
       difficulty: {
         beginner: '入門',
         easy: 'イージー',
@@ -731,7 +921,7 @@ export const resources = {
         apiTokensTitle: '外部 API トークン', apiTokensCount: '有効なトークン {{count}} 件', apiTokenName: 'トークン名', apiTokenNamePlaceholder: '例：選手データ同期', apiTokenExpiresIn: '有効日数（1-365）', createApiToken: 'トークンを生成', creatingApiToken: '生成中...', apiTokenCreated: 'API トークンを生成しました', newApiToken: '新しい API トークン', apiTokenShownOnce: 'シークレットは一度だけ表示されます。安全に保管してください。', copyApiToken: 'トークンをコピー', apiTokenCopied: 'コピーしました', apiTokenCopyFailed: 'コピーできませんでした。トークンを手動で選択してください。', noApiTokens: '有効な API トークンはありません', apiTokenCreatedAt: '作成：{{date}}', apiTokenExpiresAt: '期限：{{date}}', revokeApiToken: '無効化', revokeApiTokenTitle: '{{name}} を無効化しますか？', revokeApiTokenMessage: 'このトークンを使用する外部呼び出しは直ちに無効になります。', apiTokenRevoked: 'API トークンを無効化しました',
       },
       errors: {
-        ...turtleSoupErrors.ja,
+        ...turtleSoupCoreErrors.ja,
         PASSWORD_RESET_CODE_INVALID: 'コードが無効、期限切れ、または試行回数の上限です。新しいコードを取得してください。',
         ...cardErrors.ja,
         GEETEST_REQUIRED: '本人確認を完了してください。', GEETEST_FAILED: '本人確認に失敗しました。もう一度お試しください。', EMAIL_VERIFICATION_CODE_INVALID: '確認コードが無効または期限切れです。',

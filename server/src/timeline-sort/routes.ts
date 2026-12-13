@@ -8,6 +8,7 @@ import { transaction } from '../db/transaction';
 import { db } from '../db/knex';
 import { createByteLruCache } from '../services/byteLruCache';
 import { cached, invalidateCached } from '../services/queryCache';
+import { RUNTIME_CONFIG_MODES_CACHE_KEY } from '../routes/runtimeConfig';
 import { storeThumbnail, checkReferences } from './media';
 import { availability } from './features';
 import { career } from './career';
@@ -227,7 +228,7 @@ timelineAdmin.post(
         revision: req.body.revision + 1,
       });
     if (!updated) throw new HttpError(409, 'STALE_ROUND');
-    await invalidateCached(TIMELINE_INFO_CACHE_KEY);
+    await invalidateCached(TIMELINE_INFO_CACHE_KEY, RUNTIME_CONFIG_MODES_CACHE_KEY);
     res.json(await availability());
   }),
 );

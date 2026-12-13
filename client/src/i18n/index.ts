@@ -26,14 +26,24 @@ function detectLanguage(): AppLanguage {
   return 'zh';
 }
 
+function clonePlain<T>(value: T): T {
+  if (!value || typeof value !== 'object') return value;
+  const copy: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    copy[key] = clonePlain(item);
+  }
+  return copy as T;
+}
+
 void i18n.use(initReactI18next).init({
-  resources,
+  resources: clonePlain(resources),
   lng: detectLanguage(),
   initAsync: false,
   fallbackLng: 'zh',
   supportedLngs: [...supportedLanguages],
   interpolation: { escapeValue: false },
   returnNull: false,
+  react: { bindI18nStore: 'added' },
 });
 
 function applyLanguage(language: string): void {

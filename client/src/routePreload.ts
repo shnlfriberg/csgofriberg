@@ -1,4 +1,5 @@
 import type { ComponentType } from 'react';
+import { ensureI18nBundles, type I18nBundleId } from './i18n/lazyBundles';
 import {
   MODE_ROUTE_LOADERS,
   getDailyEntries,
@@ -179,12 +180,22 @@ export function createModulePreloader<K extends string>(
   };
 }
 
+function withRouteI18n<T extends ComponentType<any>>(
+  bundles: readonly I18nBundleId[],
+  loader: ModuleLoader<T>
+): ModuleLoader<T> {
+  return () => Promise.all([loader(), ensureI18nBundles(...bundles)]).then(([mod]) => mod);
+}
+
 export const routeLoaders = {
-  search: () => import('./pages/Search'),
-  stats: () => import('./pages/Stats'),
-  leaderboard: () => import('./pages/Leaderboard'),
+  search: withRouteI18n(['timeline'], () => import('./pages/Search')),
+  stats: withRouteI18n(['soup'], () => import('./pages/Stats')),
+  leaderboard: withRouteI18n(['soup'], () => import('./pages/Leaderboard')),
   entertainment: () => import('./pages/Entertainment'),
-  admin: () => import('./pages/Admin'),
+  admin: withRouteI18n(
+    ['adminUi', 'location', 'card', 'timeline', 'chain', 'grid', 'soup'],
+    () => import('./pages/Admin')
+  ),
   ...MODE_ROUTE_LOADERS,
 } satisfies Record<string, ModuleLoader>;
 

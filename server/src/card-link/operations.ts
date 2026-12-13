@@ -3,6 +3,7 @@ import type { Knex } from 'knex';
 import { RULES, type Scene } from '@friberg/card-link-core';
 import { db } from '../db/knex';
 import { cached, invalidateCached } from '../services/queryCache';
+import { RUNTIME_CONFIG_MODES_CACHE_KEY } from '../routes/runtimeConfig';
 import { transaction, lockRow, onCommit } from './transaction';
 import { HttpError } from '../middleware/common';
 
@@ -33,7 +34,7 @@ export async function configureScenes(input: { enabled?: boolean; scenes?: Parti
     await trx('card_catalog').where({ id: 1 }).update(update);
     if (input.enabled === false || input.scenes?.ranked === false) await trx('card_queue').delete();
     await auditOperation(trx, 'configure', actor, { before: { enabled: Boolean(before.enabled), scenes: sceneFlags(before) }, changes: input });
-    onCommit(trx, () => invalidateCached('card:config:v1'));
+    onCommit(trx, () => invalidateCached('card:config:v1', RUNTIME_CONFIG_MODES_CACHE_KEY));
     return { ok: true };
   });
 }

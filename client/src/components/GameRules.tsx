@@ -16,6 +16,7 @@ import {
 import { SOUP_MAX_ATTEMPTS } from '../turtleSoup';
 import ModalPortal from './ModalPortal';
 import { useTranslation } from 'react-i18next';
+import { ensureI18nBundles, hasLoadedI18nBundle, type I18nBundleId } from '../i18n/lazyBundles';
 import {
   HANDS as TIMELINE_HANDS,
   MODES as TIMELINE_MODES,
@@ -29,8 +30,19 @@ export interface GameRulesProps {
   variant?: GameRulesVariant;
 }
 
-const loadCardLinkRules = () => import('./CardLinkRules');
+const loadCardLinkRules = () =>
+  Promise.all([import('./CardLinkRules'), ensureI18nBundles('card')]).then(([mod]) => mod);
 const LazyCardLinkRulesContent = lazy(loadCardLinkRules);
+
+const RULES_BUNDLES: Record<GameRulesVariant, readonly I18nBundleId[]> = {
+  all: ['soup', 'location', 'card', 'timeline', 'chain', 'grid'],
+  'turtle-soup': ['soup'],
+  location: ['location'],
+  'card-link': ['card'],
+  'timeline-sort': ['timeline', 'location'],
+  'cs-chain': ['chain'],
+  grid: ['grid'],
+};
 
 const regions = ['europe', 'cis', 'asia', 'oceania', 'northAmerica', 'southAmerica', 'africaIsrael'] as const;
 
@@ -137,14 +149,33 @@ export default function GameRules({ variant = 'all' }: GameRulesProps) {
   };
   const prefix = eventPrefix[variant];
   const needsCardRules = variant === 'all' || cardOnly;
-  const preloadCardRules = useCallback(() => {
+  const requiredBundles = RULES_BUNDLES[variant];
+  const preloadRules = useCallback(() => {
+    void ensureI18nBundles(...requiredBundles);
     if (needsCardRules) void loadCardLinkRules();
-  }, [needsCardRules]);
+  }, [needsCardRules, requiredBundles]);
   const dialogRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  const [bundlesReady, setBundlesReady] = useState(() => requiredBundles.every(hasLoadedI18nBundle));
   const titleId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (requiredBundles.every(hasLoadedI18nBundle)) {
+      setBundlesReady(true);
+      return;
+    }
+    setBundlesReady(false);
+    if (!open) return;
+    let active = true;
+    void ensureI18nBundles(...requiredBundles).then(() => {
+      if (active) setBundlesReady(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, [open, requiredBundles]);
 
   const closeRules = useCallback(() => {
     setOpen(false);
@@ -186,9 +217,9 @@ export default function GameRules({ variant = 'all' }: GameRulesProps) {
         className="game-rules-trigger"
         type="button"
         aria-haspopup="dialog"
-        onMouseEnter={preloadCardRules}
-        onFocus={preloadCardRules}
-        onPointerDown={preloadCardRules}
+        onMouseEnter={preloadRules}
+        onFocus={preloadRules}
+        onPointerDown={preloadRules}
         onClick={() => setOpen(true)}
         data-umami-event={prefix + '-rules-open'}
       >
@@ -244,7 +275,9 @@ export default function GameRules({ variant = 'all' }: GameRulesProps) {
               </header>
 
               <div className="game-rules-dialog-body" tabIndex={0}>
-                {gridOnly ? <GridRulesContent /> : chainOnly ? <ChainRulesContent /> : timelineOnly ? <TimelineRulesContent /> : soupOnly ? <SoupRulesContent /> : locationOnly ? <LocationRulesContent /> : cardOnly ? <>
+                {!bundlesReady ? (
+                  <div className="page-loading" role="status"><div className="spinner" /></div>
+                ) : gridOnly ? <GridRulesContent /> : chainOnly ? <ChainRulesContent /> : timelineOnly ? <TimelineRulesContent /> : soupOnly ? <SoupRulesContent /> : locationOnly ? <LocationRulesContent /> : cardOnly ? <>
                   <Suspense fallback={<div className="page-loading" role="status"><div className="spinner" /></div>}>
                     <LazyCardLinkRulesContent />
                   </Suspense>
