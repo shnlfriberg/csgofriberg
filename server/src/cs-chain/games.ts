@@ -3,7 +3,7 @@ import { randomUUID, randomInt } from 'node:crypto';
 import { z } from 'zod';
 import { db } from '../db/knex';
 import { HttpError } from '../middleware/common';
-import { transaction, lockRow, fingerprint, onCommit } from '../card-link/transaction';
+import { transaction, lockRow, fingerprint, onCommit } from '../db/transaction';
 import type { SoloVariantAdapter } from '../services/soloGames';
 import { withKeyLock } from '../services/keyLock';
 import { buildCatalog, drawTopic, MIN_PEOPLE, readCatalog, type Catalog } from './catalog';

@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { UserInfo } from '../types';
+import { clearAllGameSessionStorage } from '../utils/sessionStorage';
 
 interface AuthState {
   user: UserInfo | null;
@@ -15,12 +16,7 @@ export const useAuth = create<AuthState>((set, get) => ({
     // Identity restoration on initial load keeps recoverable operations; an actual
     // account change invalidates the old session's unconfirmed writes.
     if (get().initialized && get().user?.id !== user?.id) {
-      try {
-        for (let i = sessionStorage.length - 1; i >= 0; i--) {
-          const key = sessionStorage.key(i);
-          if ((key?.startsWith('csgofriberg_soup_session_') || key?.startsWith('card-pending:'))) sessionStorage.removeItem(key);
-        }
-      } catch { /* Storage may be disabled. */ }
+      clearAllGameSessionStorage();
     }
     set({ user });
   },

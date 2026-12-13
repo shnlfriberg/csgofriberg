@@ -9,7 +9,7 @@ import GameRules from '../components/GameRules';
 import OptionGroup from '../components/OptionGroup';
 import Page from '../components/Page';
 import { useAuth } from '../store/auth';
-import { read, write } from '../timeline-sort/types';
+import { read, write } from '../utils/sessionStorage';
 import Board from './Board';
 import { gridDifficulty, type Difficulty } from './Difficulty';
 import type { Game } from './types';

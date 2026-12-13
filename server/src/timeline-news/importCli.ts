@@ -83,7 +83,7 @@ type Base = z.infer<typeof baseState>;
 export async function inspectEdition(newsFile: string, cardFile: string, expected: Base) {
   const [{ db }, { inspectPlayerManifest }, { checkReferences }, library, { fingerprint }] = await Promise.all([
     import('../db/knex'), import('../timeline-sort/catalog'), import('../timeline-sort/media'),
-    import('./library'), import('../card-link/transaction'),
+    import('./library'), import('../db/transaction'),
   ]);
   const [news, catalog] = await Promise.all([
     library.newsLibraryInfo(), db('timeline_catalog').where({ id:1 }).first('revision','version'),
@@ -146,7 +146,7 @@ export async function runEdition(newsFile: string, cardFile: string, expected: B
   if (receipt === undefined) return report;
   if (receipt !== report.receipt) throw new Error('Input or active version differs from the preview receipt.');
   const [library, { lockRow, transaction }, { changeCatalogIn }] = await Promise.all([
-    import('./library'), import('../card-link/transaction'), import('../timeline-sort/catalog'),
+    import('./library'), import('../db/transaction'), import('../timeline-sort/catalog'),
   ]);
   const staged = await previewFile(newsFile, library, 'replace', { revision:expected.newsRevision, fileHash:report.newsFileHash });
   try {
@@ -183,7 +183,7 @@ async function main() {
       console.log(JSON.stringify(await previewFile(input, library, mode === 'preview' ? 'merge' : 'replace')));
     } else if (withCards) {
       const [{ transaction }, { inspectPlayerManifest, changeCatalogIn }, { checkReferences }] = await Promise.all([
-        import('../card-link/transaction'), import('../timeline-sort/catalog'), import('../timeline-sort/media'),
+        import('../db/transaction'), import('../timeline-sort/catalog'), import('../timeline-sort/media'),
       ]);
       const entry = await inspectPlayerManifest(db, JSON.parse(await readFile(extra[0], 'utf8')));
       const revision = z.coerce.number().int().positive().parse(extra[1]);

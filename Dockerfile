@@ -14,6 +14,7 @@ RUN npm install --global "pnpm@${PNPM_VERSION}" \
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY client/package.json client/package.json
 COPY server/package.json server/package.json
+COPY packages/shared-core/package.json packages/shared-core/package.json
 COPY packages/location-core/package.json packages/location-core/package.json
 COPY packages/card-link-core/package.json packages/card-link-core/package.json
 

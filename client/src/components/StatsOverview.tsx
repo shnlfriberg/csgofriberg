@@ -1,7 +1,6 @@
 import { BarChart3, Users } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import '../styles/location.css';
-import '../card-link/style.css';
+import '../styles/stats-overview.css';
 
 export type StatRows = [string, string | number][];
 

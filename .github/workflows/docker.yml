@@ -80,6 +80,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Run server tests (shard ${{ matrix.shard }}/2)
         run: |
+          pnpm --filter @friberg/shared-core build
           pnpm --filter @friberg/location-core build
           pnpm --filter @friberg/card-link-core build
           node scripts/build-info.cjs write-server
@@ -124,6 +125,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Run location multiplayer fault-injection drill
         run: |
+          pnpm --filter @friberg/shared-core build
           pnpm --filter @friberg/location-core build
           pnpm --filter @friberg/card-link-core build
           node scripts/build-info.cjs write-server

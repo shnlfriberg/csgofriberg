@@ -2,7 +2,7 @@ import type { Knex } from 'knex';
 import { z } from 'zod';
 import { careerSchema, type Career } from '../card-link/careers';
 import { queueImportedCareer } from '../card-link/careerFiles';
-import { lockRow } from '../card-link/transaction';
+import { lockRow } from '../db/transaction';
 import { db } from '../db/knex';
 import { isKnownDifficultyKey } from '../difficulties';
 import { HttpError } from '../middleware/common';

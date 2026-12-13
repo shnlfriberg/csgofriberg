@@ -4,7 +4,7 @@ import { HttpError } from '../middleware/common';
 import { withKeyLock } from '../services/keyLock';
 import { claimOnce, lookupOccupancy, releaseOccupancy, resolveOccupancy } from '../rooms/kernel/occupancy';
 import { onlineIdentities, watchScope } from '../rooms/kernel/presence';
-import { requireRanked } from '../card-link/matchmaking';
+import { assertRankedEligible } from '../services/matchmakingRestriction';
 import { getMatchmakingCooldown } from '../services/matchmakingCooldown';
 import { getKernelIo } from '../rooms/kernel/registry';
 import { identityChannel } from '../rooms/kernel/broadcast';
@@ -317,7 +317,7 @@ export async function act(o: Owner, a: z.infer<typeof actionSchema>) {
       s.ready = a.wanted === true;
       if (r.phase === 'waiting') r.until = Date.now() + WAIT;
       if (r.phase === 'confirm' && r.seats.every((p) => p.ready && connected.has(p.key))) {
-        for (const p of r.seats) await requireRanked({ ...p, userId: p.userId ?? null }, db);
+        for (const p of r.seats) await assertRankedEligible({ ...p, userId: p.userId ?? null }, db);
         await deal(r);
       }
     } else if (
@@ -391,10 +391,10 @@ export async function queue(o: Owner, ticket: string, renew: boolean) {
     if (occupied.game === GAME) return { id: occupied.roomId };
     throw new HttpError(409, 'ALREADY_IN_ROOM', { occupied });
   }
-  await requireRanked({ ...o, userId: o.userId ?? null }, db);
+  await assertRankedEligible({ ...o, userId: o.userId ?? null }, db);
   if (await getMatchmakingCooldown(o.key)) throw new HttpError(409, 'MATCHMAKING_COOLDOWN');
   return withKeyLock('chain:queue', async () => {
-    await requireRanked({ ...o, userId: o.userId ?? null }, db);
+    await assertRankedEligible({ ...o, userId: o.userId ?? null }, db);
     if (await getMatchmakingCooldown(o.key)) throw new HttpError(409, 'MATCHMAKING_COOLDOWN');
     const now = Date.now();
     const old = await getQueueEntry(o.key, now);

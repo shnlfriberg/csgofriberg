@@ -4,7 +4,7 @@ import { withKeyLock } from '../services/keyLock';
 import { randomUUID } from 'node:crypto';
 import type { Knex } from 'knex';
 import { db } from '../db/knex';
-import { lockRow, onCommit, transaction } from '../card-link/transaction';
+import { lockRow, onCommit, transaction } from '../db/transaction';
 import { HttpError } from '../middleware/common';
 import type { SoloVariantAdapter } from '../services/soloGames';
 import { recordCareer } from './career';

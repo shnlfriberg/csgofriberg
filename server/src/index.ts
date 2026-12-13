@@ -56,7 +56,9 @@ import { assetDirectory } from './location/assets';
 import { setupLocationSocket } from './location/rooms';
 import { expireGridPractice, prepareDaily as prepareGridDaily } from './grid/games';
 import { startLeasedWorker } from './rooms/kernel/lease';
-import { startDailyScheduler, startLocationDailyScheduler } from './location/dailyScheduler';
+import { startDailyScheduler } from './services/dailyScheduler';
+import { expireLegacyCacheGenerations } from './services/queryCache';
+import { startLocationDailyScheduler } from './location/dailyScheduler';
 import locationSubmissionRoutes from './location/submissionRoutes';
 import { publicSubmissionAssetGuard } from './location/submissionAssetGuard';
 import { requireAllowedBrowserOrigin } from './middleware/browserOrigin';
@@ -281,6 +283,7 @@ async function main() {
   const stopLocationDailyScheduler = startLocationDailyScheduler();
   const stopGridDailyScheduler = startDailyScheduler('grid', prepareGridDaily);
   const stopGridExpiry = startLeasedWorker('grid-expiry', 30_000, () => expireGridPractice(db));
+  const stopLegacyCacheGc = startLeasedWorker('query-cache-legacy-gc', 60_000, expireLegacyCacheGenerations);
 
   server.listen(config.port, () => {
     console.log(`[server] 弗一把服务已启动: http://localhost:${config.port}`);
@@ -296,6 +299,8 @@ async function main() {
       stopSocketTraffic();
       await withTimeout(Promise.all([stopGridDailyScheduler(), stopGridExpiry()]), SHUTDOWN_TIMEOUT_MS, () => undefined)
         .catch((err) => console.error('[shutdown:grid-daily]', err));
+      await withTimeout(stopLegacyCacheGc(), SHUTDOWN_TIMEOUT_MS, () => undefined)
+        .catch((err) => console.error('[shutdown:query-cache-legacy-gc]', err));
       await withTimeout(stopLocationDailyScheduler(), SHUTDOWN_TIMEOUT_MS, () => undefined)
         .catch((err) => console.error('[shutdown:location-daily]', err));
       await stopLocationSocket();

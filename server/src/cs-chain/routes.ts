@@ -1,10 +1,10 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { db } from '../db/knex';
-import { transaction } from '../card-link/transaction';
+import { transaction } from '../db/transaction';
 import { requireAuth, requireAdmin } from '../middleware/auth';
 import { asyncHandler, HttpError, validateBody, validateParams, validateQuery } from '../middleware/common';
-import { requestOwner } from '../location/identity';
+import { requestOwner } from '../middleware/identity';
 import { rateLimit, requestIdentity } from '../middleware/rateLimit';
 import { buildCatalog, defaults, publish, readCatalog, type Options } from './catalog';
 import { finishedReplay } from './games';

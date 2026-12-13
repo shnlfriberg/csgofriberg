@@ -1,5 +1,5 @@
 import { submitOnce } from './submissionIdempotency';
-import { lockRow } from '../card-link/transaction';
+import { lockRow } from '../db/transaction';
 import { z } from 'zod';
 import { db } from '../db/knex';
 import { HttpError } from '../middleware/common';

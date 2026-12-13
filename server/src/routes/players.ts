@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { asyncHandler, HttpError, validateParams, validateQuery } from '../middleware/common';
 import { optionalAuth } from '../middleware/auth';
-import { requestOwner } from '../location/identity';
+import { requestOwner } from '../middleware/identity';
 import { chainPlayerList } from '../cs-chain/games';
 import { gridPlayerList, playerPhoto } from '../grid/playerList';
 import { db } from '../db/knex';

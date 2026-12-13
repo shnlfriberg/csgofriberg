@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { GRID_ROLES, gridRoleFacts } from '@friberg/card-link-core';
+import { GRID_ROLES, gridRoleFacts } from '@friberg/shared-core';
 import { api, errMsg } from '../api/client';
 import { playerPhotoUrl } from '../api/playerList';
 import { FilterSelect, Panel, SearchBox, Segmented } from '../components/admin/ui';

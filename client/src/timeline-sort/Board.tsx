@@ -21,8 +21,8 @@ import {
 import { useTranslation } from 'react-i18next';
 import { modeLabel, read, write, timelineDraftKey, type Card, type Game } from './types';
 import { usePointerCardDrag } from '../hooks/usePointerCardDrag';
-import { useCardMotion } from '../card-link/useCardMotion';
-import { requestId } from './requestId';
+import { useCardMotion } from '../hooks/useCardMotion';
+import { requestId } from '../utils/requestId';
 import { getMotionEnabled } from '../store/motion';
 import './timeline.css';
 

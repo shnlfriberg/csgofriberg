@@ -12,7 +12,7 @@ import { occupiedOf, roomAction } from '../api/roomKernel';
 import { ensureGuestSession, hasAuthHint } from '../api/session';
 import { useAuth } from '../store/auth';
 import { useCountdown } from '../hooks/useCountdown';
-import { requestId } from '../timeline-sort/requestId';
+import { requestId } from '../utils/requestId';
 import Board from './Board';
 import type { Game, Room } from './types';
 

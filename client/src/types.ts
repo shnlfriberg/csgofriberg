@@ -259,17 +259,4 @@ export interface RoomPatch {
   rematchInvite?: RoomState['rematchInvite'];
 }
 
-export interface PresenceStats {
-  onlineUsers: number;
-  multiplayerRooms: number;
-  singleGames: number;
-  modes?: {
-    classicSingle: number; classicDaily: number; turtleSoup: number;
-    classicRooms: number; relayRooms: number; relay2v2Rooms: number;
-    locationDaily: number; locationRandom: number; locationRooms: number;
-    timelinePractice?:number; timelineDaily?:number; timelineFriend?:number;
-    gridPractice?: number; gridDaily?: number; chainSolo?:number; chainRooms?:number;
-    cardSingle: number; cardDaily: number; cardFriend: number; cardRanked: number;
-  };
-  updatedAt: number;
-}
+export type { PresenceModes, PresenceStats } from '@friberg/shared-core';

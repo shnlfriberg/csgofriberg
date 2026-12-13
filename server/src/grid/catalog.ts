@@ -2,7 +2,7 @@ import { GRID_ROLES, gridBaseRole, gridRoleFacts, playerNationality, type GridRo
 import { z } from 'zod';
 import type { Knex } from 'knex';
 import { db } from '../db/knex';
-import { fingerprint, lockRow, onCommit } from '../card-link/transaction';
+import { fingerprint, lockRow, onCommit } from '../db/transaction';
 import { HttpError } from '../middleware/common';
 import { directory, gridRecord, updateAccess } from './directory';
 import { invalidateCatalogVersion } from './playerList';

@@ -22,7 +22,7 @@ import {
 import { DIFFICULTY_LEVELS } from '../difficulties';
 import { locationReplays, locationReplaysQuery, locationStatistics, locationStatsQuery } from '../location/statistics';
 import { replay as locationReplay } from '../location/games';
-import { requestOwner } from '../location/identity';
+import { requestOwner } from '../middleware/identity';
 import { cardReplayDetail, cardReplays, cardStats } from '../card-link/stats';
 import { variantSchema as cardHandSchema } from '../card-link/validation';
 

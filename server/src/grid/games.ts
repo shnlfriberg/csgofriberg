@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { Knex } from 'knex';
 import { db } from '../db/knex';
 import { HttpError } from '../middleware/common';
-import { fingerprint, lockRow, onCommit, transaction } from '../card-link/transaction';
+import { fingerprint, lockRow, onCommit, transaction } from '../db/transaction';
 import { invalidateGridPersonalStats } from './stats';
 import { cached } from '../services/queryCache';
 import type { SoloVariantAdapter } from '../services/soloGames';

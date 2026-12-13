@@ -3,9 +3,10 @@ import { z } from 'zod';
 import { optionalAuth, requireAuth, requireAdmin } from '../middleware/auth';
 import { asyncHandler, HttpError, validateBody, validateParams, validateQuery } from '../middleware/common';
 import { rateLimit, requestIdentity } from '../middleware/rateLimit';
-import { requestOwner } from '../location/identity';
-import { transaction } from '../card-link/transaction';
+import { requestOwner } from '../middleware/identity';
+import { transaction } from '../db/transaction';
 import { db } from '../db/knex';
+import { createByteLruCache } from '../services/byteLruCache';
 import { cached, invalidateCached } from '../services/queryCache';
 import { storeThumbnail, checkReferences } from './media';
 import { availability } from './features';
@@ -20,34 +21,11 @@ const id = z.object({ id: z.string().uuid() });
 const mode = z.object({ mode: difficulty, hand: handSize.default(5) }).strict();
 const queryHand = z.coerce.number().pipe(handSize);
 const boardQuery = mode.extend({ hand: queryHand.default(5), day: z.iso.date().optional() });
-const MEDIA_MAX_ENTRIES = 500;
-const MEDIA_MAX_BYTES = 10 * 1024 * 1024;
-const mediaCache = new Map<string, Buffer>();
-let mediaCacheBytes = 0;
-const mediaMissing = new Map<string, number>();
-function getMediaCache(key: string) {
-  const hit = mediaCache.get(key);
-  if (!hit) return undefined;
-  mediaCache.delete(key);
-  mediaCache.set(key, hit);
-  return hit;
-}
-function setMediaCache(key: string, buf: Buffer) {
-  if (buf.byteLength > MEDIA_MAX_BYTES) return;
-  const prev = mediaCache.get(key);
-  if (prev) {
-    mediaCache.delete(key);
-    mediaCacheBytes -= prev.byteLength;
-  }
-  mediaCache.set(key, buf);
-  mediaCacheBytes += buf.byteLength;
-  while (mediaCache.size > MEDIA_MAX_ENTRIES || mediaCacheBytes > MEDIA_MAX_BYTES) {
-    const oldestKey = mediaCache.keys().next().value!;
-    const oldest = mediaCache.get(oldestKey)!;
-    mediaCache.delete(oldestKey);
-    mediaCacheBytes -= oldest.byteLength;
-  }
-}
+const mediaCache = createByteLruCache({
+  maxEntries: 500,
+  maxBytes: 10 * 1024 * 1024,
+  negativeTtlMs: 30_000,
+});
 
 export const timelineMedia = Router();
 timelineMedia.get(
@@ -56,24 +34,20 @@ timelineMedia.get(
   validateParams(z.object({ hash: z.string().regex(/^[a-f0-9]{64}$/) })),
   asyncHandler(async (req, res) => {
     const hash = req.params.hash;
-    const cachedBuf = getMediaCache(hash);
+    const cachedBuf = mediaCache.get(hash);
     if (cachedBuf) {
       res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
       res.type('image/webp').send(cachedBuf);
       return;
     }
-    const missUntil = mediaMissing.get(hash);
-    if (missUntil && missUntil > Date.now()) throw new HttpError(404, 'NOT_FOUND');
-    if (missUntil) mediaMissing.delete(hash);
+    if (mediaCache.hasMissing(hash)) throw new HttpError(404, 'NOT_FOUND');
     const row = await db('timeline_media').where({ hash }).first('bytes');
     if (!row) {
-      mediaMissing.delete(hash);
-      mediaMissing.set(hash, Date.now() + 30_000);
-      while (mediaMissing.size > MEDIA_MAX_ENTRIES) mediaMissing.delete(mediaMissing.keys().next().value!);
+      mediaCache.markMissing(hash);
       throw new HttpError(404, 'NOT_FOUND');
     }
     const buf = Buffer.from(row.bytes);
-    setMediaCache(hash, buf);
+    mediaCache.set(hash, buf);
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
     res.type('image/webp').send(buf);
   }),

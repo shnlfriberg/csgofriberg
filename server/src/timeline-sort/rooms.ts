@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Knex } from 'knex';
 import { db } from '../db/knex';
 import { HttpError } from '../middleware/common';
-import { transaction, lockRow, onCommit, onRollback } from '../card-link/transaction';
+import { transaction, lockRow, onCommit, onRollback } from '../db/transaction';
 import { randomRoomCode, ROOM_CODE_PATTERN } from '../rooms/kernel/codes';
 import { claimOnce, resolveOccupancy, releaseOccupancy } from '../rooms/kernel/occupancy';
 import { onlineIdentities, watchScope } from '../rooms/kernel/presence';

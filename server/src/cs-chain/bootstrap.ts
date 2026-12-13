@@ -1,5 +1,5 @@
 import { db } from '../db/knex';
-import { lockRow, transaction } from '../card-link/transaction';
+import { lockRow, transaction } from '../db/transaction';
 import { buildCatalog, defaults, publish } from './catalog';
 
 // Install the reviewed starter rules in a migrated content database. Subsequent edits use the admin catalog.

@@ -11,7 +11,7 @@ import Page from '../components/Page';
 import { useConfirm } from '../components/ConfirmDialog';
 import { useDailyPresence } from '../hooks/useDailyPresence';
 import type { Difficulty } from './Difficulty';
-import { requestId } from '../timeline-sort/requestId';
+import { requestId } from '../utils/requestId';
 import { Clue, clue, help } from './Clue';
 import PlayerPicker from './PlayerPicker';
 import type { Details, Game, Header, Summary } from './types';

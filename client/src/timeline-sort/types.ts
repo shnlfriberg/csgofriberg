@@ -103,21 +103,7 @@ export interface Room {
   players: Member[];
   game: Game | null;
 }
-export function read(key: string) {
-  try {
-    return sessionStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-export function write(key: string, value: string | null) {
-  try {
-    if (value === null) sessionStorage.removeItem(key);
-    else sessionStorage.setItem(key, value);
-  } catch {
-    /* Session storage is optional. */
-  }
-}
+export { read, write } from '../utils/sessionStorage';
 export const roomKey = (id: number | null | undefined) => 'timeline:room:' + (id ?? 'guest');
 
 export interface Summary {

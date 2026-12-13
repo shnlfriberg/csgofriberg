@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import axios from 'axios';
-import { GRID_ROLES, gridBaseRole, gridRoleFacts } from '@friberg/card-link-core';
+import { GRID_ROLES, gridBaseRole, gridRoleFacts } from '@friberg/shared-core';
 import { Download, Plus, Upload } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { api, errMsg } from '../api/client';

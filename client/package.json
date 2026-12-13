@@ -8,13 +8,14 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "prebuild": "pnpm --filter @friberg/location-core build && pnpm --filter @friberg/card-link-core build",
-    "pretest": "pnpm --filter @friberg/location-core build && pnpm --filter @friberg/card-link-core build",
-    "predev": "pnpm --filter @friberg/location-core build && pnpm --filter @friberg/card-link-core build"
+    "prebuild": "pnpm --filter @friberg/shared-core build && pnpm --filter @friberg/location-core build && pnpm --filter @friberg/card-link-core build",
+    "pretest": "pnpm --filter @friberg/shared-core build && pnpm --filter @friberg/location-core build && pnpm --filter @friberg/card-link-core build",
+    "predev": "pnpm --filter @friberg/shared-core build && pnpm --filter @friberg/location-core build && pnpm --filter @friberg/card-link-core build"
   },
   "dependencies": {
     "@friberg/card-link-core": "workspace:*",
     "@friberg/location-core": "workspace:*",
+    "@friberg/shared-core": "workspace:*",
     "axios": "^1.20.0",
     "i18next": "^26.3.6",
     "lucide-react": "^1.25.0",

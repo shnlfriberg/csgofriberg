@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Knex } from 'knex';
 import { z } from 'zod';
 import { db } from '../db/knex';
-import { fingerprint, lockRow, transaction } from '../card-link/transaction';
+import { fingerprint, lockRow, transaction } from '../db/transaction';
 import { HttpError } from '../middleware/common';
 import { playableNewsCards } from '../timeline-sort/catalog';
 import { NEWS_FIELDS } from './schema';

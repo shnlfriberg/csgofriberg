@@ -1,4 +1,4 @@
-import { transaction, lockRow, onCommit } from '../card-link/transaction';
+import { transaction, lockRow, onCommit } from '../db/transaction';
 import { slotMode } from './games';
 import type { HandSize } from './rules';
 import { invalidateDailyBoard, invalidateTimelineSummary } from './stats';

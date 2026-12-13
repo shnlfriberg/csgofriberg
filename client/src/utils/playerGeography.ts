@@ -1,4 +1,4 @@
-import { playerNationality } from '@friberg/card-link-core';
+import { playerNationality } from '@friberg/shared-core';
 import type { TFunction } from 'i18next';
 
 export interface GeographyOption {

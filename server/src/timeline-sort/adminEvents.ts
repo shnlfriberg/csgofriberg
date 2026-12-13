@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { lockRow, transaction } from '../card-link/transaction';
+import { lockRow, transaction } from '../db/transaction';
 import { db } from '../db/knex';
 import { asyncHandler, HttpError, validateBody, validateParams, validateQuery } from '../middleware/common';
 import { newsImportance } from '../timeline-news/importance';

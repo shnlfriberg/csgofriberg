@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { db } from '../db/knex';
 import { bindRelease } from './playerBindings';
 import { HttpError } from '../middleware/common';
-import { lockRow, transaction } from '../card-link/transaction';
+import { lockRow, transaction } from '../db/transaction';
 import { z } from 'zod';
 import {
   canDraw, cardDateKind, cardSchema, catalogMaxCards, difficulties, draw, handSizes, legacyPlayable, manifest, playable,

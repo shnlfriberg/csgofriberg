@@ -25,6 +25,9 @@ importers:
       '@friberg/location-core':
         specifier: workspace:*
         version: link:../packages/location-core
+      '@friberg/shared-core':
+        specifier: workspace:*
+        version: link:../packages/shared-core
       axios:
         specifier: ^1.20.0
         version: 1.20.0
@@ -88,12 +91,22 @@ importers:
         version: 4.1.12(@types/node@26.2.0)(jsdom@29.1.1)(vite@6.4.5(@types/node@26.2.0)(tsx@4.23.1))
 
   packages/card-link-core:
+    dependencies:
+      '@friberg/shared-core':
+        specifier: workspace:*
+        version: link:../shared-core
     devDependencies:
       typescript:
         specifier: ^5.7.3
         version: 5.9.3
 
   packages/location-core:
+    devDependencies:
+      typescript:
+        specifier: ^5.7.3
+        version: 5.9.3
+
+  packages/shared-core:
     devDependencies:
       typescript:
         specifier: ^5.7.3
@@ -107,6 +120,9 @@ importers:
       '@friberg/location-core':
         specifier: workspace:*
         version: link:../packages/location-core
+      '@friberg/shared-core':
+        specifier: workspace:*
+        version: link:../packages/shared-core
       '@socket.io/redis-adapter':
         specifier: ^8.3.0
         version: 8.3.0(socket.io-adapter@2.5.8)

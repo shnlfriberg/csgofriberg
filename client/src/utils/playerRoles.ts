@@ -1,6 +1,6 @@
 import i18n from '../i18n';
 import type { TFunction } from 'i18next';
-import { playerRoleKey } from '@friberg/card-link-core';
+import { playerRoleKey } from '@friberg/shared-core';
 
 export { playerRoleKey };
 

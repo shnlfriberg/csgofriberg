@@ -1,7 +1,6 @@
 import { observeMetric } from './metrics';
 import { flushAssetRemovals } from './assetTasks';
 import { archiveExpiredProgress } from './progressArchive';
-import { expireLegacyCacheGenerations } from '../services/queryCache';
 import { cleanupBankStages } from './bank';
 import { cleanupSubmissionAssets } from './submissionAssets';
 import { startLeasedWorker } from '../rooms/kernel/lease';
@@ -33,8 +32,7 @@ function startLeasedMaintenanceWorker(name: string, interval: number, action: ()
 
 /**
  * Housekeeping not tied to room deadlines. Shared DB/storage sweeps run under
- * cluster-wide Redis leases (falling back to local execution without Redis),
- * while `cache-metadata` runs per-instance to clean local in-process Maps.
+ * cluster-wide Redis leases (falling back to local execution without Redis).
  * Result settlement is woken through the room kernel with a leased 30 s sweep.
  */
 export function startMaintenanceWorkers(): () => Promise<void> {
@@ -42,7 +40,6 @@ export function startMaintenanceWorkers(): () => Promise<void> {
     startLeasedMaintenanceWorker('asset-removals', 10000, flushAssetRemovals),
     startLeasedMaintenanceWorker('submission-assets', 60000, cleanupSubmissionAssets),
     startLeasedMaintenanceWorker('progress-archive', 60000, archiveExpiredProgress),
-    startWorker('cache-metadata', 60000, expireLegacyCacheGenerations),
     startLeasedMaintenanceWorker('bank-stages', 60000, cleanupBankStages),
   ];
   return async () => { await Promise.all(stops.map(stop => stop())); };

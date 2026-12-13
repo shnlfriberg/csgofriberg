@@ -1,4 +1,5 @@
 import { performance } from 'node:perf_hooks';
+import { setTransactionObserver } from '../db/transaction';
 
 const names = ['graph_cache_hit', 'graph_cache_miss', 'graph_build_ms', 'graph_nodes', 'graph_edges',
   'command_ms', 'command_failure', 'version_conflict', 'transaction_ms', 'transaction_retry',
@@ -14,6 +15,10 @@ export function observe(name: Metric, value = 1) {
   metric.buckets[limits.findIndex(limit => value <= limit)]++;
   values.set(name, metric);
 }
+setTransactionObserver({
+  onDuration: (ms) => observe('transaction_ms', ms),
+  onRetry: () => observe('transaction_retry'),
+});
 export async function measured<T>(name: Metric, work: () => Promise<T>) {
   const began = performance.now();
   try { return await work(); } finally { observe(name, performance.now() - began); }

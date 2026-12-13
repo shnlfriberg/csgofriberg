@@ -1,5 +1,6 @@
 import CardLobby, { lobbySceneFrom } from '../card-link/Lobby';
-import { useCardMotion } from "../card-link/useCardMotion";
+import { useCardMotion } from "../hooks/useCardMotion";
+import { requestId } from "../utils/requestId";
 import { useCardPointerDrag } from "../card-link/useCardPointerDrag";
 import ConnectionSlot from "../card-link/ConnectionSlot";
 import SolutionRoute from "../card-link/SolutionRoute";
@@ -263,7 +264,7 @@ export default function CardLink() {
       if (scene === 'practice') return startSolo(variant, difficulty, duration);
       if (scene === 'friend') {
         const result = await roomAction<{ id: string }>('card-link:create', {
-          scene, variant, difficulty, duration, requestId: crypto.randomUUID(),
+          scene, variant, difficulty, duration, requestId: requestId(),
         });
         enter(result.id);
         return;
@@ -273,17 +274,17 @@ export default function CardLink() {
         variant,
         difficulty,
         duration,
-        requestId: crypto.randomUUID(),
+        requestId: requestId(),
       });
       enter(r.data.id, 'daily');
     }, scene === 'friend');
   const control = (action: string) =>
     run(async () => {
       if (soloId && action === 'leave') await api.post(`/game/${soloId}/exit`);
-      else if (multiId) await roomAction('card-link:control', { id: multiId, action, requestId: crypto.randomUUID() });
+      else if (multiId) await roomAction('card-link:control', { id: multiId, action, requestId: requestId() });
       else await api.post(`/card-link/matches/${id}/control`, {
         action,
-        requestId: crypto.randomUUID(),
+        requestId: requestId(),
       });
       if (action === "leave") {
         storeMulti(null);
@@ -305,13 +306,13 @@ export default function CardLink() {
       if (view.scene === 'practice') return startSolo(view.variant, view.difficulty, view.duration);
       const response = await api.post('/card-link/matches', {
         scene: view.scene, variant: view.variant, difficulty: view.difficulty,
-        duration: view.duration, requestId: crypto.randomUUID(),
+        duration: view.duration, requestId: requestId(),
       });
       enter(response.data.id, 'daily');
     });
   };
   const rematch = (wanted: boolean) => void run(async () => {
-    const result = await roomAction<{ nextId?: string }>('card-link:rematch', { id, wanted, requestId: crypto.randomUUID() });
+    const result = await roomAction<{ nextId?: string }>('card-link:rematch', { id, wanted, requestId: requestId() });
     if (result.nextId) enter(result.nextId);
   }, true);
   const chain = view?.current && view.question ? [view.question.start, ...view.current.board, view.question.end] : [];
@@ -321,7 +322,7 @@ export default function CardLink() {
     if (!view) return;
     if (view.status === 'finished' && ['friend', 'ranked'].includes(view.scene)) {
       void run(async () => {
-        await roomAction('card-link:control', { id: view.id, action: 'leave', requestId: crypto.randomUUID() });
+        await roomAction('card-link:control', { id: view.id, action: 'leave', requestId: requestId() });
         storeMulti(null);
         setVariant(view.variant);
         setResume(null);

@@ -5,7 +5,7 @@ import type { Knex } from 'knex';
 import { Router } from 'express';
 import sharp from 'sharp';
 import { z } from 'zod';
-import { fingerprint, lockRow, transaction } from '../card-link/transaction';
+import { fingerprint, lockRow, transaction } from '../db/transaction';
 import { asyncHandler, HttpError, validateBody } from '../middleware/common';
 import { activateEdition, editionSchema, readEdition, type Edition, type Fact } from './catalog';
 import { directory, gridAttributes, gridRecord, LOCAL_ID_MIN, type GridRecord } from './directory';

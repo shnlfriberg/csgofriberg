@@ -19,7 +19,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useState } from 'react';
-import { playerNationality } from '@friberg/card-link-core';
+import { playerNationality } from '@friberg/shared-core';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { countryLabel } from '../utils/playerGeography';

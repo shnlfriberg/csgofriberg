@@ -1,0 +1,43 @@
+/* Shared layout and filter toolbar rules for career/stats overview pages. */
+.location-page {
+  --location-accent: var(--primary);
+  --location-accent-text: var(--primary-strong);
+}
+.location-page .page-scroll {
+  gap: 14px;
+}
+.cl-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+.cl-toolbar input,
+.cl-toolbar select {
+  padding: 9px 12px;
+  border: 1px solid var(--border-strong, var(--border));
+  border-radius: var(--radius);
+  background: var(--input-bg, var(--card));
+  color: var(--text);
+}
+@media (max-width: 760px) {
+  .location-page .page-scroll {
+    gap: 10px;
+    padding: 12px max(12px, env(safe-area-inset-right)) 20px max(12px, env(safe-area-inset-left));
+  }
+  .location-page .header-bar .title {
+    max-width: min(52vw, 13rem);
+  }
+}
+@media (max-width: 700px) {
+  .cl-toolbar {
+    gap: 8px;
+    margin: 10px 0;
+  }
+}
+@media (max-width: 420px) {
+  .location-page .header-bar .title {
+    max-width: 44vw;
+  }
+}

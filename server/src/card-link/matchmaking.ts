@@ -3,6 +3,7 @@ import { identityKeys } from "./claims";
 import type { Variant } from "@friberg/card-link-core";
 import { db } from "../db/knex";
 import { HttpError } from "../middleware/common";
+import { assertRankedEligible } from "../services/matchmakingRestriction";
 import { activeGraph, loadGraph } from "./graphs";
 import { createMatchIn } from "./matches";
 import { transaction } from "./transaction";
@@ -30,13 +31,7 @@ export async function requireRanked(
   owner: Owner,
   reader: Knex | Knex.Transaction = db,
 ) {
-  if (!owner.userId) throw new HttpError(403, "EMAIL_VERIFICATION_REQUIRED");
-  const user = await reader("users").where({ id: owner.userId }).first();
-  if (!user || user.banned_at) throw new HttpError(403, "USER_BANNED");
-  if (!user.email || !user.email_verified_at)
-    throw new HttpError(403, "EMAIL_VERIFICATION_REQUIRED");
-  if (user.matchmaking_restricted)
-    throw new HttpError(403, "MATCHMAKING_RESTRICTED");
+  return assertRankedEligible(owner, reader);
 }
 // Dedicated matchmaking lock (separate from card_catalog) so 2 instances never double-pair.
 const CARD_QUEUE_LOCK_ID = 84729102;

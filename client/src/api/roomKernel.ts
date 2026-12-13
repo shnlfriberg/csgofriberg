@@ -1,12 +1,22 @@
 import type { Socket } from 'socket.io-client';
+import {
+  GAME_IDS,
+  KERNEL_EVENTS,
+  isGameId,
+  type GameId,
+  type OccupancyConflict,
+  type OccupancyRef,
+  type OccupancySummary,
+} from '@friberg/shared-core';
 import { getSocket } from './socket';
+import { requestId } from '../utils/requestId';
 
 /**
- * Client side of the server room kernel shared by classic rooms, 图寻 rooms
- * and 卡牌连接 matches. These few wire shapes mirror
- * `server/src/rooms/kernel/protocol.ts` (the client never imports server code).
+ * Client side of the server room kernel shared by classic rooms, 图寻 rooms,
+ * 卡牌连接 matches, 时间线好友房 and CS 接龙 rooms.
  */
-export type GameId = 'classic' | 'location' | 'card-link' | 'timeline-sort' | 'cs-chain';
+export { GAME_IDS, KERNEL_EVENTS, isGameId };
+export type { GameId, OccupancyConflict, OccupancyRef, OccupancySummary };
 
 /** Envelope ACK used by entertainment multiplayer Socket commands. */
 export function roomAction<T>(event: string, payload: unknown): Promise<T> {
@@ -16,19 +26,6 @@ export function roomAction<T>(event: string, payload: unknown): Promise<T> {
       else if (!result?.ok) reject({ code: result?.code || 'INTERNAL_ERROR', ...(result?.occupied ? { occupied: result.occupied } : {}) });
       else resolve(result.data);
     }));
-}
-
-export interface OccupancySummary {
-  status: string;
-  round?: number;
-  code?: string;
-}
-
-export interface OccupancyRef {
-  game: GameId;
-  roomId: string;
-  role?: 'player' | 'spectator';
-  summary?: OccupancySummary | null;
 }
 
 /** Protocol versions this client speaks, announced once per socket connection. */
@@ -47,7 +44,7 @@ export function negotiateRoomProtocols(socket: Socket = getSocket()): Promise<Pa
       resolve({});
       return;
     }
-    socket.timeout(HELLO_TIMEOUT_MS).emit('room-kernel:hello', { protocols: SUPPORTED }, (error: unknown, result: { ok?: boolean; protocols?: Partial<Record<GameId, number>> }) => {
+    socket.timeout(HELLO_TIMEOUT_MS).emit(KERNEL_EVENTS.hello, { protocols: SUPPORTED }, (error: unknown, result: { ok?: boolean; protocols?: Partial<Record<GameId, number>> }) => {
       resolve(!error && result?.ok ? result.protocols ?? {} : {});
     });
   });
@@ -59,13 +56,11 @@ export async function roomProtocol(game: GameId): Promise<number> {
   return (await negotiateRoomProtocols())[game] ?? 1;
 }
 
-const GAMES: GameId[] = ['classic', 'location', 'card-link', 'timeline-sort', 'cs-chain'];
-
 /** Extract the "seated elsewhere" details from an ack or HTTP error, if any. */
 export function occupiedOf(value: unknown): OccupancyRef | null {
   const source = value as { occupied?: unknown; response?: { data?: { occupied?: unknown } } } | null;
   const occupied = (source?.occupied ?? source?.response?.data?.occupied) as Partial<OccupancyRef> | undefined;
-  if (!occupied || typeof occupied.roomId !== 'string' || !GAMES.includes(occupied.game as GameId)) return null;
+  if (!occupied || typeof occupied.roomId !== 'string' || !isGameId(occupied.game)) return null;
   return occupied as OccupancyRef;
 }
 
@@ -106,7 +101,7 @@ export async function leaveOccupied(ref: OccupancyRef): Promise<void> {
     return;
   }
   if (ref.game === 'card-link') {
-    await roomAction('card-link:control', { id: ref.roomId, action: 'leave', requestId: crypto.randomUUID() });
+    await roomAction('card-link:control', { id: ref.roomId, action: 'leave', requestId: requestId() });
     return;
   }
   const socket = getSocket();

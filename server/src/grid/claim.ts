@@ -1,5 +1,5 @@
 import { gameSlot } from './rules';
-import { lockRow, onCommit, transaction } from '../card-link/transaction';
+import { lockRow, onCommit, transaction } from '../db/transaction';
 import { invalidateGridPersonalStats } from './stats';
 export function claimGrid(guestKey: string, userId: number) {
   return transaction(async (k) => {

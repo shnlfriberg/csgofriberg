@@ -6,6 +6,7 @@ import { api, errMsg } from "../api/client";
 import { getSocket } from "../api/socket";
 import { roomAction } from '../api/roomKernel';
 import { refreshAuthenticatedSession } from '../api/authSession';
+import { requestId } from '../utils/requestId';
 import type { Directory, View } from "./types";
 import { fromSoloPatch, fromSoloView, isSoloPatch, type SoloCardPatch, type SoloCardView } from './solo';
 type Pending = {
@@ -186,7 +187,7 @@ export function useCardGame(id: string | null, solo = false, daily = false) {
       pending ??
       (command
         ? {
-            requestId: crypto.randomUUID(),
+            requestId: requestId(),
             revision: view.revision,
             phaseRevision: view.phaseRevision,
             command,
