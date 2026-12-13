@@ -64,10 +64,107 @@ export default defineConfig({
         // 只能是确定不依赖 React 的包,否则 chunk 间会形成循环引用,
         // 运行时报 "Cannot read properties of undefined (reading 'createContext')"
         manualChunks(id: string) {
-          if (!id.includes('node_modules')) return undefined;
-          if (/socket\.io|engine\.io/.test(id)) return 'realtime';
-          if (/[\\/]node_modules[\\/]i18next[\\/]/.test(id)) return 'i18n';
-          return 'vendor';
+          const norm = id.replace(/\\/g, '/');
+          // Let Vite handle CSS extraction per chunk naturally so CSS never forces cross-chunk JS edges.
+          if (norm.endsWith('.css')) return undefined;
+
+          // 1. Third-party vendor & runtime chunks (immutable long-term cache)
+          if (norm.includes('/node_modules/')) {
+            if (/socket\.io|engine\.io/.test(norm)) return 'realtime';
+            if (/\/node_modules\/i18next\//.test(norm)) return 'i18n';
+            return 'vendor';
+          }
+
+          // 2. Shared location submission helpers used by both LocationSubmission and Admin -> live in mode-location
+          // so mode-location NEVER depends on admin.
+          if (
+            /\/client\/src\/components\/admin\/location\/(?:api\.ts|CaptureImagePreview\.tsx)$/.test(norm)
+          ) {
+            return 'mode-location';
+          }
+
+          // 3. Phase 3: Admin console (leaf chunk, loaded only by administrators)
+          if (
+            /\/client\/src\/pages\/Admin\.tsx$/.test(norm) ||
+            /\/client\/src\/components\/admin\//.test(norm) ||
+            /\/client\/src\/i18n\/adminUi\.ts$/.test(norm) ||
+            /\/client\/src\/card-link\/Admin/.test(norm) ||
+            /\/client\/src\/cs-chain\/Admin/.test(norm) ||
+            /\/client\/src\/grid\/(?:Admin|Database)/.test(norm) ||
+            /\/client\/src\/timeline-sort\/(?:Admin|EventManager|FactCatalogAdmin|FactPlaytest|NewsLibraryAdmin|MediaImport)/.test(norm)
+          ) {
+            return 'admin';
+          }
+
+          // 4. Phase 2B: Per-game-mode bundles (1 cohesive JS chunk per mode: pages + board + stats + rules + i18n + core)
+          if (
+            /\/packages\/location-core\//.test(norm) ||
+            /\/client\/src\/location\//.test(norm) ||
+            /\/client\/src\/pages\/Location/.test(norm) ||
+            /\/client\/src\/i18n\/location\.ts$/.test(norm)
+          ) {
+            return 'mode-location';
+          }
+          if (
+            /\/packages\/card-link-core\//.test(norm) ||
+            (/\/client\/src\/card-link\//.test(norm) && !/\/client\/src\/card-link\/errors\.ts$/.test(norm)) ||
+            /\/client\/src\/pages\/CardLink\.tsx$/.test(norm) ||
+            /\/client\/src\/components\/CardLinkRules\.tsx$/.test(norm)
+          ) {
+            return 'mode-card-link';
+          }
+          if (
+            (/\/client\/src\/timeline-sort\//.test(norm) &&
+              !/\/client\/src\/timeline-sort\/(?:types|SummaryList|PlayerEvents)\.tsx?$/.test(norm)) ||
+            /\/client\/src\/pages\/TimelineSort\.tsx$/.test(norm) ||
+            /\/client\/src\/components\/TimelineReplay\.tsx$/.test(norm)
+          ) {
+            return 'mode-timeline-sort';
+          }
+          if (
+            /\/client\/src\/cs-chain\//.test(norm) &&
+            !/\/client\/src\/cs-chain\/CareerSummary\.tsx$/.test(norm)
+          ) {
+            return 'mode-cs-chain';
+          }
+          if (
+            /\/client\/src\/grid\//.test(norm) &&
+            !/\/client\/src\/grid\/CareerSummary\.tsx$/.test(norm)
+          ) {
+            return 'mode-grid';
+          }
+          if (
+            /\/client\/src\/pages\/TurtleSoup(?:Lobby|Game)\.tsx$/.test(norm) ||
+            /\/client\/src\/i18n\/turtleSoup\.ts$/.test(norm)
+          ) {
+            return 'mode-turtle-soup';
+          }
+          if (
+            /\/client\/src\/pages\/(?:SingleGame|DailyChallenge|MultiRoom)\.tsx$/.test(norm)
+          ) {
+            return 'mode-classic';
+          }
+
+          // 5. Phase 2A: Secondary hubs & replay/stats primitives (Stats, Leaderboard, Search)
+          if (
+            /\/client\/src\/pages\/(?:Stats|Leaderboard|Search)\.tsx$/.test(norm) ||
+            /\/client\/src\/components\/(?:StatsModeTabs|StatsOverview|StatsHistory|ReplayDialog|PlayerStatsDialog|PlayerStatsSummary|GuessBoard|GuessInputBar|AnswerOverlay|SoupLog)\.tsx$/.test(norm) ||
+            /\/client\/src\/hooks\/useCareerStats\.ts$/.test(norm) ||
+            /\/client\/src\/timeline-sort\/(?:SummaryList|PlayerEvents)\.tsx$/.test(norm) ||
+            /\/client\/src\/(?:cs-chain|grid)\/CareerSummary\.tsx$/.test(norm)
+          ) {
+            return 'feature-stats';
+          }
+
+          // 6. Phase 1: Shared app foundation & boot shell (strict DAG root — never depends on modes/stats/admin)
+          if (
+            /\/packages\/shared-core\//.test(norm) ||
+            (/\/client\/src\//.test(norm) && !/\/client\/src\/main\.tsx$/.test(norm))
+          ) {
+            return 'app-core';
+          }
+
+          return undefined;
         },
       },
     },

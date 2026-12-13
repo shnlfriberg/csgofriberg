@@ -1,4 +1,15 @@
 /* Shared layout and filter toolbar rules for career/stats overview pages. */
+.location-history-filter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+.location-history-filter .input {
+  width: min(300px, 100%);
+}
 .location-page {
   --location-accent: var(--primary);
   --location-accent-text: var(--primary-strong);

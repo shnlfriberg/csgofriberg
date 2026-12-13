@@ -1322,3 +1322,9 @@
   width: 0.42em;
   height: 0.42em;
 }
+@media (max-width: 760px) {
+  .ent-menu-grid > .menu-card {
+    flex-basis: 100%;
+    min-width: 0;
+  }
+}

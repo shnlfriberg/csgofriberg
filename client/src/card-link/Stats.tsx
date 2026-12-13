@@ -10,7 +10,6 @@ import Badge from '../components/Badge';
 import DataTable, { type Column } from '../components/DataTable';
 import StatsOverview from '../components/StatsOverview';
 import StatsModeTabs from '../components/StatsModeTabs';
-import '../styles/location.css';
 import './style.css';
 
 type Summary = { games: number; entries: number; rounds: number; solved: number; modes: Record<string, number>; solveRate: number | null; averageHops: number | null; averageElapsed: number | null };

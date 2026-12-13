@@ -26,7 +26,8 @@
 - **复用对局暂存、房间内核与前端底座**：
   - 后端活跃对局/房间/房间码暂存优先放入 Redis、结算后再落 SQL，统一复用 `server/src/services/activeStore.ts`（含 `createSlottedPracticeStore`、`reserveRedisCode`/`releaseRedisCode`、`setBoundedEntry`）与 `server/src/rooms/kernel/codes.ts`；新增监听型多人 Socket 玩法复用 `server/src/rooms/kernel/watchSocket.ts`（`createWatchRoomSocket`），占座与协议判断统一使用 `isGameId`，禁止手写玩法白名单。
   - 前端多人房间同步/重连/切屏节流与匹配队列统一复用 `useRoomSession`、`useMatchmakingQueue` 与 `useOccupiedRoomPrompt`；选手自动补全复用 `PlayerCombobox`；房间码与选项控件复用 `RoomCodeShare`、`OptionGroup`；标签页会话键统一经 `client/src/utils/sessionStorage.ts` 读写并在 `GAME_SESSION_PREFIXES` 登记，确保切号/登出彻底清理。
-  - 玩法专属统计、排行榜与重型规则弹窗必须按路由或按需懒加载，禁止同步打入首页或公共主包。
+  - 玩法专属统计、排行榜、重型规则弹窗与翻译包必须按路由或按需懒加载（i18n 经 `client/src/i18n/lazyBundles.ts` 与 `modes/registry.ts` 的 `i18nBundles` 注入），并在 `client/vite.config.ts` 的 `manualChunks` 中按「基础壳 `app-core` → 次级聚合 `feature-stats` → 单玩法整包 `mode-<id>` → 后台 `admin`」的有向无环层次归组，确保每种玩法独立收敛为单个包且不产生循环分包或向首屏泄漏玩法代码。
+  - 玩法全局开关与运行时可用性统一通过 `GET /api/runtime-config`（带 `queryCache` 缓存并在后台修改开关时失效）与前端单飞缓存 `client/src/api/runtimeConfig.ts`（`fetchRuntimeConfig`/`useModeAvailability`）读取，禁止为单个玩法开关在大厅新增额外启动请求。
 
 ## 玩法界面与接口规范
 
