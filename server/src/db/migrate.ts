@@ -1,14 +1,19 @@
 import { initDb } from './init';
-import { db } from './knex';
+import { createMigrationDb } from './knex';
 import { assertDatabaseReady } from './ready';
 
-initDb()
-  .then(() => assertDatabaseReady())
-  .then(() => {
+async function migrate() {
+  const instance = createMigrationDb();
+  try {
+    await initDb(instance);
+    await assertDatabaseReady(instance);
     console.log('[migrate] 数据库结构已就绪');
-    return db.destroy();
-  })
-  .catch((err) => {
-    console.error(err);
-    process.exit(1);
-  });
+  } finally {
+    await instance.destroy();
+  }
+}
+
+migrate().catch((err) => {
+  console.error(err);
+  process.exitCode = 1;
+});

@@ -5,6 +5,30 @@ import { db } from './knex';
 import { DIFFICULTY_LEVELS } from '../difficulties';
 import { GAME_SCHEMA_LIST } from '../games/schemas';
 
+async function backfillClassicRounds(instance: Knex): Promise<void> {
+  const batchSize = 1000;
+  let cursor: number | undefined;
+  for (;;) {
+    const page = instance('match_records')
+      .select('id', 'game_mode', 'total_rounds', 'bo_type')
+      .orderBy('id').limit(batchSize);
+    if (cursor !== undefined) page.where('id', '>', cursor);
+    const bounds = await instance.from(page.as('batch'))
+      .max('id as last_id')
+      .select(instance.raw("min(case when game_mode = 'classic' and total_rounds <> bo_type then id end) as first_mismatch"))
+      .first();
+    if (bounds.last_id == null) return;
+    if (bounds.first_mismatch != null) {
+      await instance('match_records')
+        .whereBetween('id', [bounds.first_mismatch, bounds.last_id])
+        .where('game_mode', 'classic')
+        .where('total_rounds', '<>', instance.ref('bo_type'))
+        .update({ total_rounds: instance.ref('bo_type') });
+    }
+    cursor = bounds.last_id;
+  }
+}
+
 export async function ensureSchema(instance: Knex = db): Promise<void> {
   if (!(await instance.schema.hasTable('users'))) {
     await instance.schema.createTable('users', (t) => {
@@ -349,9 +373,7 @@ export async function ensureSchema(instance: Knex = db): Promise<void> {
   if (!(await instance.schema.hasColumn('match_records', 'relay_solved_rounds'))) {
     await instance.schema.alterTable('match_records', (t) => t.integer('relay_solved_rounds').notNullable().defaultTo(0));
   }
-  await instance('match_records')
-    .where('game_mode', 'classic')
-    .update({ total_rounds: instance.ref('bo_type') });
+  await backfillClassicRounds(instance);
   if (!(await instance.schema.hasColumn('match_players', 'winning_guess_sum'))) {
     await instance.schema.alterTable('match_players', (t) => {
       t.integer('winning_guess_sum').notNullable().defaultTo(0);

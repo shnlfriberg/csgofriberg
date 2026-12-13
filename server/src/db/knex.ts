@@ -3,8 +3,11 @@ import path from 'path';
 import fs from 'fs';
 import { config } from '../config';
 
-function buildConfig(): Knex.Config {
+function buildConfig(role: 'app' | 'migrate'): Knex.Config {
   if (config.dbClient === 'pg') {
+    const timeouts = role === 'migrate'
+      ? "SET statement_timeout = '5min'; SET lock_timeout = '15s';"
+      : "SET statement_timeout = '15s';";
     return {
       client: 'pg',
       connection: config.dbUrl,
@@ -15,7 +18,7 @@ function buildConfig(): Knex.Config {
           conn: { query: (sql: string, cb: (err?: Error | null) => void) => void },
           done: (err: Error | null | undefined, conn: unknown) => void,
         ) {
-          conn.query("SET statement_timeout = '15s'; SET idle_in_transaction_session_timeout = '30s';", (err) => {
+          conn.query(`${timeouts} SET idle_in_transaction_session_timeout = '30s';`, (err) => {
             done(err, conn);
           });
         },
@@ -34,4 +37,8 @@ function buildConfig(): Knex.Config {
   };
 }
 
-export const db = knex(buildConfig());
+export const db = knex(buildConfig('app'));
+
+export function createMigrationDb(): Knex {
+  return knex(buildConfig('migrate'));
+}

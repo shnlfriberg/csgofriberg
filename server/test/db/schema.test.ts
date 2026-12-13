@@ -234,4 +234,36 @@ describe('database schema initialization', () => {
     expect(Number(match.total_rounds)).toBe(5);
     expect(Number(match.relay_solved_rounds)).toBe(0);
   });
+
+  it('resumes a partial rounds backfill without rewriting correct matches or relay games', async () => {
+    const instance = createInstance();
+    await ensureSchema(instance);
+    await instance.raw(`
+      with recursive records(id) as (
+        select 1 union all select id + 1 from records where id < 2001
+      )
+      insert into match_records (id, room_id, game_mode, bo_type, total_rounds, replay)
+      select id * 2, 'history-' || id, case when id = 2 then 'relay' else 'classic' end,
+             case when id in (1, 2, 2001) then 5 else 3 end, 3, '[{"keep":true}]'
+      from records
+    `);
+    await instance.raw(`create trigger interrupt_rounds before update of total_rounds on match_records
+      when old.id = 4002 begin select raise(abort, 'interrupted backfill'); end`);
+    await expect(ensureSchema(instance)).rejects.toThrow('interrupted backfill');
+    expect(await instance('match_records').whereIn('id', [2, 4, 4002]).orderBy('id').pluck('total_rounds'))
+      .toEqual([5, 3, 3]);
+    await instance.raw('drop trigger interrupt_rounds');
+    await instance.raw(`create trigger protect_rounds before update of total_rounds on match_records
+      when old.total_rounds = old.bo_type or old.game_mode <> 'classic'
+      begin select raise(abort, 'unexpected rewrite'); end`);
+    await ensureSchema(instance);
+    expect(await instance('match_records').where({ id: 4002 }).first('total_rounds', 'replay'))
+      .toEqual({ total_rounds: 5, replay: '[{"keep":true}]' });
+    const updates: string[] = [];
+    instance.on('query', ({ sql }) => {
+      if (/^update [`"]match_records[`"] /i.test(sql)) updates.push(sql);
+    });
+    await ensureSchema(instance);
+    expect(updates).toEqual([]);
+  });
 });
