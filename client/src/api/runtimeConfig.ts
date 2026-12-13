@@ -95,12 +95,12 @@ export function fetchRuntimeConfig(options?: { force?: boolean }): Promise<Runti
   const fetcher = globalThis.fetch;
   const now = Date.now();
 
-  if (!force && cachedEntry && cachedEntry.fetcher === fetcher && cachedEntry.expiresAt > now) {
-    return Promise.resolve(cachedEntry.data);
+  if (inFlight && inFlight.fetcher === fetcher) {
+    return inFlight.promise;
   }
 
-  if (!force && inFlight && inFlight.fetcher === fetcher) {
-    return inFlight.promise;
+  if (!force && cachedEntry && cachedEntry.fetcher === fetcher && cachedEntry.expiresAt > now) {
+    return Promise.resolve(cachedEntry.data);
   }
 
   const token = {};
@@ -173,7 +173,7 @@ export function useRuntimeConfig(): UseRuntimeConfigResult {
   }, [revision]);
 
   useEffect(() => {
-    let lastTriggeredAt = 0;
+    let lastTriggeredAt = Date.now();
     const visibleRefresh = () => {
       if (document.hidden || document.visibilityState === 'hidden') return;
       const now = Date.now();

@@ -1,17 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Megaphone } from 'lucide-react';
 import Page from '../components/Page';
-import { api, errMsg } from '../api/client';
+import { fetchAnnouncements, type Announcement } from '../api/announcements';
+import { errMsg } from '../api/client';
 import { toast } from '../components/Toast';
 import { useTranslation } from 'react-i18next';
 import { currentLocale } from '../i18n';
-
-interface Announcement {
-  id: number;
-  title: string;
-  content: string;
-  created_at: string;
-}
 
 export default function Announcements() {
   const { t } = useTranslation();
@@ -20,21 +14,18 @@ export default function Announcements() {
 
   useEffect(() => {
     let alive = true;
-    const controller = new AbortController();
-    api
-      .get<Announcement[]>('/announcements', { signal: controller.signal })
-      .then((res) => {
-        if (alive) setItems(res.data);
+    void fetchAnnouncements()
+      .then((announcements) => {
+        if (alive) setItems(announcements);
       })
       .catch((err) => {
-        if (alive && !controller.signal.aborted) toast.error(errMsg(err));
+        if (alive) toast.error(errMsg(err));
       })
       .finally(() => {
         if (alive) setLoading(false);
       });
     return () => {
       alive = false;
-      controller.abort();
     };
   }, []);
 

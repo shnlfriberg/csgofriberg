@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Megaphone } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { api } from '../api/client';
+import { fetchAnnouncements } from '../api/announcements';
 import { useModalA11y } from '../hooks/useModalA11y';
 import ModalPortal from './ModalPortal';
 
@@ -71,9 +71,9 @@ export default function AnnouncementDialog() {
 
   useEffect(() => {
     let disposed = false;
-    void api.get('/announcements')
-      .then((response) => {
-        if (!disposed) setQueue(popupAnnouncements(response.data));
+    void fetchAnnouncements()
+      .then((items) => {
+        if (!disposed) setQueue(popupAnnouncements(items));
       })
       .catch(() => undefined);
     return () => {

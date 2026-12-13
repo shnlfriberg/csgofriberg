@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Megaphone, Plus } from 'lucide-react';
 import { api, errMsg } from '../../api/client';
+import { fetchAnnouncements, invalidateAnnouncements, type Announcement } from '../../api/announcements';
 import { useConfirm } from '../ConfirmDialog';
 import { toast } from '../Toast';
 import { useTranslation } from 'react-i18next';
@@ -9,14 +10,6 @@ import Badge from '../Badge';
 import DataTable, { type Column } from '../DataTable';
 import AdminDialog from './AdminDialog';
 import { Panel, Toolbar, formatDateTime } from './ui';
-
-interface Announcement {
-  id: number;
-  title: string;
-  content: string;
-  is_popup: boolean | number;
-  created_at: string;
-}
 
 type Editing = { mode: 'create' } | { mode: 'edit'; item: Announcement };
 
@@ -32,8 +25,7 @@ export default function AdminAnnouncements() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await api.get<Announcement[]>('/announcements');
-      setItems(res.data);
+      setItems(await fetchAnnouncements());
     } catch (err) {
       toast.error(errMsg(err));
     } finally {
@@ -54,6 +46,7 @@ export default function AdminAnnouncements() {
     })) return;
     try {
       await api.delete(`/admin/announcements/${item.id}`);
+      invalidateAnnouncements();
       toast.success(t('admin.announcementDeleted'));
       await load();
     } catch (err) {
@@ -132,6 +125,7 @@ function AnnouncementEditor({ initial, onClose, onSaved }: {
       const body = { title, content, is_popup: isPopup };
       if (initial) await api.put(`/admin/announcements/${initial.id}`, body);
       else await api.post('/admin/announcements', body);
+      invalidateAnnouncements();
       toast.success(initial ? t('adminUi.announcementUpdated') : t('admin.announcementPublished'));
       await onSaved();
     } catch (err) {
