@@ -18,6 +18,16 @@
 - **可执行、可核对**：每条规则明确「做什么 / 禁止做什么」，避免空泛口号。
 - **及时清理过时规则**：架构或规范变更后同步更新或删除失效条款，禁止保留相互冲突的新旧规则。
 
+## 模块架构与玩法扩展规范
+
+以下约束适用于新增玩法、扩展模式或重构共享能力，后续开发必须遵循：
+- **单一玩法注册入口**：新增或下线玩法时，服务端统一在 `server/src/games/registry.ts`（持久表结构在 `server/src/games/schemas.ts`）声明路由、媒体/大包门禁、单人适配器、选手列表范围、访客认领、在线统计、Socket 与后台任务；前端统一在 `client/src/modes/registry.ts` 声明路由预加载、大厅入口、每日入口、统计/排行榜懒加载标签、占座策略与在线统计分组，并同步补齐 `client/src/i18n/roomKernel.ts` 各语言名称。禁止继续在 `index.ts`、`routes/{auth,game,stats,players}.ts`、`services/presence.ts`、`Stats.tsx`、`AdminPresence.tsx`、`AdminDashboard.tsx` 等中心文件堆叠按玩法分叉的硬编码逻辑或手工加总。
+- **严禁跨玩法反向依赖**：各具体玩法目录之间禁止互相导入内部模块、样式或私有工具。跨端共享契约（房间内核协议、在线统计类型、选手角色/国籍分类等）统一放入 `packages/shared-core`（`@friberg/shared-core`），勿放入某单一玩法核心包；后端通用能力统一依赖 `server/src/db/transaction.ts`、`server/src/middleware/identity.ts`、`server/src/services/{matchmakingRestriction,dailyScheduler,byteLruCache,activeStore}.ts` 与 `server/src/rooms/kernel/*`；前端通用工具与动效统一依赖 `client/src/utils/{requestId,sessionStorage}.ts`、`client/src/hooks/*` 与 `client/src/styles/*`。
+- **复用对局暂存、房间内核与前端底座**：
+  - 后端活跃对局/房间/房间码暂存优先放入 Redis、结算后再落 SQL，统一复用 `server/src/services/activeStore.ts`（含 `createSlottedPracticeStore`、`reserveRedisCode`/`releaseRedisCode`、`setBoundedEntry`）与 `server/src/rooms/kernel/codes.ts`；新增监听型多人 Socket 玩法复用 `server/src/rooms/kernel/watchSocket.ts`（`createWatchRoomSocket`），占座与协议判断统一使用 `isGameId`，禁止手写玩法白名单。
+  - 前端多人房间同步/重连/切屏节流与匹配队列统一复用 `useRoomSession`、`useMatchmakingQueue` 与 `useOccupiedRoomPrompt`；选手自动补全复用 `PlayerCombobox`；房间码与选项控件复用 `RoomCodeShare`、`OptionGroup`；标签页会话键统一经 `client/src/utils/sessionStorage.ts` 读写并在 `GAME_SESSION_PREFIXES` 登记，确保切号/登出彻底清理。
+  - 玩法专属统计、排行榜与重型规则弹窗必须按路由或按需懒加载，禁止同步打入首页或公共主包。
+
 ## 玩法界面与接口规范
 
 以下规范适用于本工作区新建或修改的玩法，后续开发默认遵循。
@@ -31,7 +41,7 @@
 ## 性能、安全与复用规范
 
 - **安全底线不可退让**：新增或改造任何路由、Socket 事件与后台操作时，必须沿用既有 Cookie/JWT/访客身份链、PoW、限流、`zod` 参数与翻页上限校验及资源归属校验。优化鉴权或缓存时，不得破坏封禁、改密/登出撤销、越权拦截和防重放边界。
-- **前端优先复用既有组件与接口**：开发页面、弹窗、表格、筛选、统计、倒计时和房间交互前，先查找并复用项目已有组件与 Hook（如 `Page`、`DataTable`、`StatsOverview`、`StatsHistory`、`StatsModeTabs`、`RoomCodeShare`、`useCareerStats`、`useCountdown`/`useSecondTicker`），并复用既有聚合/共享接口（如 `/api/players/list`、`/api/players/:playerId/photo`、`/api/game`、`/api/stats`、`/api/admin/counts`）；禁止为角标计数或局部状态并发拉取多个完整分页列表，也禁止进场时通过 HTTP 与 WS 重复拉取同一份完整状态。
+- **前端优先复用既有组件与接口**：开发页面、弹窗、表格、筛选、统计、倒计时和房间交互前，先查找并复用项目已有组件与 Hook（如 `Page`、`DataTable`、`OptionGroup`、`PlayerCombobox`、`StatsOverview`、`StatsHistory`、`StatsModeTabs`、`RoomCodeShare`、`useCareerStats`、`useRoomSession`、`useMatchmakingQueue`、`useOccupiedRoomPrompt`、`useCountdown`/`useSecondTicker`），并复用既有聚合/共享接口（如 `/api/players/list`、`/api/players/:playerId/photo`、`/api/game`、`/api/stats`、`/api/admin/counts`）；禁止为角标计数或局部状态并发拉取多个完整分页列表，也禁止进场时通过 HTTP 与 WS 重复拉取同一份完整状态。
 - **前端节流与低功耗**：已有 WS 推送的场景不再叠加高频盲轮询，仅保留长周期（如 60s）可见态兜底与节流后的切回同步；`window.focus` 与 `document.visibilitychange` 必须合并节流去重；倒计时必须隔离为独立叶子组件并复用 `useCountdown`/`useSecondTicker`，严禁在整页或整盘组件上挂高频 `setInterval`；隐藏标签页（`document.hidden`）暂停轮询、管理端在线订阅与后台 PoW 续期，并防止慢请求重入堆积。
 - **后端重视缓存、严控缓存碎片与误失效**：全站统计、排行榜、在线概览、目录配置、每日题单等读多写少数据必须走 `queryCache`（合理配置 `localTtlMs` 与 `staleSeconds` SWR 后台单飞刷新）。带多维筛选的统计按单一分组键缓存并在内存聚合，避免筛选组合导致缓存键爆炸；不要在每局结算或用户注册时清空全局统计/排行榜缓存，个人统计缓存按身份单键管理并在结算、认领、审核等写路径精确失效。
 - **后端尽量减少查表与大范围扫表**：
