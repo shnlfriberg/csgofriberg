@@ -25,6 +25,7 @@ import {
   withRoomLock,
 } from '../../services/roomStore';
 import { socketAllowed, socketAllowedWithIp } from '../connection';
+import { consumePacketIdentityVerified } from '../middleware';
 import { registerSocketEvent, SocketAck } from '../event';
 import { cancelLocalMatchmaking, queueOrTakeLocalOpponent } from '../matchmakingQueue';
 import { generateRoomId, makeRoomPlayer } from '../roomFactory';
@@ -44,12 +45,13 @@ export async function handleMatchStart(
   ack?: SocketAck
 ): Promise<void> {
   const { io, socket, me, restorePromise, refreshIdentityEmailState, lifecycle } = context;
+  const verified = consumePacketIdentityVerified(socket, me);
   await restorePromise;
-  await refreshIdentityEmailState();
   if (!(await socketAllowed('match', me.key, 10, 60))) {
     ack?.({ code: 'RATE_LIMITED' });
     return;
   }
+  if (!verified) await refreshIdentityEmailState();
   const currentRoom = await getRoomForIdentity(me.key);
   if (currentRoom) {
     ack?.({

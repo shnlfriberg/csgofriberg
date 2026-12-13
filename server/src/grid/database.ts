@@ -252,7 +252,9 @@ export async function editPlayer(k: Knex.Transaction, input: z.infer<typeof edit
 export const databaseRoutes = Router();
 databaseRoutes.get(
   '/export',
-  asyncHandler(async (_req, res) => {
+  asyncHandler(async (req, res) => {
+    req.setTimeout(0);
+    res.setTimeout(0);
     res.json(await transaction(exportDatabase));
   }),
 );
@@ -260,6 +262,8 @@ databaseRoutes.post(
   '/import',
   validateBody(z.object({ file: databaseFile, revision, publish: z.boolean() })),
   asyncHandler(async (req, res) => {
+    req.setTimeout(0);
+    res.setTimeout(0);
     res.json(
       await transaction((k) =>
         importDatabase(k, req.body.file, req.body.revision, req.body.publish, 'admin:' + req.user!.id),

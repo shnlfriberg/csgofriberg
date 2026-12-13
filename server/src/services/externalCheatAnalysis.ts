@@ -153,22 +153,37 @@ function isoTimestamp(value: unknown): string {
   return date.toISOString();
 }
 
-async function readBoundedResponse(response: Response): Promise<string> {
+async function readBoundedResponse(response: Response, signal: AbortSignal): Promise<string> {
   if (!response.body) return '';
   const reader = response.body.getReader();
+  const onAbort = () => {
+    void reader.cancel(signal.reason).catch(() => undefined);
+  };
+  if (signal.aborted) {
+    onAbort();
+    throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+  }
+  signal.addEventListener('abort', onAbort, { once: true });
   const chunks: Buffer[] = [];
   let size = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > MAX_RESPONSE_BYTES) {
-      await reader.cancel().catch(() => undefined);
-      throw new HttpError(502, 'ANALYSIS_SERVICE_INVALID_RESPONSE');
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (signal.aborted) {
+        throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+      }
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_RESPONSE_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        throw new HttpError(502, 'ANALYSIS_SERVICE_INVALID_RESPONSE');
+      }
+      chunks.push(Buffer.from(value));
     }
-    chunks.push(Buffer.from(value));
+    return Buffer.concat(chunks).toString('utf8');
+  } finally {
+    signal.removeEventListener('abort', onAbort);
   }
-  return Buffer.concat(chunks).toString('utf8');
 }
 
 async function buildSnapshot(subject: AnalysisSubject, locale: AnalysisLocale, trigger: AnalysisTrigger) {
@@ -413,6 +428,7 @@ export async function requestExternalCheatAnalysis(
   const timer = setTimeout(() => controller.abort(), config.cheatAnalysis.timeoutMs);
   timer.unref?.();
   let response: Response;
+  let responseText: string;
   try {
     response = await fetch(config.cheatAnalysis.apiUrl, {
       method: 'POST',
@@ -424,17 +440,20 @@ export async function requestExternalCheatAnalysis(
       body,
       signal: controller.signal,
     });
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new HttpError(502, 'ANALYSIS_SERVICE_UNAVAILABLE');
+    }
+    responseText = await readBoundedResponse(response, controller.signal);
   } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') {
+    if (error instanceof HttpError) throw error;
+    if (controller.signal.aborted || (error instanceof Error && error.name === 'AbortError')) {
       throw new HttpError(504, 'ANALYSIS_SERVICE_TIMEOUT');
     }
     throw new HttpError(502, 'ANALYSIS_SERVICE_UNAVAILABLE');
   } finally {
     clearTimeout(timer);
   }
-
-  const responseText = await readBoundedResponse(response);
-  if (!response.ok) throw new HttpError(502, 'ANALYSIS_SERVICE_UNAVAILABLE');
 
   let parsed: unknown;
   try {

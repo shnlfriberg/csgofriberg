@@ -265,11 +265,19 @@ export function setupCardSocket(server: Server) {
         if (!verified) await assertSocketIdentity(socket, me);
       },
       handler,
-      mapError: error => ({ ok: false,
-        code: error instanceof HttpError ? error.code : (error as { code?: string })?.code === 'VALIDATION_FAILED'
-          ? 'VALIDATION_FAILED' : error instanceof Error && error.message === 'REDIS_UNAVAILABLE' ? 'REDIS_UNAVAILABLE' : 'INTERNAL_ERROR',
-        ...(error instanceof HttpError ? error.details ?? {} : {}),
-      }),
+      mapError: (error) => {
+        if (error instanceof HttpError) {
+          return { ok: false, code: error.code, ...(error.details ?? {}) };
+        }
+        if ((error as { code?: string } | null)?.code === 'VALIDATION_FAILED') {
+          return { ok: false, code: 'VALIDATION_FAILED' };
+        }
+        if (error instanceof Error && error.message === 'REDIS_UNAVAILABLE') {
+          return { ok: false, code: 'REDIS_UNAVAILABLE' };
+        }
+        console.error(`[card-link:${event}]`, error);
+        return { ok: false, code: 'INTERNAL_ERROR' };
+      },
     });
     const idSchema = z.object({ id: z.string().uuid() });
     const multiplayer = async (id: string, subscribed = false) => {
@@ -402,6 +410,9 @@ export function setupCardSocket(server: Server) {
         const view = await readView(raw.id, me);
         if (current()) respond({ ok: true, data: view });
       })().catch((e) => {
+        if (!(e instanceof HttpError)) {
+          console.error('[card-link:watch]', e);
+        }
         if (current())
           respond({
             ok: false,

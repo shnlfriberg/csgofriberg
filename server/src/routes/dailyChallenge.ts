@@ -29,6 +29,10 @@ import {
 import { invalidateCached } from '../services/queryCache';
 
 const router = Router();
+router.use((_req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store');
+  next();
+});
 router.use(optionalAuth);
 
 const difficultySchema = z.string().trim().regex(/^[a-z0-9][a-z0-9_-]{0,31}$/);

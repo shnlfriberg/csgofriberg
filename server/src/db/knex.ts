@@ -8,7 +8,18 @@ function buildConfig(): Knex.Config {
     return {
       client: 'pg',
       connection: config.dbUrl,
-      pool: { min: config.dbPoolMin, max: config.dbPoolMax },
+      pool: {
+        min: config.dbPoolMin,
+        max: config.dbPoolMax,
+        afterCreate(
+          conn: { query: (sql: string, cb: (err?: Error | null) => void) => void },
+          done: (err: Error | null | undefined, conn: unknown) => void,
+        ) {
+          conn.query("SET statement_timeout = '15s'; SET idle_in_transaction_session_timeout = '30s';", (err) => {
+            done(err, conn);
+          });
+        },
+      },
       acquireConnectionTimeout: config.dbAcquireTimeoutMs,
     };
   }

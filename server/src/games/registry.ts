@@ -63,6 +63,7 @@ export interface ClaimContext {
 export interface PlayerListResult {
   version: string;
   players: unknown[];
+  body?: Buffer;
 }
 
 export interface PlayerListScope {

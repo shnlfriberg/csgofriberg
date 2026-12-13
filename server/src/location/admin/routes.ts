@@ -54,7 +54,9 @@ adminLocationRoutes.get('/outbox', asyncHandler(async (_req, res) => {
 adminLocationRoutes.get('/assets/inventory', asyncHandler(async (_req, res) => res.json(await assetInventory())));
 adminLocationRoutes.get(
   '/bank/export',
-  asyncHandler(async (_req, res) => {
+  asyncHandler(async (req, res) => {
+    req.setTimeout(0);
+    res.setTimeout(0);
     res.attachment(
       `location-bank-${new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' })}.zip`
     );
@@ -75,6 +77,8 @@ adminLocationRoutes.post(
     key: requestIdentity,
   }),
   asyncHandler(async (req, res) => {
+    req.setTimeout(0);
+    res.setTimeout(0);
     if (!req.is('application/zip') && !req.is('application/octet-stream'))
       throw new HttpError(400, 'LOCATION_BANK_INVALID');
     if (Number(req.headers['content-length']) > 1024 * 1024 * 1024)
@@ -126,18 +130,22 @@ const transferInput = z
 adminLocationRoutes.post(
   '/bank/recheck',
   validateBody(transferInput),
-  asyncHandler(async (req, res) =>
+  asyncHandler(async (req, res) => {
+    req.setTimeout(0);
+    res.setTimeout(0);
     res.json(
       await previewBank(req.body.token, req.user!.id, req.body.updateQuestions)
-    )
-  )
+    );
+  })
 );
 adminLocationRoutes.post(
   '/bank/import',
   validateBody(
     transferInput.extend({ fingerprint: z.string().regex(/^[a-f0-9]{64}$/) })
   ),
-  asyncHandler(async (req, res) =>
+  asyncHandler(async (req, res) => {
+    req.setTimeout(0);
+    res.setTimeout(0);
     res.json(
       await importBank(
         req.body.token,
@@ -145,8 +153,8 @@ adminLocationRoutes.post(
         req.body.fingerprint,
         req.body.updateQuestions
       )
-    )
-  )
+    );
+  })
 );
 
 adminLocationRoutes.get(

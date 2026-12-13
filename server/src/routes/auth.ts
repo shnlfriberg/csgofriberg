@@ -42,6 +42,10 @@ import { GAME_MODULES } from '../games/registry';
 import { issuePasswordReset, reservePasswordReset, resetPassword, recoveryEmailKey } from '../services/passwordReset';
 
 const router = Router();
+router.use((_req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store');
+  next();
+});
 
 const USERNAME_MIN_LENGTH = 2;
 const USERNAME_MAX_LENGTH = 20;
@@ -194,7 +198,15 @@ router.post(
     const user = { id, username, role, token_version: 0, email, emailVerified: false };
     await invalidateCached(globalUsersCountCacheKey());
     setAuthCookies(res, user);
-    if (email) void issueEmailVerification(id, email).catch((error) => console.warn('[email:register]', error));
+    if (email) {
+      void issueEmailVerification(id, email).catch((error) => {
+        const errObj = error && typeof error === 'object' ? (error as { code?: unknown; name?: unknown }) : null;
+        const code = typeof errObj?.code === 'string' ? errObj.code : undefined;
+        const name = typeof errObj?.name === 'string' ? errObj.name : 'Error';
+        // SMTP errors can contain recipient addresses; never log raw message or response.
+        console.warn('[email:register] delivery failed', { name, ...(code ? { code } : {}) });
+      });
+    }
     res.json({ user: publicUser(user) });
   })
 );

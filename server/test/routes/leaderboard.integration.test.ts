@@ -148,6 +148,8 @@ describe('leaderboard', () => {
       const response = await fetch(`${baseUrl}/api/leaderboard?mode=single&difficulty=easy`);
       const data = await response.json();
       expect(response.status).toBe(200);
+      expect(response.headers.get('cache-control')).toBe('private, no-store');
+      expect(response.headers.get('vary')?.toLowerCase()).toContain('cookie');
       expect(data).toMatchObject({ mode: 'single', difficulty: 'easy' });
       expect(data.items).toHaveLength(50);
       expect(data.items[0]).toMatchObject({ id: userIds[0], wins: 2, total: 2, winRate: 1 });
@@ -235,6 +237,113 @@ describe('leaderboard', () => {
       expect(unavailableResponse.status).toBe(400);
     } finally {
       await db('match_records').whereIn('id', matchIds).del();
+      await db('games').whereIn('user_id', userIds).del();
+      await db('users').whereIn('id', userIds).del();
+      await invalidateCached(...allLeaderboardCacheKeys());
+    }
+  });
+
+  it('computes exact on-demand currentUser rank when outside the cached Top-100', async () => {
+    const stamp = Date.now() + 1;
+    const totalUsers = 103;
+    const users = Array.from({ length: totalUsers }, (_, index) => ({
+      username: `lb-topn-${stamp}-${index}`,
+      password_hash: 'not-used',
+      role: 'user',
+      token_version: 0,
+    }));
+    const inserted = await db('users').insert(users).returning(['id', 'username']);
+    const userIds = inserted.map((row: any) => Number(row.id));
+    const [target] = await db('players').select('id').limit(1);
+
+    // First 100 users get 2 wins / 2 games (winRate = 1.0).
+    // User 100 gets 1 win / 1 game (winRate = 1.0) -> rank 101.
+    // User 101 gets 1 win / 2 games (winRate = 0.5) -> rank 102.
+    // User 102 gets 0 wins / 1 game (winRate = 0.0) -> rank 103.
+    const gamesToInsert: any[] = [];
+    for (let i = 0; i < 100; i++) {
+      for (let g = 0; g < 2; g++) {
+        gamesToInsert.push({
+          session_id: `lb-topn-${stamp}-${i}-${g}`,
+          user_id: userIds[i],
+          target_player_id: Number(target.id),
+          mode: 'beginner',
+          guesses: '[]',
+          status: 'won',
+          guess_count: 1,
+          finished_at: db.fn.now(),
+        });
+      }
+    }
+    gamesToInsert.push(
+      {
+        session_id: `lb-topn-${stamp}-100-0`,
+        user_id: userIds[100],
+        target_player_id: Number(target.id),
+        mode: 'beginner',
+        guesses: '[]',
+        status: 'won',
+        guess_count: 2,
+        finished_at: db.fn.now(),
+      },
+      {
+        session_id: `lb-topn-${stamp}-101-0`,
+        user_id: userIds[101],
+        target_player_id: Number(target.id),
+        mode: 'beginner',
+        guesses: '[]',
+        status: 'won',
+        guess_count: 2,
+        finished_at: db.fn.now(),
+      },
+      {
+        session_id: `lb-topn-${stamp}-101-1`,
+        user_id: userIds[101],
+        target_player_id: Number(target.id),
+        mode: 'beginner',
+        guesses: '[]',
+        status: 'lost',
+        guess_count: 8,
+        finished_at: db.fn.now(),
+      },
+      {
+        session_id: `lb-topn-${stamp}-102-0`,
+        user_id: userIds[102],
+        target_player_id: Number(target.id),
+        mode: 'beginner',
+        guesses: '[]',
+        status: 'lost',
+        guess_count: 8,
+        finished_at: db.fn.now(),
+      },
+    );
+    await db('games').insert(gamesToInsert);
+    await invalidateCached(...allLeaderboardCacheKeys());
+
+    try {
+      const checkRank = async (index: number) => {
+        const token = signToken({ id: userIds[index], token_version: 0 });
+        const res = await fetch(`${baseUrl}/api/leaderboard?mode=single&difficulty=beginner`, {
+          headers: { Cookie: `csgofriberg_session=${token}` },
+        });
+        expect(res.status).toBe(200);
+        return res.json();
+      };
+
+      const r100 = await checkRank(100);
+      const r101 = await checkRank(101);
+      const r102 = await checkRank(102);
+
+      expect(r100.items).toHaveLength(50);
+      expect(r100.currentUser.rank).toBeGreaterThanOrEqual(101);
+      expect(r101.currentUser.rank).toBe(r100.currentUser.rank + 1);
+      expect(r102.currentUser.rank).toBe(r101.currentUser.rank + 1);
+
+      // Hidden user outside Top-100 must get rank: null.
+      await db('users').where({ id: userIds[101] }).update({ leaderboard_hidden: true });
+      const r101Hidden = await checkRank(101);
+      expect(r101Hidden.currentUser.rank).toBeNull();
+    } finally {
       await db('games').whereIn('user_id', userIds).del();
       await db('users').whereIn('id', userIds).del();
       await invalidateCached(...allLeaderboardCacheKeys());

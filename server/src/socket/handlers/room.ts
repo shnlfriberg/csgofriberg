@@ -22,6 +22,7 @@ import {
 } from '../../services/roomStore';
 import { logTransientError } from '../../services/transientLog';
 import { socketAllowed, socketAllowedWithIp } from '../connection';
+import { consumePacketIdentityVerified } from '../middleware';
 import { MAX_SPECTATORS } from '../constants';
 import { registerSocketEvent, SocketAck } from '../event';
 import { generateRoomId, makeRoomPlayer } from '../roomFactory';
@@ -142,12 +143,13 @@ export async function handleRoomCreate(
   ack?: SocketAck
 ): Promise<void> {
   const { socket, me, restorePromise, refreshIdentityEmailState } = context;
+  const verified = consumePacketIdentityVerified(socket, me);
   await restorePromise;
-  await refreshIdentityEmailState();
   if (!(await socketAllowed('create', me.key, 5, 60))) {
     ack?.({ code: 'RATE_LIMITED' });
     return;
   }
+  if (!verified) await refreshIdentityEmailState();
   const existing = await getRoomForIdentity(me.key);
   if (existing) {
     ack?.({
@@ -253,12 +255,13 @@ export async function handleRoomJoin(
   ack?: SocketAck
 ): Promise<void> {
   const { io, socket, me, restorePromise, refreshIdentityEmailState } = context;
+  const verified = consumePacketIdentityVerified(socket, me);
   await restorePromise;
-  await refreshIdentityEmailState();
   if (!(await socketAllowed('join', me.key, 20, 60))) {
     ack?.({ code: 'RATE_LIMITED' });
     return;
   }
+  if (!verified) await refreshIdentityEmailState();
   const roomId = payload.roomId;
   const current = await getRoomForIdentity(me.key);
   if (current && current.id !== roomId) {

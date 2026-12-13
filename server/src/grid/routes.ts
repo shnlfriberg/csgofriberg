@@ -187,6 +187,8 @@ gridAdmin.post(
     }),
   ),
   asyncHandler(async (req, res) => {
+    req.setTimeout(0);
+    res.setTimeout(0);
     const { edition, revision, manual, publish } = req.body;
     res.json(
       await transaction((k) =>

@@ -104,17 +104,110 @@ const REQUIRED_COLUMNS: Record<string, string[]> = {
   ],
 };
 
+async function inspectExistingColumns(
+  instance: Knex,
+  requiredTables: string[],
+): Promise<Map<string, Set<string>> | null> {
+  const client = String(instance.client?.config?.client ?? '');
+
+  if (client === 'pg' || client === 'postgresql') {
+    const rows = await instance('information_schema.tables as t')
+      .leftJoin('information_schema.columns as c', function () {
+        this.on('c.table_schema', '=', 't.table_schema').andOn('c.table_name', '=', 't.table_name');
+      })
+      .whereRaw('t.table_schema = current_schema()')
+      .whereIn('t.table_name', requiredTables)
+      .select('t.table_name as tableName', 'c.column_name as columnName');
+    const existing = new Map<string, Set<string>>();
+    for (const row of rows as Array<{ tableName: string; columnName: string | null }>) {
+      let cols = existing.get(row.tableName);
+      if (!cols) {
+        cols = new Set<string>();
+        existing.set(row.tableName, cols);
+      }
+      if (row.columnName) cols.add(row.columnName);
+    }
+    return existing;
+  }
+
+  if (client === 'better-sqlite3' || client === 'sqlite3') {
+    const existing = new Map<string, Set<string>>();
+    try {
+      const placeholders = requiredTables.map(() => '?').join(', ');
+      const raw = await instance.raw(
+        `select m.name as tableName, p.name as columnName
+         from sqlite_master as m
+         left join pragma_table_info(m.name) as p
+         where m.type in ('table', 'view') and m.name in (${placeholders})`,
+        requiredTables,
+      );
+      const rows: Array<{ tableName: string; columnName: string | null }> = Array.isArray(raw)
+        ? raw
+        : Array.isArray(raw?.rows)
+          ? raw.rows
+          : [];
+      for (const row of rows) {
+        let cols = existing.get(row.tableName);
+        if (!cols) {
+          cols = new Set<string>();
+          existing.set(row.tableName, cols);
+        }
+        if (row.columnName) cols.add(row.columnName);
+      }
+      return existing;
+    } catch {
+      const tableRows = await instance('sqlite_master')
+        .whereIn('type', ['table', 'view'])
+        .whereIn('name', requiredTables)
+        .select('name');
+      const allowed = new Set(requiredTables);
+      for (const row of tableRows as Array<{ name: string }>) {
+        const table = String(row.name);
+        if (!allowed.has(table)) continue;
+        const raw = await instance.raw(`PRAGMA table_info("${table}")`);
+        const infoRows: Array<{ name: string }> = Array.isArray(raw)
+          ? raw
+          : Array.isArray(raw?.rows)
+            ? raw.rows
+            : [];
+        existing.set(table, new Set(infoRows.map((col) => String(col.name))));
+      }
+      return existing;
+    }
+  }
+
+  return null;
+}
+
 /** Applications only verify the migrated schema; DDL remains owned by the migrate service. */
 export async function assertDatabaseReady(instance: Knex = db): Promise<void> {
   await instance.raw('select 1');
+  const requiredEntries = Object.entries(REQUIRED_COLUMNS);
+  const existing = await inspectExistingColumns(
+    instance,
+    requiredEntries.map(([table]) => table),
+  );
   const missing: string[] = [];
-  for (const [table, columns] of Object.entries(REQUIRED_COLUMNS)) {
-    if (!(await instance.schema.hasTable(table))) {
-      missing.push(table);
-      continue;
+  if (existing) {
+    for (const [table, columns] of requiredEntries) {
+      const existingColumns = existing.get(table);
+      if (!existingColumns) {
+        missing.push(table);
+        continue;
+      }
+      for (const column of columns) {
+        if (!existingColumns.has(column)) missing.push(`${table}.${column}`);
+      }
     }
-    for (const column of columns) {
-      if (!(await instance.schema.hasColumn(table, column))) missing.push(`${table}.${column}`);
+  } else {
+    for (const [table, columns] of requiredEntries) {
+      if (!(await instance.schema.hasTable(table))) {
+        missing.push(table);
+        continue;
+      }
+      for (const column of columns) {
+        if (!(await instance.schema.hasColumn(table, column))) missing.push(`${table}.${column}`);
+      }
     }
   }
   if (missing.length) throw new Error(`DATABASE_SCHEMA_NOT_READY:${missing.join(',')}`);

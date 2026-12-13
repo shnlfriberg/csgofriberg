@@ -377,4 +377,30 @@ describe('external cheat analysis', () => {
       code: 'ANALYSIS_SERVICE_INVALID_RESPONSE',
     });
   });
+
+  it('aborts a hanging response body stream when the timeout fires', async () => {
+    Object.assign(config.cheatAnalysis, {
+      apiUrl: 'https://analysis.example.test/v1/analyze',
+      apiToken: 'analysis-test-token',
+      timeoutMs: 60,
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      const stalledStream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"partial":'));
+          // Never closes on its own; must be cancelled by the abort timer.
+        },
+      });
+      return new Response(stalledStream, { status: 200 });
+    }));
+
+    await expect(requestExternalCheatAnalysis(
+      { type: 'user', userId, identityKey: `u:${userId}` },
+      'en-US',
+      'user-detail'
+    )).rejects.toMatchObject<HttpError>({
+      status: 504,
+      code: 'ANALYSIS_SERVICE_TIMEOUT',
+    });
+  });
 });

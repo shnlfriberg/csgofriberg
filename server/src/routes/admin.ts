@@ -3,6 +3,7 @@ import { requireAuth, requireAdmin } from '../middleware/auth';
 import { asyncHandler, validateBody, validateParams, validateQuery } from '../middleware/common';
 import { rateLimit, requestIdentity } from '../middleware/rateLimit';
 import { trafficMetrics } from '../services/trafficMetrics';
+import { getRuntimeSnapshot } from '../services/runtimeMonitor';
 import { scraperHistory } from '../services/scraperRuns';
 import { playerImportSchema, playerSchema, playerUpdateSchema } from '../services/playerMutations';
 import {
@@ -39,6 +40,10 @@ import {
 } from '../controllers/admin/operations';
 
 const router = Router();
+router.use((_req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store');
+  next();
+});
 router.use(requireAuth, requireAdmin);
 const adminReadLimit = rateLimit({
   name: 'admin-read',
@@ -80,6 +85,10 @@ router.get('/counts', adminReadLimit, getAdminCounts);
 
 router.get('/traffic', adminReadLimit, (_req, res) => {
   res.set('Cache-Control', 'no-store').json(trafficMetrics());
+});
+
+router.get('/runtime', adminReadLimit, (_req, res) => {
+  res.set('Cache-Control', 'no-store').json(getRuntimeSnapshot());
 });
 
 router.get('/scraper-runs', adminReadLimit, asyncHandler(async (_req, res) => {

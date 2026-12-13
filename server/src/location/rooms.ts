@@ -728,19 +728,22 @@ export function setupLocationSocket(io: Server): () => Promise<void> {
           if (!verified) await assertSocketIdentity(socket, me);
         },
         handler: (data) => action(data),
-        mapError: (error) => ({
-          ok: false,
-          code: error instanceof HttpError
-            ? error.code
-            : (error as { code?: string })?.code === 'VALIDATION_FAILED'
-              ? 'VALIDATION_FAILED'
-              : error instanceof Error && error.message === 'RESOURCE_BUSY'
-                ? 'LOCATION_BUSY'
-                : error instanceof Error && error.message === 'REDIS_UNAVAILABLE'
-                  ? 'REDIS_UNAVAILABLE'
-                  : 'INTERNAL_ERROR',
-          ...(error instanceof HttpError ? error.details ?? {} : {}),
-        }),
+        mapError: (error) => {
+          if (error instanceof HttpError) {
+            return { ok: false, code: error.code, ...(error.details ?? {}) };
+          }
+          if ((error as { code?: string } | null)?.code === 'VALIDATION_FAILED') {
+            return { ok: false, code: 'VALIDATION_FAILED' };
+          }
+          if (error instanceof Error && error.message === 'RESOURCE_BUSY') {
+            return { ok: false, code: 'LOCATION_BUSY' };
+          }
+          if (error instanceof Error && error.message === 'REDIS_UNAVAILABLE') {
+            return { ok: false, code: 'REDIS_UNAVAILABLE' };
+          }
+          console.error(`[location:${event}]`, error);
+          return { ok: false, code: 'INTERNAL_ERROR' };
+        },
       });
 
     const register = (room: RoomState, changes: RoomChanges, protocol: LocationProtocol) => {

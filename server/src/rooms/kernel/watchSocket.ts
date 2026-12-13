@@ -64,6 +64,7 @@ export function mapWatchSocketError(err: unknown): Record<string, unknown> {
   if (err instanceof Error && err.message === 'REDIS_UNAVAILABLE') {
     return { ok: false, code: 'REDIS_UNAVAILABLE' };
   }
+  console.error('[watch-socket]', err);
   return { ok: false, code: 'INTERNAL_ERROR' };
 }
 

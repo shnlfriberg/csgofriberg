@@ -53,6 +53,17 @@ export function redisKey(key: string): string {
   return `${config.redisPrefix}${key}`;
 }
 
+export function sanitizeRedisUrl(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    parsed.username = '';
+    parsed.password = '';
+    return parsed.toString();
+  } catch {
+    return '<invalid-redis-url>';
+  }
+}
+
 export async function initRedis(): Promise<boolean> {
   if (commandClient?.isReady) return true;
   commandClient = makeClient('command');
@@ -69,7 +80,7 @@ export async function initRedis(): Promise<boolean> {
       subscriberClient.connect(),
     ]);
     available = true;
-    console.log(`[redis] connected: ${config.redisUrl}`);
+    console.log(`[redis] connected: ${sanitizeRedisUrl(config.redisUrl)}`);
     return true;
   } catch (err) {
     available = false;

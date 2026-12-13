@@ -20,11 +20,28 @@ export async function readCatalogVersion(k: Knex = db): Promise<string | null> {
 
 export function invalidateCatalogVersion(): void {
   cachedVersion = undefined;
+  current = undefined;
+  serializedLists.clear();
 }
 
 // Retain only public picker fields from immutable snapshots. The clue evidence can be large.
 const snapshots = new Map<string, Map<number, FrozenRoster['people'][number]>>();
 const rosterPlayerIds = new Map<string, Set<number>>();
+const MAX_SERIALIZED_LISTS = 8;
+
+export interface GridPlayerListEntry {
+  id: number;
+  nickname: string;
+  hasPhoto: boolean;
+}
+
+export interface GridPlayerListResult {
+  version: string;
+  players: GridPlayerListEntry[];
+  body: Buffer;
+}
+
+const serializedLists = new Map<string, GridPlayerListResult>();
 
 function touch<K, V>(map: Map<K, V>, key: K, value: V, max: number): V {
   map.delete(key);
@@ -75,14 +92,19 @@ async function publishedPhotos() {
   return current;
 }
 
-export async function gridPlayerList(hash: string) {
-  const [players, latest] = await Promise.all([snapshot(hash), publishedPhotos()]);
-  return {
-    version: hash + '-' + (latest.version ?? '0'),
-    players: Array.from(players.values(), p => ({
-      id: p.id, nickname: p.nickname, hasPhoto: Boolean(p.portrait || latest.photos.has(p.id)),
-    })),
-  };
+export async function gridPlayerList(hash: string): Promise<GridPlayerListResult> {
+  const latest = await publishedPhotos();
+  const version = hash + '-' + (latest.version ?? '0');
+  const hit = serializedLists.get(version);
+  if (hit) return touch(serializedLists, version, hit, MAX_SERIALIZED_LISTS);
+  const playersMap = await snapshot(hash);
+  const players = Array.from(playersMap.values(), (p) => ({
+    id: p.id,
+    nickname: p.nickname,
+    hasPhoto: Boolean(p.portrait || latest.photos.has(p.id)),
+  }));
+  const body = Buffer.from(JSON.stringify({ version, players }));
+  return touch(serializedLists, version, { version, players, body }, MAX_SERIALIZED_LISTS);
 }
 
 export async function playerPhoto(id: number, hash?: string) {

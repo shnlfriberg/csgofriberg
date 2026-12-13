@@ -69,6 +69,9 @@ router.get(
     res.setHeader('Cache-Control', (isPrivate ? 'private' : 'public') + ', max-age=0, must-revalidate');
     res.setHeader('X-Player-List-Version', list.version);
     if (req.fresh) return res.status(304).end();
+    if ('body' in list && Buffer.isBuffer(list.body)) {
+      return res.type('application/json').send(list.body);
+    }
     if (isPublic) {
       if (!cachedPublicList || cachedPublicList.version !== list.version) {
         cachedPublicList = { version: list.version, body: Buffer.from(JSON.stringify(list)) };

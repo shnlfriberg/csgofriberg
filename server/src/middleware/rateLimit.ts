@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { evalCommandScript, redis, redisKey } from '../redis';
 import { config } from '../config';
+import { logTransientWarning } from '../services/transientLog';
 
 interface RateLimitOptions {
   name: string;
@@ -151,10 +152,15 @@ export function rateLimit(options: RateLimitOptions) {
         options.limit,
         options.windowSeconds
       ))) {
+        res.setHeader('Retry-After', String(Math.max(1, options.windowSeconds)));
         return res.status(429).json({ code: 'RATE_LIMITED' });
       }
       next();
     } catch (err) {
+      logTransientWarning(
+        `[rate-limit:${options.name}]`,
+        err instanceof Error ? err.message : String(err)
+      );
       if (options.failClosed) return res.status(503).json({ code: 'RATE_LIMIT_UNAVAILABLE' });
       next();
     }

@@ -103,6 +103,7 @@ async function main() {
   const stopMatchWorker = redisReady ? await initMatchResultWorker() : async () => undefined;
 
   const app = express();
+  let shuttingDown = false;
   app.use(closeRejectedBody);
   app.use(recordHttpTraffic);
   app.set('trust proxy', config.trustProxy ? 1 : false);
@@ -205,6 +206,11 @@ async function main() {
         const handlers = [
           requireAuth,
           requireAdmin,
+          (req: express.Request, res: express.Response, next: express.NextFunction) => {
+            req.setTimeout(0);
+            res.setTimeout(0);
+            next();
+          },
           rejectOversizedBody(limit),
           parseJsonOnce(`${limit}b`),
         ];
@@ -220,6 +226,11 @@ async function main() {
     '/api/admin/players/import',
     requireAuth,
     requireAdmin,
+    (req, res, next) => {
+      req.setTimeout(0);
+      res.setTimeout(0);
+      next();
+    },
     rejectOversizedBody(config.adminImportBodyLimitBytes),
     parseJsonOnce(`${config.adminImportBodyLimitBytes}b`),
   );
@@ -256,10 +267,12 @@ async function main() {
   app.use(errorHandler);
 
   const server = http.createServer(app);
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 66_000;
+  server.requestTimeout = 30_000;
   const io = new Server(server, socketServerOptions());
   const stopSocketTraffic = recordSocketTraffic(io);
   app.set('io', io);
-  let shuttingDown = false;
   let shutdownPromise: Promise<void> | null = null;
   let adapterPubClient: ReturnType<typeof duplicateRedisClient> = null;
   let adapterSubClient: ReturnType<typeof duplicateRedisClient> = null;

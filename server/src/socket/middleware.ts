@@ -87,7 +87,9 @@ async function currentIdentity(socket: Socket): Promise<string | null> {
   const me = socket.data.identity as StoredIdentity;
   if (me.userId) {
     const user = await authenticateCookie(socket.handshake.headers.cookie);
-    return user?.id === me.userId ? null : 'AUTH_EXPIRED';
+    if (user?.id !== me.userId) return 'AUTH_EXPIRED';
+    me.emailVerified = Boolean(user.email && user.emailVerified);
+    return null;
   }
   return getGuestFromCookie(socket.handshake.headers.cookie)?.key === me.key.slice(2) &&
     !(await isGuestBanned(me.key.slice(2))) ? null : 'USER_BANNED';
