@@ -5,6 +5,7 @@ import { isPg, withShareLock } from '../../../server/src/db/dialect';
 import { db } from "../../../server/src/db/knex";
 import { HttpError } from "../../../server/src/middleware/common";
 import { assertRankedEligible } from "../../../server/src/services/matchmakingRestriction";
+import { recordMatchWait } from '../../../server/src/services/trafficMetrics';
 import { activeGraph, loadGraph } from "./graphs";
 import { createMatchIn } from "./matches";
 import { transaction } from "./transaction";
@@ -143,7 +144,9 @@ export async function queueMatch(owner: Owner, variant: Variant) {
         .whereIn("identity_key", [owner.key, matched.key])
         .delete();
       // Push the pairing to the waiting player instead of relying on heartbeat polling.
+      const queuedAt = Number(candidates.find(row => row.identity_key === matched.key)?.queued_at);
       onCommit(trx, () => {
+        recordMatchWait('card-link', queuedAt);
         getKernelIo()?.to(identityChannel(matched!.key)).emit('room-kernel:found', { game: 'card-link', roomId: m.id });
       });
       return { id: m.id };

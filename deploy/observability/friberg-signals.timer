@@ -1,0 +1,10 @@
+[Unit]
+Description=Sample Friberg container metrics every 30 seconds
+
+[Timer]
+OnActiveSec=2s
+OnUnitActiveSec=30s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

@@ -1,14 +1,38 @@
 import type { RequestHandler, Response } from 'express';
 import type { Server } from 'socket.io';
+import { isGameId, type GameId } from '@friberg/shared-core';
 
 const startedAt = new Date().toISOString();
 const bounds = [5, 10, 25, 50, 100, 250, 500, 1000, 5000, Infinity];
-type HttpMetric = { requests: number; errors: number; bodyBytes: number; totalMs: number; maxMs: number; histogram: number[] };
+type Timing = { requests: number; totalMs: number; maxMs: number; histogram: number[] };
+type HttpMetric = Timing & { errors: number; serverErrors: number; bodyBytes: number };
 const http = new Map<string, HttpMetric>();
 const events = new Map<string, number>();
+const acknowledgements = new Map<string, Timing>();
+const matches = new Map<GameId, Timing>();
+const waitBounds = [100, 500, 1000, 2500, 5000, 10000, 20000, 30000, 60000, 120000, 300000, Infinity];
+const timing = (limits: number[]): Timing => ({ requests: 0, totalMs: 0, maxMs: 0, histogram: limits.map(() => 0) });
+
+function observe(item: Timing, limits: number[], ms: number) {
+  item.requests++;
+  item.totalMs += ms;
+  item.maxMs = Math.max(item.maxMs, ms);
+  item.histogram[limits.findIndex(limit => ms <= limit)]++;
+}
+
+export function recordMatchWait(game: GameId, queuedAt: number | undefined) {
+  if (!isGameId(game) || !queuedAt || !Number.isFinite(queuedAt) || queuedAt < 0) return;
+  const item = matches.get(game) ?? timing(waitBounds);
+  observe(item, waitBounds, Math.max(0, Date.now() - queuedAt));
+  matches.set(game, item);
+}
+
+function boundedName(name: unknown) {
+  return typeof name === 'string' && /^[a-zA-Z0-9:._-]{1,80}$/.test(name) ? name : 'unknown';
+}
 const wire = { connections: 0, active: 0, receivedBytes: 0, sentBytes: 0, enginePacketsIn: 0, enginePacketsOut: 0 };
 const eventCount = (direction: string, name: string) => {
-  const key = `${direction}:${name}`;
+  const key = `${direction}:${boundedName(name)}`;
   const bounded = events.has(key) || events.size < 256 ? key : `${direction}:other`;
   events.set(bounded, (events.get(bounded) ?? 0) + 1);
 };
@@ -27,16 +51,17 @@ export const recordHttpTraffic: RequestHandler = (req, res, next) => {
   let recorded = false;
   const finish = () => {
     if (recorded) return; recorded = true;
-    const path = typeof req.route?.path === 'string' ? `${req.baseUrl}${req.route.path}` : null;
+    const path = typeof req.route?.path === 'string' && /^[/a-z0-9_-]*$/i.test(req.baseUrl)
+      ? `${req.baseUrl.toLowerCase()}${req.route.path}` : null;
     const family = req.originalUrl.startsWith('/location-assets/') ? 'images'
       : req.originalUrl.startsWith('/api/') ? 'api' : 'static';
     let key = `${req.method} ${family === 'api' ? path ?? '/api/<unmatched>' : family}`;
-    if (!http.has(key) && http.size >= 256) key = `${req.method} other`;
-    const item = http.get(key) ?? { requests: 0, errors: 0, bodyBytes: 0, totalMs: 0, maxMs: 0, histogram: bounds.map(() => 0) };
-    const ms = performance.now() - start;
-    item.requests++; item.errors += Number(res.statusCode >= 400 || !res.writableFinished);
-    item.bodyBytes += bytes; item.totalMs += ms; item.maxMs = Math.max(item.maxMs, ms);
-    item.histogram[bounds.findIndex(bound => ms <= bound)]++;
+    if (!http.has(key) && http.size >= 255) key = 'OTHER other';
+    const item = http.get(key) ?? { ...timing(bounds), errors: 0, serverErrors: 0, bodyBytes: 0 };
+    observe(item, bounds, performance.now() - start);
+    item.errors += Number(res.statusCode >= 400 || !res.writableFinished);
+    item.serverErrors += Number(res.statusCode >= 500);
+    item.bodyBytes += bytes;
     http.set(key, item);
   };
   res.once('finish', finish); res.once('close', finish);
@@ -71,7 +96,26 @@ export function recordSocketTraffic(io: Server): () => void {
     tcp.once('close', cleanup);
   });
   io.on('connection', socket => {
-    socket.onAny((name: string) => eventCount('in', socket.eventNames().includes(name) ? name : 'unknown'));
+    socket.use((packet, next) => {
+      const name = typeof packet[0] === 'string' && socket.listenerCount(packet[0]) ? boundedName(packet[0]) : 'unknown';
+      eventCount('in', name);
+      const ack = packet.at(-1);
+      if (typeof ack === 'function') {
+        const started = performance.now();
+        let recorded = false;
+        packet[packet.length - 1] = (...args: unknown[]) => {
+          if (!recorded) {
+            recorded = true;
+            const key = acknowledgements.has(name) || acknowledgements.size < 255 ? name : 'other';
+            const item = acknowledgements.get(key) ?? timing(bounds);
+            observe(item, bounds, performance.now() - started);
+            acknowledgements.set(key, item);
+          }
+          return ack(...args);
+        };
+      }
+      next();
+    });
     socket.onAnyOutgoing((name: string) => eventCount('out', name));
   });
   const timer = setInterval(() => { for (const flush of sample) flush(); }, 5000);
@@ -84,5 +128,6 @@ export function trafficMetrics() {
     http: { byteScope: 'response-body writes at Node; excludes HTTP headers and proxy compression',
       latencyBucketUpperMs: bounds.map(value => Number.isFinite(value) ? value : '+Inf'), routes: Object.fromEntries(http) },
     websocket: { byteScope: 'Node TCP including handshake/framing/ACKs; excludes proxy TLS, IP headers and retransmissions',
-      ...wire, events: Object.fromEntries(events) } };
+      ...wire, events: Object.fromEntries(events), acknowledgements: Object.fromEntries(acknowledgements) },
+    matchmaking: { latencyBucketUpperMs: waitBounds.map(value => Number.isFinite(value) ? value : '+Inf'), games: Object.fromEntries(matches) } };
 }

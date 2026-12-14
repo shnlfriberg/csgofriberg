@@ -1,0 +1,137 @@
+{
+  "uid": "friberg-game",
+  "title": "弗一把 · 玩法与接口",
+  "schemaVersion": 39,
+  "version": 1,
+  "timezone": "browser",
+  "time": {"from": "now-3h", "to": "now"},
+  "refresh": "30s",
+  "links": [{"type": "link", "title": "生产总览", "url": "/d/friberg-overview", "keepTime": true}],
+  "panels": [
+    {
+      "id": 1, "type": "stat", "title": "业务采集实例 / 2",
+      "description": "仅新版游戏镜像导出。0 表示已启用但导出失败；滚动发布中可能只有一台上报。",
+      "gridPos": {"x": 0, "y": 0, "w": 6, "h": 4},
+      "datasource": {"type": "prometheus", "uid": "vm"},
+      "targets": [{"refId": "A", "expr": "sum(friberg_game_export_up) and on() (time() - friberg_sample_timestamp_seconds < 100)", "instant": true}],
+      "fieldConfig": {"defaults": {"noValue": "等待业务采集", "thresholds": {"mode": "absolute", "steps": [{"color":"red","value":null},{"color":"orange","value":1},{"color":"green","value":2}]}}}
+    },
+    {
+      "id": 2, "type": "stat", "title": "全站在线人数",
+      "description": "按身份去重。只采用最新的共享在线快照，不叠加实例。",
+      "gridPos": {"x": 6, "y": 0, "w": 6, "h": 4},
+      "datasource": {"type": "prometheus", "uid": "vm"},
+      "targets": [{"refId": "A", "expr": "friberg_online_users and (time() - friberg_presence_timestamp_seconds < 120)", "instant": true}]
+    },
+    {
+      "id": 3, "type": "stat", "title": "Socket 连接数",
+      "gridPos": {"x": 12, "y": 0, "w": 6, "h": 4},
+      "datasource": {"type": "prometheus", "uid": "vm"},
+      "targets": [{"refId": "A", "expr": "sum(friberg_socket_active)", "instant": true}]
+    },
+    {
+      "id": 4, "type": "stat", "title": "API 5xx 比例 · 5 分钟",
+      "gridPos": {"x": 18, "y": 0, "w": 6, "h": 4},
+      "datasource": {"type": "prometheus", "uid": "vm"},
+      "targets": [{"refId": "A", "expr": "sum(rate(friberg_http_5xx_total[5m])) / (sum(rate(friberg_http_seconds_count[5m])) > 0)", "instant": true}],
+      "fieldConfig": {"defaults": {"unit": "percentunit", "thresholds": {"mode":"absolute", "steps":[{"color":"green","value":null},{"color":"red","value":0.01}]}}}
+    },
+    {
+      "id": 5, "type": "timeseries", "title": "在线人数与连接数",
+      "gridPos": {"x": 0, "y": 4, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "vm"},
+      "targets": [
+        {"refId":"A", "expr":"friberg_online_users", "legendFormat":"全站在线"},
+        {"refId":"B", "expr":"friberg_socket_active", "legendFormat":"{{service}} 连接"}
+      ]
+    },
+    {
+      "id": 6, "type": "timeseries", "title": "多人活跃房间",
+      "description": "与后台在线概览口径一致，是房间数，不是参与人数。",
+      "gridPos": {"x": 12, "y": 4, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "vm"},
+      "targets": [{"refId":"A", "expr":"friberg_mode_active{mode=~\".*Rooms|.*Friend|cardRanked\"}", "legendFormat":"{{mode}}"}]
+    },
+    {
+      "id": 7, "type": "timeseries", "title": "单人及每日活跃情况",
+      "description": "按玩法分别显示单人活跃局或每日在玩数，不应相加作为在线人数。",
+      "gridPos": {"x": 0, "y": 12, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "vm"},
+      "targets": [{"refId":"A", "expr":"friberg_mode_active{mode!~\".*Rooms|.*Friend|cardRanked\"}", "legendFormat":"{{mode}}"}]
+    },
+    {
+      "id": 8, "type": "timeseries", "title": "随机匹配等待 P95 · 15 分钟",
+      "description": "仅统计成功配对的先入队方，每对一次，不包含取消、超时及仍在队列中的人。",
+      "gridPos": {"x": 12, "y": 12, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "vm"},
+      "targets": [{"refId":"A", "expr":"histogram_quantile(0.95, sum by (le, game) (rate(friberg_match_wait_seconds_bucket[15m])))", "legendFormat":"{{game}}"}],
+      "fieldConfig": {"defaults": {"unit":"s"}}
+    },
+    {
+      "id": 9, "type": "timeseries", "title": "API 请求速率 · 不含健康检查",
+      "gridPos": {"x": 0, "y": 20, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "vm"},
+      "targets": [
+        {"refId":"A", "expr":"sum by (service) (rate(friberg_http_seconds_count[5m]))", "legendFormat":"{{service}}"},
+        {"refId":"B", "expr":"sum(rate(friberg_http_5xx_total[5m]))", "legendFormat":"全部 5xx"}
+      ],
+      "fieldConfig": {"defaults": {"unit":"reqps"}}
+    },
+    {
+      "id": 10, "type": "timeseries", "title": "API 处理耗时 · 5 分钟",
+      "gridPos": {"x": 12, "y": 20, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "vm"},
+      "targets": [
+        {"refId":"A", "expr":"histogram_quantile(0.95, sum by (le) (rate(friberg_http_seconds_bucket[5m])))", "legendFormat":"P95"},
+        {"refId":"B", "expr":"histogram_quantile(0.99, sum by (le) (rate(friberg_http_seconds_bucket[5m])))", "legendFormat":"P99"}
+      ],
+      "fieldConfig": {"defaults": {"unit":"s"}}
+    },
+    {
+      "id": 11, "type": "bargauge", "title": "慢接口 P95 · 近 5 分钟前 8",
+      "gridPos": {"x": 0, "y": 28, "w": 12, "h": 9},
+      "datasource": {"type": "prometheus", "uid": "vm"},
+      "targets": [{"refId":"A", "expr":"topk(8, histogram_quantile(0.95, sum by (le, method, route) (rate(friberg_http_seconds_bucket[5m]))))", "instant":true, "legendFormat":"{{method}} {{route}}"}],
+      "fieldConfig": {"defaults": {"unit":"s"}}
+    },
+    {
+      "id": 12, "type": "bargauge", "title": "Socket ACK P95 · 近 5 分钟前 8",
+      "description": "从服务端接收事件到首次调用 ACK 的耗时，不含网络往返，也不统计未回 ACK 的事件。",
+      "gridPos": {"x": 12, "y": 28, "w": 12, "h": 9},
+      "datasource": {"type": "prometheus", "uid": "vm"},
+      "targets": [{"refId":"A", "expr":"topk(8, histogram_quantile(0.95, sum by (le, event) (rate(friberg_socket_ack_seconds_bucket[5m]))))", "instant":true, "legendFormat":"{{event}}"}],
+      "fieldConfig": {"defaults": {"unit":"s"}}
+    },
+    {
+      "id": 13, "type": "timeseries", "title": "Socket 事件速率",
+      "gridPos": {"x": 0, "y": 37, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "vm"},
+      "targets": [{"refId":"A", "expr":"sum by (direction) (rate(friberg_socket_events_total[5m]))", "legendFormat":"{{direction}}"}],
+      "fieldConfig": {"defaults": {"unit":"ops"}}
+    },
+    {
+      "id": 14, "type": "timeseries", "title": "Socket 流量与 API 响应体",
+      "gridPos": {"x": 12, "y": 37, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "vm"},
+      "targets": [
+        {"refId":"A", "expr":"sum by (direction) (rate(friberg_socket_bytes_total[5m]))", "legendFormat":"Socket {{direction}}"},
+        {"refId":"B", "expr":"sum(rate(friberg_http_response_bytes_total[5m]))", "legendFormat":"API 响应体"}
+      ],
+      "fieldConfig": {"defaults": {"unit":"Bps"}}
+    },
+    {
+      "id": 15, "type": "timeseries", "title": "数据库连接池 · 使用 / 空闲 / 等待",
+      "gridPos": {"x": 0, "y": 45, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "vm"},
+      "targets": [{"refId":"A", "expr":"friberg_pool_connections", "legendFormat":"{{service}} {{state}}"}]
+    },
+    {
+      "id": 16, "type": "timeseries", "title": "Node 事件循环延迟 P99",
+      "description": "每次采集读取最近一个 5 秒窗口，不是整个采集周期的 P99。",
+      "gridPos": {"x": 12, "y": 45, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "vm"},
+      "targets": [{"refId":"A", "expr":"friberg_event_loop_p99_seconds", "legendFormat":"{{service}}"}],
+      "fieldConfig": {"defaults": {"unit":"s"}}
+    }
+  ]
+}

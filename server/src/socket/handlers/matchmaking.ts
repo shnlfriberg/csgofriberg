@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { config } from '../../config';
 import { isRedisAvailable } from '../../redis';
 import { getMatchmakingCooldown } from '../../services/matchmakingCooldown';
+import { recordMatchWait } from '../../services/trafficMetrics';
 import { isMatchmakingRestricted } from '../../services/matchmakingRestriction';
 import { isDifficultyAvailable } from '../../services/playerCache';
 import {
@@ -89,6 +90,7 @@ export async function handleMatchStart(
   }
   const queuedMe: QueuedIdentity = {
     ...me,
+    queuedAt: Date.now(),
     socketId: socket.id,
     anonymous: payload.anonymous,
     matchmakingPool: me.userId && await isMatchmakingRestricted(me.userId)
@@ -223,6 +225,7 @@ export async function handleMatchStart(
   }
   const savedRoom = await getRoom(room.id);
   if (!savedRoom) throw new Error('ROOM_NOT_FOUND');
+  recordMatchWait('classic', opponent.queuedAt);
   await io.in(identityChannel(opponent.key)).socketsJoin(room.id);
   socket.join(room.id);
   socket.data.roomId = room.id;

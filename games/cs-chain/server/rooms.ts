@@ -7,6 +7,7 @@ import { claimOnce, lookupOccupancy, releaseOccupancy, resolveOccupancy } from '
 import { onlineIdentities, watchScope } from '../../../server/src/rooms/kernel/presence';
 import { assertRankedEligible } from '../../../server/src/services/matchmakingRestriction';
 import { getMatchmakingCooldown } from '../../../server/src/services/matchmakingCooldown';
+import { recordMatchWait } from '../../../server/src/services/trafficMetrics';
 import { getKernelIo } from '../../../server/src/rooms/kernel/registry';
 import { identityChannel } from '../../../server/src/rooms/kernel/broadcast';
 import { createGame, gameState, guessSchema, type Owner } from './games';
@@ -439,6 +440,7 @@ export async function queue(o: Owner, ticket: string, renew: boolean) {
     if (invalidPeers.length) await removeQueueEntries(invalidPeers);
     if (matchedPeer) {
       const id = await insertRoom([matchedPeer, o], 'match', randomUUID());
+      recordMatchWait(GAME, entries.find(entry => entry.owner === matchedPeer.key)?.joinedAt);
       getKernelIo()?.to(identityChannel(matchedPeer.key)).emit('room-kernel:found', { game: GAME, roomId: id });
       return { id };
     }

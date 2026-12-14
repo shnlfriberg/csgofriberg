@@ -1,0 +1,71 @@
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: friberg
+    folder: Friberg
+    interval: 1m
+    rules:
+      - uid: friberg-health
+        title: 实例或采集异常
+        condition: B
+        for: 2m
+        noDataState: Alerting
+        execErrState: Error
+        annotations:
+          summary: '实例就绪、数据库连接、采集目标或样本时效异常：{{ $labels.check }}'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 300, to: 0}
+            datasourceUid: vm
+            model:
+              refId: A
+              instant: true
+              range: false
+              expr: >-
+                label_replace(1 - up, "check", "scrape", "", "")
+                or label_replace(1 - friberg_container_up, "check", "container", "", "")
+                or label_replace(1 - friberg_ready, "check", "ready", "", "")
+                or label_replace(1 - friberg_game_export_up, "check", "game_export", "", "")
+                or label_replace(1 - friberg_presence_up, "check", "presence", "", "")
+                or label_replace(node_textfile_scrape_error, "check", "textfile", "", "")
+                or label_replace((count(friberg_ready) or vector(0)) < bool 2, "check", "missing_ready", "", "")
+                or label_replace(1 - pg_up, "check", "postgres", "", "")
+                or label_replace(1 - redis_up, "check", "redis", "", "")
+                or label_replace(pg_exporter_last_scrape_error, "check", "pg_exporter", "", "")
+                or label_replace((time() - friberg_sample_timestamp_seconds > bool 100) or absent(friberg_sample_timestamp_seconds), "check", "timer", "", "")
+          - &threshold
+            refId: B
+            datasourceUid: __expr__
+            relativeTimeRange: {from: 0, to: 0}
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: gt, params: [0]}
+                  operator: {type: and}
+                  query: {params: [B]}
+                  reducer: {type: last, params: []}
+                  type: query
+      - uid: friberg-capacity
+        title: 生产资源余量不足
+        condition: B
+        for: 5m
+        noDataState: Alerting
+        execErrState: Error
+        annotations:
+          summary: '磁盘、主机或容器内存使用率持续偏高：{{ $labels.check }}'
+        data:
+          - refId: A
+            relativeTimeRange: {from: 300, to: 0}
+            datasourceUid: vm
+            model:
+              refId: A
+              instant: true
+              range: false
+              expr: >-
+                label_replace(node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"} < bool 0.25, "check", "disk", "", "")
+                or label_replace(node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < bool 0.15, "check", "host", "", "")
+                or label_replace(friberg_memory_working_set_bytes / friberg_memory_limit_bytes > bool 0.85, "check", "container", "", "")
+                or label_replace(sum(pg_stat_database_numbackends) / scalar(pg_settings_max_connections) > bool 0.85, "check", "connections", "", "")
+          - *threshold

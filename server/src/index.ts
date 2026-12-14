@@ -9,6 +9,8 @@ import crypto from 'crypto';
 import { Server } from 'socket.io';
 import { socketAdapterOptions, socketServerOptions } from './socket/options';
 import { recordHttpTraffic, recordSocketTraffic } from './services/trafficMetrics';
+import { startGameMetrics } from './services/gameMetrics';
+import { getPresenceStats } from './services/presence';
 import { createAdapter } from '@socket.io/redis-adapter';
 import { config, validateProductionConfig } from './config';
 import { assertDatabaseReady } from './db/ready';
@@ -307,6 +309,9 @@ async function main() {
   const moduleWorkers = GAME_MODULES.flatMap((mod) => (mod.startWorkers ? mod.startWorkers() : []));
   const stopLegacyCacheGc = startLeasedWorker('query-cache-legacy-gc', 60_000, expireLegacyCacheGenerations);
   const stopAuthTokenCleanup = startLeasedWorker('auth-token-cleanup', 600_000, () => pruneExpiredAuthTokens(db));
+  const stopGameMetrics = process.env.GAME_METRICS === '1'
+    ? startGameMetrics(db.client.pool, getPresenceStats, '/tmp/friberg-game.json')
+    : undefined;
 
   server.listen(config.port, () => {
     console.log(`[server] 弗一把服务已启动: http://localhost:${config.port}`);
@@ -327,6 +332,10 @@ async function main() {
           ),
         ),
       );
+      if (stopGameMetrics) {
+        await withTimeout(stopGameMetrics(), SHUTDOWN_TIMEOUT_MS, () => undefined)
+          .catch(() => console.warn('[shutdown:metrics]'));
+      }
       await withTimeout(stopLegacyCacheGc(), SHUTDOWN_TIMEOUT_MS, () => undefined)
         .catch((err) => console.error('[shutdown:query-cache-legacy-gc]', err));
       await withTimeout(stopAuthTokenCleanup(), SHUTDOWN_TIMEOUT_MS, () => undefined)

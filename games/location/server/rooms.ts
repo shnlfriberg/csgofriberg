@@ -13,6 +13,7 @@ import { allocateRoomCode, registerCodeNamespace } from '../../../server/src/roo
 import { registerKernelEvent } from '../../../server/src/rooms/kernel/events';
 import { startLeasedWorker } from '../../../server/src/rooms/kernel/lease';
 import { countKernel } from '../../../server/src/rooms/kernel/metrics';
+import { recordMatchWait } from '../../../server/src/services/trafficMetrics';
 import {
   claimOccupancy,
   claimOccupancyOrThrow,
@@ -576,6 +577,7 @@ async function matchmake(io: Server, socket: Socket, me: Identity, difficulty: R
     await subscribeRemote(io, candidate.socketId, room, candidate.identity.key, opponentProtocol);
     emitFullView(io, candidate.socketId, room, candidate.identity.key, opponentProtocol);
     countKernel('location.matches');
+    recordMatchWait('location', candidate.queuedAt);
     return { room: viewFor(room, me.key, protocol) as RoomView };
   }
   return { queued: true };

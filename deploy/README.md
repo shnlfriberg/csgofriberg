@@ -68,6 +68,11 @@ openssl rand -hex 24
 `true`。
 
 PostgreSQL 数据存放在 `PGDATA_PATH`，默认为部署目录下的 `./data/pgdata`。
+主 Compose 的 `POSTGRES_MEM_LIMIT` 默认 `384m`。内存充足的机器可设为 `1g`。
+`update.sh` 显式指定主 Compose，不会合并 `compose.override.yaml`。已有数据库容器
+先用 `docker update` 在线调额；修改 Compose 后首次重建数据库请安排维护窗口。
+独立 Grafana 监控栈和验证方法见 [observability/README.md](observability/README.md)。
+
 如果你的 Docker 安装不会自动创建 bind-mount 目录，请在首次启动前手动创建
 父目录：
 
@@ -326,8 +331,9 @@ CPU 开销；成本不同的既有哈希会在下次登录成功后自动重新�
 ## 8. 安全修复后的运行指标与上传预算
 
 管理员 Cookie 认证的 `GET /api/admin/traffic` 返回当前进程启动以来的计数：
-HTTP 按路由模板统计次数、错误、响应体字节、耗时直方图；Socket 按接收连接
-累计 TCP 收发字节、Engine.IO 包和逻辑事件次数。无请求正文、Cookie、查询参数
+HTTP 按路由模板统计次数、错误、5xx、响应体字节、耗时直方图；Socket 按接收连接
+累计 TCP 收发字节、Engine.IO 包和逻辑事件次数，按事件统计首次 ACK 耗时；
+随机匹配按玩法统计成功配对的等待分布。无请求正文、Cookie、查询参数
 或用户 ID，也不会每分钟打印指标日志。监控应分别从两个实例采集，按 `pid`、
 `startedAt` 区分进程重启，再对计数增量求和；不要将一次负载均衡查询当作全站值。
 

@@ -34,6 +34,7 @@ export interface StoredIdentity {
 }
 
 export interface QueuedIdentity extends StoredIdentity {
+  queuedAt?: number;
   socketId: string;
   anonymous?: boolean;
   matchmakingPool?: MatchmakingPool;

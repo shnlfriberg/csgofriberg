@@ -179,7 +179,7 @@ services:
       - type: bind
         source: ${PGDATA_PATH:-./data/pgdata}
         target: /var/lib/postgresql/data
-    mem_limit: 384m
+    mem_limit: ${POSTGRES_MEM_LIMIT:-384m}
     security_opt:
       - no-new-privileges:true
     healthcheck:

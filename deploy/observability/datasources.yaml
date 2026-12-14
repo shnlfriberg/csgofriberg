@@ -1,0 +1,17 @@
+apiVersion: 1
+datasources:
+  - name: VictoriaMetrics
+    uid: vm
+    type: prometheus
+    access: proxy
+    url: http://metrics:8428
+    isDefault: true
+    editable: false
+    jsonData:
+      timeInterval: 30s
+  - name: Loki
+    uid: logs
+    type: loki
+    access: proxy
+    url: http://loki:3100
+    editable: false

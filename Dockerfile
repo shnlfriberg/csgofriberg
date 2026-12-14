@@ -65,6 +65,7 @@ ARG OCI_VERSION=""
 ARG OCI_CREATED=""
 
 LABEL org.opencontainers.image.title="csgofriberg" \
+      io.friberg.game-metrics="1" \
       org.opencontainers.image.description="PostgreSQL-only csgofriberg game server and web client" \
       org.opencontainers.image.source=$OCI_SOURCE \
       org.opencontainers.image.revision=$OCI_REVISION \
@@ -72,6 +73,7 @@ LABEL org.opencontainers.image.title="csgofriberg" \
       org.opencontainers.image.created=$OCI_CREATED
 
 ENV NODE_ENV=production \
+    GAME_METRICS=1 \
     DB_CLIENT=pg \
     PORT=3000
 

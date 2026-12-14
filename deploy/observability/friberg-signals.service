@@ -1,0 +1,15 @@
+[Unit]
+Description=Collect bounded Friberg container metrics and application events
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /opt/observability/collect.py
+TimeoutStartSec=22s
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/opt/observability/signals
+MemoryMax=128M
+CPUQuota=25%

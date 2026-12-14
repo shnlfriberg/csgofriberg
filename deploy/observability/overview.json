@@ -1,0 +1,118 @@
+{
+  "uid": "friberg-overview",
+  "title": "弗一把 · 生产总览",
+  "schemaVersion": 39,
+  "version": 2,
+  "links": [{"type": "link", "title": "玩法与接口", "url": "/d/friberg-game", "keepTime": true}],
+  "timezone": "browser",
+  "time": {"from": "now-3h", "to": "now"},
+  "refresh": "30s",
+  "panels": [
+    {
+      "id": 1, "type": "stat", "title": "就绪实例 / 2",
+      "gridPos": {"x": 0, "y": 0, "w": 6, "h": 4},
+      "datasource": {"type": "prometheus", "uid": "vm"},
+      "targets": [{"refId": "A", "expr": "sum(friberg_ready) and on() (time() - friberg_sample_timestamp_seconds < 100)", "instant": true}],
+      "fieldConfig": {"defaults": {"noValue": "采集异常", "thresholds": {"mode": "absolute", "steps": [{"color":"red","value":null},{"color":"green","value":2}]}}}
+    },
+    {
+      "id": 2, "type": "stat", "title": "主机可用内存",
+      "gridPos": {"x": 6, "y": 0, "w": 6, "h": 4},
+      "datasource": {"type": "prometheus", "uid": "vm"},
+      "targets": [{"refId": "A", "expr": "node_memory_MemAvailable_bytes"}],
+      "fieldConfig": {"defaults": {"unit": "bytes", "thresholds":{"mode":"absolute","steps":[{"color":"red","value":null},{"color":"green","value":3221225472}]}}}
+    },
+    {
+      "id": 3, "type": "stat", "title": "系统盘可用空间",
+      "gridPos": {"x": 12, "y": 0, "w": 6, "h": 4},
+      "datasource": {"type": "prometheus", "uid": "vm"},
+      "targets": [{"refId": "A", "expr": "node_filesystem_avail_bytes{mountpoint=\"/\"}"}],
+      "fieldConfig": {"defaults": {"unit": "bytes", "thresholds":{"mode":"absolute","steps":[{"color":"red","value":null},{"color":"green","value":42949672960}]}}}
+    },
+    {
+      "id": 4, "type": "stat", "title": "采集延迟",
+      "gridPos": {"x": 18, "y": 0, "w": 6, "h": 4},
+      "datasource": {"type": "prometheus", "uid": "vm"},
+      "targets": [{"refId": "A", "expr": "time() - friberg_sample_timestamp_seconds", "instant": true}],
+      "fieldConfig": {"defaults": {"unit": "s", "thresholds":{"mode":"absolute","steps":[{"color":"green","value":null},{"color":"red","value":100}]}}}
+    },
+    {
+      "id": 5, "type": "timeseries", "title": "主机 CPU 与 I/O 压力",
+      "gridPos": {"x": 0, "y": 4, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "vm"},
+      "targets": [
+        {"refId": "A", "expr": "1 - avg(rate(node_cpu_seconds_total{mode=\"idle\"}[3m]))", "legendFormat": "CPU 非空闲"},
+        {"refId": "B", "expr": "avg(rate(node_cpu_seconds_total{mode=\"iowait\"}[3m]))", "legendFormat": "I/O wait"},
+        {"refId": "C", "expr": "rate(node_pressure_io_waiting_seconds_total[3m])", "legendFormat": "I/O 压力"}
+      ],
+      "fieldConfig": {"defaults": {"unit": "percentunit", "min": 0}}
+    },
+    {
+      "id": 6, "type": "timeseries", "title": "实例与依赖就绪状态 · 1 为可用",
+      "gridPos": {"x": 12, "y": 4, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "vm"},
+      "targets": [
+        {"refId": "A", "expr": "friberg_ready", "legendFormat": "{{service}}"},
+        {"refId": "B", "expr": "pg_up", "legendFormat": "PostgreSQL"},
+        {"refId": "C", "expr": "redis_up", "legendFormat": "Redis"}
+      ]
+    },
+    {
+      "id": 7, "type": "timeseries", "title": "业务容器内存 · 工作集",
+      "gridPos": {"x": 0, "y": 12, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "vm"},
+      "targets": [{"refId": "A", "expr": "friberg_memory_working_set_bytes", "legendFormat": "{{service}}"}],
+      "fieldConfig": {"defaults": {"unit": "bytes", "min": 0}}
+    },
+    {
+      "id": 8, "type": "timeseries", "title": "业务容器 CPU · 核数",
+      "gridPos": {"x": 12, "y": 12, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "vm"},
+      "targets": [{"refId": "A", "expr": "rate(friberg_cpu_seconds_total[3m])", "legendFormat": "{{service}}"}]
+    },
+    {
+      "id": 9, "type": "timeseries", "title": "PostgreSQL 连接数",
+      "gridPos": {"x": 0, "y": 20, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "vm"},
+      "targets": [
+        {"refId": "A", "expr": "sum(pg_stat_database_numbackends)", "legendFormat": "当前连接"},
+        {"refId": "B", "expr": "pg_settings_max_connections", "legendFormat": "上限"}
+      ]
+    },
+    {
+      "id": 10, "type": "timeseries", "title": "PostgreSQL · 近 5 分钟内存事件",
+      "gridPos": {"x": 12, "y": 20, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "vm"},
+      "targets": [
+        {"refId": "A", "expr": "increase(friberg_memory_max_total{service=\"postgres\"}[5m])", "legendFormat": "触及上限"},
+        {"refId": "B", "expr": "increase(friberg_memory_oom_kill_total{service=\"postgres\"}[5m])", "legendFormat": "OOM Kill"}
+      ]
+    },
+    {
+      "id": 11, "type": "timeseries", "title": "Redis 内存",
+      "gridPos": {"x": 0, "y": 28, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "vm"},
+      "targets": [
+        {"refId": "A", "expr": "redis_memory_used_bytes", "legendFormat": "已用"},
+        {"refId": "B", "expr": "redis_memory_max_bytes", "legendFormat": "上限"}
+      ],
+      "fieldConfig": {"defaults": {"unit": "bytes"}}
+    },
+    {
+      "id": 12, "type": "timeseries", "title": "数据库与缓存吞吐 · 每秒",
+      "gridPos": {"x": 12, "y": 28, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "vm"},
+      "targets": [
+        {"refId": "A", "expr": "rate(redis_commands_processed_total[3m])", "legendFormat": "Redis 命令"},
+        {"refId": "B", "expr": "sum(rate(pg_stat_database_xact_commit[3m]))", "legendFormat": "PostgreSQL 提交"}
+      ]
+    },
+    {
+      "id": 13, "type": "logs", "title": "应用事件 · 类别及就绪心跳，不记录请求内容",
+      "gridPos": {"x": 0, "y": 36, "w": 24, "h": 9},
+      "datasource": {"type": "loki", "uid": "logs"},
+      "targets": [{"refId": "A", "expr": "{job=\"friberg\"}", "queryType": "range", "maxLines": 100}],
+      "options": {"showTime": true, "sortOrder": "Descending"}
+    }
+  ]
+}

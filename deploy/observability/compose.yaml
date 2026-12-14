@@ -1,0 +1,117 @@
+name: friberg-observability
+
+x-service: &service
+  restart: unless-stopped
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+  logging:
+    driver: local
+    options: {max-size: 5m, max-file: '3'}
+
+services:
+  grafana:
+    <<: *service
+    image: grafana/grafana@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
+    mem_limit: 768m
+    cpus: 0.75
+    ports: ['127.0.0.1:3300:3000']
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+      GF_AUTH_ANONYMOUS_ENABLED: 'false'
+      GF_ANALYTICS_REPORTING_ENABLED: 'false'
+      GF_ANALYTICS_CHECK_FOR_UPDATES: 'false'
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: 'false'
+      GF_PLUGINS_PREINSTALL_DISABLED: 'true'
+      GF_USERS_DEFAULT_LANGUAGE: zh-Hans
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /dashboards/overview.json
+    volumes:
+      - ./private/grafana:/run/secrets/grafana:ro
+      - ./grafana-data:/var/lib/grafana
+      - ./datasources.yaml:/etc/grafana/provisioning/datasources/friberg.yaml:ro
+      - ./dashboards.yaml:/etc/grafana/provisioning/dashboards/friberg.yaml:ro
+      - ./alerts.yaml:/etc/grafana/provisioning/alerting/friberg.yaml:ro
+      - ./overview.json:/dashboards/overview.json:ro
+      - ./game.json:/dashboards/game.json:ro
+
+  metrics:
+    <<: *service
+    image: victoriametrics/victoria-metrics@sha256:ba4d76cc1259e3cd11333778b303a9ba3e0929c7d6331888596abb056b31e4af
+    mem_limit: 1g
+    cpus: 1
+    command:
+      - -storageDataPath=/storage
+      - -retentionPeriod=90d
+      - -storage.minFreeDiskSpaceBytes=25GB
+      - -memory.allowedBytes=384MiB
+      - -search.maxConcurrentRequests=4
+      - -promscrape.config=/etc/scrape.yaml
+    volumes:
+      - ./metrics-data:/storage
+      - ./scrape.yaml:/etc/scrape.yaml:ro
+
+  loki:
+    <<: *service
+    image: grafana/loki@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
+    mem_limit: 1g
+    cpus: 0.75
+    command: [-config.file=/etc/loki/config.yaml]
+    volumes:
+      - ./loki-data:/loki
+      - ./loki.yaml:/etc/loki/config.yaml:ro
+
+  alloy:
+    <<: *service
+    image: grafana/alloy@sha256:74a1164f67d9ca7aa08e2d83cbe757bfcc1347376f89b90ac41ab1b668881ee9
+    mem_limit: 384m
+    cpus: 0.5
+    command: [run, --disable-reporting, --storage.path=/data, /etc/alloy/config.alloy]
+    volumes:
+      - ./alloy-data:/data
+      - ./signals:/signals:ro
+      - ./config.alloy:/etc/alloy/config.alloy:ro
+
+  node:
+    <<: *service
+    image: prom/node-exporter@sha256:7296504d4ada44b7d7ab4431e27e9f9900d8488f8d55842f4b12ae2704e16dfe
+    mem_limit: 96m
+    cpus: 0.25
+    command:
+      - --path.procfs=/host/proc
+      - --path.sysfs=/host/sys
+      - --path.rootfs=/host/root
+      - --collector.textfile.directory=/signals
+      - --collector.filesystem.mount-points-exclude=^/(.+)$$
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/host/root:ro,rslave
+      - ./signals:/signals:ro
+
+  pg-exporter:
+    <<: *service
+    image: prometheuscommunity/postgres-exporter@sha256:3b8e05a84282cd1199ad2fb6c66f362738bf4c68c1547d8f4226a34a7dd6d8d7
+    mem_limit: 128m
+    cpus: 0.25
+    networks: [default, game]
+    command:
+      - --datasource.uri=postgres:5432/${POSTGRES_DB:-csgofriberg}?sslmode=disable
+      - --datasource.user-file=/run/secrets/pg-user
+      - --datasource.pass-file=/run/secrets/postgres
+    volumes:
+      - ./private/pg-user:/run/secrets/pg-user:ro
+      - ./private/postgres:/run/secrets/postgres:ro
+
+  redis-exporter:
+    <<: *service
+    image: oliver006/redis_exporter@sha256:726d1dfe7f19aba7118541081a4991e367f6e6fda012756ab3cea3a3a9852ea9
+    mem_limit: 64m
+    cpus: 0.25
+    networks: [default, game]
+    environment:
+      REDIS_ADDR: redis://redis:6379
+
+networks:
+  game:
+    external: true
+    name: csgofriberg_default

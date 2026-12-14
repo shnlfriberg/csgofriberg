@@ -1,9 +1,13 @@
 import express from 'express';
 import http from 'node:http';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Server } from 'socket.io';
 import { io as connect } from 'socket.io-client';
 import { describe, expect, it, vi } from 'vitest';
-import { recordHttpTraffic, recordSocketTraffic, trafficMetrics } from '../../src/services/trafficMetrics';
+import { recordHttpTraffic, recordMatchWait, recordSocketTraffic, trafficMetrics } from '../../src/services/trafficMetrics';
+import { startGameMetrics } from '../../src/services/gameMetrics';
 
 describe('traffic counters without retaining private content', () => {
   it('counts UTF-8 response bodies and normalizes request IDs', async () => {
@@ -36,5 +40,69 @@ describe('traffic counters without retaining private content', () => {
       expect(result.websocket.events['out:private:test']).toBe(2);
       expect(JSON.stringify(result)).not.toContain('secret-synthetic-hand');
     } finally { a.disconnect(); b.disconnect(); await new Promise<void>(resolve => io.close(() => resolve())); stop(); }
+  });
+
+  it('measures registered acknowledgements once and forwards all arguments without retaining payloads', async () => {
+    const server = http.createServer();
+    const io = new Server(server, { transports: ['websocket'] });
+    const stop = recordSocketTraffic(io);
+    io.on('connection', socket => {
+      socket.on('game:play', (value, ack) => {
+        ack('accepted', value);
+        ack('ignored');
+      });
+    });
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const client = connect(`http://127.0.0.1:${(server.address() as any).port}`, { transports: ['websocket'], reconnection: false });
+    try {
+      client.emit('unregistered-private-name');
+      const result = await new Promise(resolve => client.emit('game:play', 'hidden-card', (...args: unknown[]) => resolve(args)));
+      expect(result).toEqual(['accepted', 'hidden-card']);
+      const { websocket } = trafficMetrics();
+      expect(websocket.events['in:unknown']).toBeGreaterThan(0);
+      expect(websocket.acknowledgements['game:play'].requests).toBe(1);
+      expect(websocket.acknowledgements['game:play'].histogram.reduce((sum, count) => sum + count)).toBe(1);
+      expect(JSON.stringify(websocket)).not.toMatch(/unregistered-private-name|hidden-card/);
+    } finally {
+      client.disconnect();
+      await new Promise<void>(resolve => io.close(() => resolve()));
+      stop();
+    }
+  });
+
+  it('publishes only aggregate presence and continues publishing local counters when Redis stalls', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'game-metrics-'));
+    const file = join(directory, 'snapshot.json');
+    const pool = { numUsed: () => 3, numFree: () => 4, numPendingAcquires: () => 2 };
+    recordMatchWait('classic', undefined);
+    recordMatchWait('classic', Date.now() - 1750);
+    const presence = Promise.withResolvers<never>();
+    const load = vi.fn().mockResolvedValueOnce({
+      updatedAt: Date.now(), onlineUsers: 6, modes: { classicRooms: 2 }, ignored: 'private',
+    }).mockReturnValue(presence.promise);
+    vi.useFakeTimers();
+    const stop = startGameMetrics(pool, load, file);
+    try {
+      const read = async () => JSON.parse(await readFile(file, 'utf8'));
+      await vi.waitFor(async () => expect((await read()).presence).toEqual({
+        updatedAt: expect.any(Number), onlineUsers: 6, modes: { classicRooms: 2 },
+      }));
+      await vi.advanceTimersByTimeAsync(33_000);
+      await vi.waitFor(async () => expect((await read()).presence).toBeUndefined());
+      await vi.advanceTimersByTimeAsync(30_000);
+      await stop();
+      presence.reject(new Error('offline'));
+      const snapshot = await read();
+      expect(snapshot.presence).toBeUndefined();
+      expect(snapshot.pool).toEqual({ used: 3, free: 4, pending: 2 });
+      expect(snapshot.matchmaking.games.classic.requests).toBe(1);
+      expect(snapshot.matchmaking.games.classic.totalMs).toBeGreaterThanOrEqual(1750);
+      vi.advanceTimersByTime(60_000);
+      expect(load).toHaveBeenCalledTimes(2);
+    } finally {
+      await stop();
+      vi.useRealTimers();
+      await rm(directory, { force: true, recursive: true });
+    }
   });
 });

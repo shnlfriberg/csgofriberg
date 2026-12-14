@@ -1,0 +1,10 @@
+loki.source.file "events" {
+  targets = [{"__path__" = "/signals/events.log", "job" = "friberg"}]
+  forward_to = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}
