@@ -69,8 +69,9 @@ openssl rand -hex 24
 
 PostgreSQL 数据存放在 `PGDATA_PATH`，默认为部署目录下的 `./data/pgdata`。
 主 Compose 的 `POSTGRES_MEM_LIMIT` 默认 `384m`。内存充足的机器可设为 `1g`。
-`update.sh` 显式指定主 Compose，不会合并 `compose.override.yaml`。已有数据库容器
-先用 `docker update` 在线调额；修改 Compose 后首次重建数据库请安排维护窗口。
+`update.sh` 先加载部署目录的 `compose.yaml`，再加载同目录下可选的 `compose.override.yaml`。
+覆盖文件中的值优先，文件不可读或合并配置校验失败会中止更新。用 `docker compose config --quiet`
+预检配置。已有数据库容器可用 `docker update` 在线调额，首次重建数据库请安排维护窗口。
 独立 Grafana 监控栈和验证方法见 [observability/README.md](observability/README.md)。
 
 如果你的 Docker 安装不会自动创建 bind-mount 目录，请在首次启动前手动创建
@@ -242,8 +243,9 @@ cd /opt/csgofriberg
 sudo ./update.sh
 ```
 
-脚本会阻止并发更新、拉取配置的镜像、在触碰任何应用实例之前先执行迁移，
-然后逐个替换 `app-1` 和 `app-2`，每一步都等待 Docker 健康检查通过后才继续。
+脚本会阻止并发更新、拉取配置的镜像、确认现有 PostgreSQL 健康后用 `run --rm --no-deps migrate`
+执行迁移，避免更新应用时连带重建数据库。随后逐个替换 `app-1` 和 `app-2`，
+每一步都等待 Docker 健康检查通过后才继续。数据库和 Redis 的配置变更需另行应用。
 如果更新后的实例在 180 秒内未变为 healthy，脚本会停止该实例，保留另一个
 实例继续对外服务。
 

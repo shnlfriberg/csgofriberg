@@ -26,8 +26,17 @@ fail() {
   exit 1
 }
 
+compose_files=(-f "${DEPLOY_DIR}/compose.yaml")
+readonly OVERRIDE_FILE="${DEPLOY_DIR}/compose.override.yaml"
+if [[ -e "${OVERRIDE_FILE}" || -L "${OVERRIDE_FILE}" ]]; then
+  [[ -f "${OVERRIDE_FILE}" && -r "${OVERRIDE_FILE}" ]] || fail "Cannot read ${OVERRIDE_FILE}."
+  compose_files+=(-f "${OVERRIDE_FILE}")
+  log "Using ${OVERRIDE_FILE} for this update."
+fi
+readonly -a compose_files
+
 compose() {
-  docker compose --project-directory "${DEPLOY_DIR}" -f "${DEPLOY_DIR}/compose.yaml" "$@"
+  docker compose --project-directory "${DEPLOY_DIR}" "${compose_files[@]}" "$@"
 }
 
 cleanup() {
@@ -123,7 +132,8 @@ log "Pulling application images..."
 compose pull migrate app-1 app-2
 
 log "Running database migrations..."
-compose run --rm migrate
+wait_for_healthy postgres || fail "PostgreSQL is not healthy; migration aborted."
+compose run --rm --no-deps migrate
 
 update_instance app-1
 update_instance app-2

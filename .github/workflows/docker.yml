@@ -43,6 +43,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm audit
       - run: pnpm test:version
+      - run: node --test scripts/update.test.cjs
       - name: Run client tests
         run: pnpm --filter client test
 
