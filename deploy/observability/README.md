@@ -33,6 +33,8 @@ docker compose up -d
 - 全站在线人数按身份去重；采集器只取最新有效的共享快照，不相加。各玩法口径沿用后台在线概览，房间数、单人活跃局和每日在玩数不能混算人数。Redis 读取超过 3 秒则本轮跳过在线快照，进程指标继续上报。
 - HTTP 仅导出 API 模板，不含健康检查。Socket ACK 统计收到事件至第一次调用回调的服务端耗时，不是客户端 RTT。先对各实例计数器求速率，再按桶合并估算分位数。HTTP 与 ACK 最后一个有限桶为 5 秒，匹配为 300 秒；尾部落入溢出桶时不能从分位数推断实际最大耗时。
 - 经典、图寻、接龙、卡牌的随机匹配每次成功配对只记录先入队方的等待时间。未配对、取消和超时不计入。流量是 Node 层字节数，不代表公网账单。
+- 「玩法与接口」的内存面板需同步更新 `collect.py`、`game.json` 和游戏镜像。旧快照仍可采集原指标。`friberg_heap_after_major_gc_bytes` 记录主线程最近一批 Major GC 的异步回调读数，首次回收前缺测，采样时刻见 `friberg_major_gc_sample_timestamp_seconds`。`friberg_old_space_used_bytes` 仅覆盖 V8 的 `old_space`，`friberg_rss_bytes` 覆盖整个进程。ArrayBuffer 已计入 external。
+- 九宫格缓存使用 `{game="grid",cache="roster"}` 过滤。`friberg_cache_entries` 每实例最多 2，`friberg_cache_bytes` 统计候选池的序列化字节，最多 2 MiB。`friberg_cache_builds_total`、`friberg_cache_hits_total`、`friberg_cache_coalesced_total`、`friberg_cache_evictions_total` 和 `friberg_cache_oversized_total` 分别统计构建、命中、并发复用、淘汰和超限跳过缓存的次数。
 
 ## 登录和告警
 

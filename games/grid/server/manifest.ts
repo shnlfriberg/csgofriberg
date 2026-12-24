@@ -7,7 +7,7 @@ import { GAME_SCHEMAS } from '../../../server/src/games/schemas';
 import { ENTERTAINMENT_SOLO_VARIANT_DEFINITIONS } from '../../../server/src/games/soloDefinitions';
 import { catalogImportBytes } from '../../../server/src/games/limits';
 import { gridAdmin, gridMedia, gridRoutes, gridStats } from './routes';
-import { expireGridPractice, gridSolo, prepareDaily as prepareGridDaily } from './games';
+import { expireGridPractice, gridRosterCacheStats, gridSolo, prepareDaily as prepareGridDaily } from './games';
 import { claimGrid } from './claim';
 import { gridPlayerList } from './playerList';
 import { career as gridCareer } from './stats';
@@ -17,6 +17,7 @@ const gridRosterHashSchema = z.string().regex(/^[a-f0-9]{64}$/);
 
 export const gridModule: GameModule = {
   id: 'grid',
+  cacheMetrics: () => ({ roster: gridRosterCacheStats() }),
   schema: GAME_SCHEMAS.grid,
   routes: {
     prePow: [{ path: '/api/grid/media', router: gridMedia }],

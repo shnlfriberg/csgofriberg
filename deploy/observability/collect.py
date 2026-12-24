@@ -55,6 +55,24 @@ def business_metrics(data, service, now):
     sample('event_loop_p99_seconds', data['eventLoop']['p99Ms'] / 1000)
     sample('event_loop_utilization', data['eventLoop']['utilization'])
     sample('heap_used_bytes', data['heapUsedMb'] * 1024 ** 2)
+    memory = data.get('memory')
+    if memory:
+        sample('rss_bytes', memory['rssMb'] * 1024 ** 2)
+        sample('external_bytes', memory['externalMb'] * 1024 ** 2)
+        sample('array_buffers_bytes', memory['arrayBuffersBytes'])
+        sample('old_space_used_bytes', memory['oldSpaceUsedBytes'])
+        sample('heap_limit_bytes', memory['heapLimitBytes'])
+        sample('major_gc_total', memory['majorGcCount'])
+        if memory.get('afterMajorGc'):
+            sample('heap_after_major_gc_bytes', memory['afterMajorGc']['heapUsedBytes'])
+            sample('major_gc_sample_timestamp_seconds', memory['afterMajorGc']['sampledAt'] / 1000)
+    for game, caches in data.get('caches', {}).items():
+        for cache, stats in caches.items():
+            if not LABEL.fullmatch(game) or not LABEL.fullmatch(cache):
+                continue
+            for field in ('entries', 'bytes', 'builds', 'hits', 'coalesced', 'evictions', 'oversized'):
+                suffix = '' if field in ('entries', 'bytes') else '_total'
+                sample('cache_' + field + suffix, stats[field], game=game, cache=cache)
     for state in ('used', 'free', 'pending'):
         sample('pool_connections', data['pool'][state], state=state)
     http = data['http']

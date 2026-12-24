@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { Knex } from 'knex';
 import { db } from '../../../server/src/db/knex';
 import { HttpError } from '../../../server/src/middleware/common';
-import { fingerprint, lockRow, onCommit, transaction } from '../../../server/src/db/transaction';
+import { fingerprint, fingerprintJson, lockRow, onCommit, transaction } from '../../../server/src/db/transaction';
 import { invalidateGridPersonalStats } from './stats';
 import { cached } from '../../../server/src/services/queryCache';
 import type { SoloVariantAdapter } from '../../../server/src/services/soloGames';
@@ -11,6 +11,7 @@ import { SINGLE_GAME_TTL_SECONDS } from '../../../server/src/services/singleGame
 import { withKeyLock } from '../../../server/src/services/keyLock';
 import { getPublicPlayerList, onPlayerListChanged } from '../../../server/src/services/playerCache';
 import { buildRoster, onEditionActivated, readEdition, type FrozenRoster } from './catalog';
+import { createRosterCache, type PreparedRoster } from './rosterCache';
 import { hasRosterPlayer, readCatalogVersion } from './playerList';
 import {
   deleteGridPracticeGame,
@@ -25,7 +26,6 @@ import {
   type Difficulty,
   finalMoves,
   generate,
-  type Group,
   headerKey,
   signature,
   type BoardRow,
@@ -60,15 +60,11 @@ export async function expire(k: Knex) {
 }
 const MAX_MOVES_PER_GAME = 50;
 const ROSTER_CACHE_MAX = 6;
-const BUILT_ROSTER_CACHE_MAX = 8;
-const BUILT_ROSTER_TTL_MS = 60_000;
 const PERSISTED_ROSTER_MAX = 64;
 const puzzleCache = new Map<string, { puzzle: Puzzle; roster: string }>();
 const rosterCache = new Map<string, FrozenRoster>();
-const builtRosterCache = new Map<
-  string,
-  { frozen: FrozenRoster; pool: Group[]; rosterHash: string; cachedAt: number; expiresAt: number }
->();
+const builtRosterCache = createRosterCache();
+export const gridRosterCacheStats = builtRosterCache.stats;
 const persistedRosters = new Set<string>();
 
 onPlayerListChanged(() => {
@@ -93,28 +89,19 @@ function markPersistedRoster(hash: string): void {
   }
 }
 
-async function cachedRoster(k: Knex, version: string | null, difficulty: Difficulty) {
-  if (k !== db) {
+async function cachedRoster(k: Knex, version: string | null, difficulty: Difficulty): Promise<PreparedRoster> {
+  const build = async () => {
     const { frozen, pool } = await buildRoster(k, await readEdition(k, version), difficulty);
-    return { frozen, pool, rosterHash: fingerprint(frozen) };
-  }
+    const payload = JSON.stringify(frozen);
+    const rosterHash = fingerprintJson(payload);
+    return { pool, rosterHash, payload: persistedRosters.has(rosterHash) ? undefined : payload };
+  };
+  if (k !== db) return build();
   const now = Date.now();
   const playersVersion = (await getPublicPlayerList()).version;
   const ratingCutoff = new Date(now - 120 * 86400000).toISOString().slice(0, 10);
   const key = `${version ?? ''}:${difficulty}:${playersVersion}:${dayAt(now)}:${ratingCutoff}`;
-  const hit = builtRosterCache.get(key);
-  if (hit && now >= hit.cachedAt && now < hit.expiresAt) {
-    return touchLru(builtRosterCache, key, hit, BUILT_ROSTER_CACHE_MAX);
-  }
-  const { frozen, pool } = await buildRoster(k, await readEdition(k, version), difficulty);
-  const entry = {
-    frozen,
-    pool,
-    rosterHash: fingerprint(frozen),
-    cachedAt: now,
-    expiresAt: now + BUILT_ROSTER_TTL_MS,
-  };
-  return touchLru(builtRosterCache, key, entry, BUILT_ROSTER_CACHE_MAX);
+  return builtRosterCache.load(difficulty, key, build);
 }
 
 async function puzzleData(k: Knex, id: string) {
@@ -206,19 +193,21 @@ type PreparedPuzzle = {
   id: string;
   puzzle: Puzzle;
   roster: string;
-  frozen: FrozenRoster;
+  payload?: string;
+  publish?: () => void;
 };
 
-async function ensurePersistedRoster(hash: string, frozen: FrozenRoster): Promise<void> {
-  if (persistedRosters.has(hash)) {
-    markPersistedRoster(hash);
-    return;
+async function ensurePersistedRoster(prepared: PreparedPuzzle, k: Knex = db): Promise<void> {
+  const { roster: hash, payload, publish } = prepared;
+  if (payload !== undefined && !persistedRosters.has(hash)) {
+    await k('grid_rosters').insert({ hash, payload }).onConflict('hash').ignore();
   }
-  await db('grid_rosters')
-    .insert({ hash, payload: JSON.stringify(frozen) })
-    .onConflict('hash')
-    .ignore();
-  markPersistedRoster(hash);
+  const committed = () => {
+    markPersistedRoster(hash);
+    publish?.();
+  };
+  if (k.isTransaction) onCommit(k as Knex.Transaction, committed);
+  else committed();
 }
 
 async function createPracticeGame(
@@ -230,7 +219,7 @@ async function createPracticeGame(
   if (!prepared) {
     const version = await readCatalogVersion();
     prepared = await preparePuzzle(db, version, null, difficulty, owner);
-    await ensurePersistedRoster(prepared.roster, prepared.frozen);
+    await ensurePersistedRoster(prepared);
   }
   const now = Date.now();
   const state: GridPracticeState = {
@@ -310,7 +299,7 @@ async function preparePuzzle(
   difficulty: Difficulty,
   owner?: string,
 ): Promise<PreparedPuzzle> {
-  const { frozen, pool, rosterHash: roster } = await cachedRoster(k, version, difficulty);
+  const { pool, rosterHash: roster, payload, publish } = await cachedRoster(k, version, difficulty);
   const recent = await k('grid_puzzles as p')
     .where('p.difficulty', difficulty)
     .modify((q) => {
@@ -328,7 +317,7 @@ async function preparePuzzle(
     recent.map((r: { payload: string }) => signature(JSON.parse(r.payload).headers)),
   );
   const id = fingerprint([day, difficulty, roster, puzzle]);
-  return { id, puzzle, roster, frozen };
+  return { id, puzzle, roster, payload, publish };
 }
 
 async function persistPreparedPuzzle(
@@ -337,15 +326,7 @@ async function persistPreparedPuzzle(
   day: string | null,
   difficulty: Difficulty,
 ): Promise<{ id: string; puzzle: Puzzle; roster: string }> {
-  if (!persistedRosters.has(prepared.roster)) {
-    await k('grid_rosters')
-      .insert({ hash: prepared.roster, payload: JSON.stringify(prepared.frozen) })
-      .onConflict('hash')
-      .ignore();
-    onCommit(k, () => markPersistedRoster(prepared.roster));
-  } else {
-    markPersistedRoster(prepared.roster);
-  }
+  await ensurePersistedRoster(prepared, k);
   if (day) {
     await k('grid_puzzles')
       .insert({ id: prepared.id, roster: prepared.roster, day, difficulty, payload: JSON.stringify(prepared.puzzle) })
@@ -453,7 +434,7 @@ export const gridSolo: SoloVariantAdapter = {
         if (!legacyPre || overdue(legacyPre)) {
           const version = await readCatalogVersion();
           prepared = await preparePuzzle(db, version, null, difficulty, owner);
-          await ensurePersistedRoster(prepared.roster, prepared.frozen);
+          await ensurePersistedRoster(prepared);
         }
       }
 
@@ -614,7 +595,7 @@ export const gridSolo: SoloVariantAdapter = {
     if (preparedDifficulty) {
       const version = await readCatalogVersion();
       prepared = await preparePuzzle(db, version, null, preparedDifficulty, owner);
-      await ensurePersistedRoster(prepared.roster, prepared.frozen);
+      await ensurePersistedRoster(prepared);
     }
 
     return withKeyLock(`grid:practice:${owner}`, async () => {

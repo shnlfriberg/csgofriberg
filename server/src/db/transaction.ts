@@ -15,8 +15,8 @@ export function setTransactionObserver(next: TransactionObserver | null): void {
   observer = next;
 }
 
-export const fingerprint = (value: unknown) =>
-  createHash('sha256').update(JSON.stringify(value)).digest('hex');
+export const fingerprintJson = (payload: string) => createHash('sha256').update(payload).digest('hex');
+export const fingerprint = (value: unknown) => fingerprintJson(JSON.stringify(value));
 
 const commitHooks = new WeakMap<Knex.Transaction, Array<() => unknown>>();
 

@@ -4,6 +4,7 @@ import type { Knex } from 'knex';
 import type { z } from 'zod';
 import type { PresenceModes } from '@friberg/shared-core';
 import type { SoloVariantAdapter } from '../services/soloGames';
+import type { CacheMetrics } from '../services/gameMetrics';
 import type { GameModuleSchema } from './schemas';
 import type { EntertainmentSoloVariant, SoloGameVariantDefinition } from './soloDefinitions';
 import { locationModule } from '../../../games/location/server/manifest';
@@ -34,6 +35,7 @@ export interface PlayerListScope {
 
 export interface GameModule {
   id: string;
+  cacheMetrics?: () => Record<string, CacheMetrics>;
   schema?: GameModuleSchema;
   routes?: {
     /** Mounted BEFORE global requirePow (e.g. immutable media routes). */

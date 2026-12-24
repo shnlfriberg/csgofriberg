@@ -310,7 +310,7 @@ async function main() {
   const stopLegacyCacheGc = startLeasedWorker('query-cache-legacy-gc', 60_000, expireLegacyCacheGenerations);
   const stopAuthTokenCleanup = startLeasedWorker('auth-token-cleanup', 600_000, () => pruneExpiredAuthTokens(db));
   const stopGameMetrics = process.env.GAME_METRICS === '1'
-    ? startGameMetrics(db.client.pool, getPresenceStats, '/tmp/friberg-game.json')
+    ? startGameMetrics(db.client.pool, getPresenceStats, '/tmp/friberg-game.json', GAME_MODULES)
     : undefined;
 
   server.listen(config.port, () => {

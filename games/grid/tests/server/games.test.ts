@@ -4,8 +4,8 @@ import { db } from '../../../../server/src/db/knex';
 import { gridPlayerList, playerPhoto } from '../../server/playerList';
 import { ensureSchema } from '../../../../server/src/db/schema';
 import { assertDatabaseReady } from '../../../../server/src/db/ready';
-import { transaction } from '../../../../server/src/db/transaction';
-import { expireGridPractice, prepareDaily, gridSolo, detail, dailyDistribution, archive, summary } from '../../server/games';
+import { fingerprint, transaction } from '../../../../server/src/db/transaction';
+import { expireGridPractice, prepareDaily, gridSolo, detail, dailyDistribution, archive, summary, gridRosterCacheStats } from '../../server/games';
 import { countActiveGridPractice, GRID_PRACTICE_PRESENCE_KEY, readGridPracticeGame, readGridPracticeSlot } from '../../server/practiceStore';
 import { closeRedis, initRedis, redis } from '../../../../server/src/redis';
 import { SINGLE_GAME_TTL_SECONDS } from '../../../../server/src/services/singleGameStore';
@@ -109,10 +109,14 @@ describe('Grid single-player games', () => {
     const { refreshPlayerCache, getDifficultyPlayers } = await import('../../../../server/src/services/playerCache');
     await refreshPlayerCache();
     const ctx = guest();
+    const before = gridRosterCacheStats();
     for (const mode of ['practice', 'daily']) {
       const games = [];
       for (const difficulty of ['beginner', 'normal'] as const) {
         const g = (await gridSolo.start(ctx, mode, { difficulty })) as View;
+        const { payload } = await db('grid_rosters').where({ hash: g.rosterVersion }).first('payload');
+        expect(fingerprint(JSON.parse(payload))).toBe(g.rosterVersion);
+        expect(JSON.parse(payload).groups).toHaveProperty('country|country0');
         expect(g).not.toHaveProperty('people');
         expect((await gridPlayerList(g.rosterVersion)).players.map((p) => p.id).sort()).toEqual(
           getDifficultyPlayers(difficulty)
@@ -125,6 +129,7 @@ describe('Grid single-player games', () => {
       expect(games[0].gameId).not.toBe(games[1].gameId);
       await expect(submit(ctx, games[0], 0, 1059)).rejects.toThrow('VALIDATION_FAILED');
     }
+    expect(gridRosterCacheStats()).toMatchObject({ entries: 2, builds: before.builds + 2, hits: before.hits + 2 });
   });
   it('requires both clues to narrow the answer set at all nine intersections', async () => {
     let seed = 71;

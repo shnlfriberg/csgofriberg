@@ -5,8 +5,18 @@ import type { ServerPresenceStats } from './presence';
 
 type Pool = { numUsed(): number; numFree(): number; numPendingAcquires(): number };
 type Presence = Pick<ServerPresenceStats, 'onlineUsers' | 'modes' | 'updatedAt'>;
+export type CacheMetrics = {
+  entries: number;
+  bytes: number;
+  builds: number;
+  hits: number;
+  coalesced: number;
+  evictions: number;
+  oversized: number;
+};
+type CacheSource = { id: string; cacheMetrics?: () => Record<string, CacheMetrics> };
 
-export function gameSnapshot(pool: Pool, presence?: Presence) {
+export function gameSnapshot(pool: Pool, presence?: Presence, sources: readonly CacheSource[] = []) {
   const { http, websocket, matchmaking } = trafficMetrics();
   const { eventLoop, memory } = getRuntimeSnapshot();
   return {
@@ -24,11 +34,13 @@ export function gameSnapshot(pool: Pool, presence?: Presence) {
     pool: { used: pool.numUsed(), free: pool.numFree(), pending: pool.numPendingAcquires() },
     eventLoop: { p99Ms: eventLoop.p99Ms, utilization: eventLoop.utilization },
     heapUsedMb: memory.heapUsedMb,
+    memory,
+    caches: Object.fromEntries(sources.flatMap(source => source.cacheMetrics ? [[source.id, source.cacheMetrics()]] : [])),
     presence: presence && { onlineUsers: presence.onlineUsers, modes: presence.modes, updatedAt: presence.updatedAt },
   };
 }
 
-export function startGameMetrics(pool: Pool, readPresence: () => Promise<Presence>, file: string) {
+export function startGameMetrics(pool: Pool, readPresence: () => Promise<Presence>, file: string, sources?: readonly CacheSource[]) {
   let pending: Promise<void> | undefined;
   let reading = false;
   const samplePresence = async () => {
@@ -48,7 +60,7 @@ export function startGameMetrics(pool: Pool, readPresence: () => Promise<Presenc
   };
   const publish = async () => {
     const presence = await samplePresence();
-    const payload = JSON.stringify(gameSnapshot(pool, presence));
+    const payload = JSON.stringify(gameSnapshot(pool, presence, sources));
     await writeFile(`${file}.tmp`, payload, { mode: 0o600 });
     await rename(`${file}.tmp`, file);
   };

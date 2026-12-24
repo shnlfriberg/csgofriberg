@@ -2,7 +2,7 @@
   "uid": "friberg-game",
   "title": "弗一把 · 玩法与接口",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "timezone": "browser",
   "time": {"from": "now-3h", "to": "now"},
   "refresh": "30s",
@@ -132,6 +132,27 @@
       "datasource": {"type": "prometheus", "uid": "vm"},
       "targets": [{"refId":"A", "expr":"friberg_event_loop_p99_seconds", "legendFormat":"{{service}}"}],
       "fieldConfig": {"defaults": {"unit":"s"}}
+    },
+    {
+      "id": 17, "type": "timeseries", "title": "V8 堆与最近一次 Major GC 后占用",
+      "description": "GC 后占用取自异步观测回调，下一次 Major GC 前保持上次读数。",
+      "gridPos": {"x": 0, "y": 53, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "vm"},
+      "targets": [
+        {"refId":"A", "expr":"friberg_heap_used_bytes", "legendFormat":"{{service}} 已用"},
+        {"refId":"B", "expr":"friberg_heap_after_major_gc_bytes", "legendFormat":"{{service}} GC 后"},
+        {"refId":"C", "expr":"friberg_old_space_used_bytes", "legendFormat":"{{service}} old_space"},
+        {"refId":"D", "expr":"friberg_heap_limit_bytes", "legendFormat":"{{service}} 堆上限"}
+      ],
+      "fieldConfig": {"defaults": {"unit":"bytes"}}
+    },
+    {
+      "id": 18, "type": "timeseries", "title": "九宫格出题候选池缓存",
+      "description": "每个难度至多一份，每份最多 1 MiB。仅统计已提交的候选池序列化字节数。",
+      "gridPos": {"x": 12, "y": 53, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "vm"},
+      "targets": [{"refId":"A", "expr":"friberg_cache_bytes{game=\"grid\",cache=\"roster\"}", "legendFormat":"{{service}}"}],
+      "fieldConfig": {"defaults": {"unit":"bytes"}}
     }
   ]
 }

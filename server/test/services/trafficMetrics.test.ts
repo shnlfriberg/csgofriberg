@@ -81,7 +81,8 @@ describe('traffic counters without retaining private content', () => {
       updatedAt: Date.now(), onlineUsers: 6, modes: { classicRooms: 2 }, ignored: 'private',
     }).mockReturnValue(presence.promise);
     vi.useFakeTimers();
-    const stop = startGameMetrics(pool, load, file);
+    const roster = { entries: 2, bytes: 1234, hits: 3, builds: 4, coalesced: 1, evictions: 2, oversized: 0 };
+    const stop = startGameMetrics(pool, load, file, [{ id: 'grid', cacheMetrics: () => ({ roster }) }]);
     try {
       const read = async () => JSON.parse(await readFile(file, 'utf8'));
       await vi.waitFor(async () => expect((await read()).presence).toEqual({
@@ -95,6 +96,10 @@ describe('traffic counters without retaining private content', () => {
       const snapshot = await read();
       expect(snapshot.presence).toBeUndefined();
       expect(snapshot.pool).toEqual({ used: 3, free: 4, pending: 2 });
+      expect(snapshot.caches).toEqual({ grid: { roster } });
+      expect(snapshot.memory.heapLimitBytes).toBeGreaterThan(0);
+      expect(snapshot.memory.oldSpaceUsedBytes).toBeGreaterThan(0);
+      expect(snapshot.memory.heapUsedMb).toBe(snapshot.heapUsedMb);
       expect(snapshot.matchmaking.games.classic.requests).toBe(1);
       expect(snapshot.matchmaking.games.classic.totalMs).toBeGreaterThanOrEqual(1750);
       vi.advanceTimersByTime(60_000);
